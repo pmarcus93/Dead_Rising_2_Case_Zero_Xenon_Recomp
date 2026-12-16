@@ -191,6 +191,32 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   0-0.25 -> 0.66-0.87 ms with no frame cost; cause unexplained. A third 2048 run was slow
   END TO END (light frames too, 5.1 cores) — a machine-state outlier, excluded. This is GPU
   headroom, worth it at higher render scales; 4096 measured the same as 2048.
+- **NULL, NOT BUILT (2026-12-16): parallel-record chunks as SECONDARY command buffers.**
+  The idea: record each chunk into a secondary and run all of a pass's chunks with
+  `vkCmdExecuteCommands` inside one rendering instance, so a chunk boundary stops costing
+  a tile store + reload. MoltenVK 1.4.2 would do its part: `MVKCommandEncoder::encodeSecondary`
+  (`MVKCommandBuffer.mm:470`) walks the secondary's commands into the CURRENT Metal encoder,
+  with no end/begin. Nothing in `DoDraw` writes `R->cmd` while a pass is being captured, so
+  the design was clean. It was priced first, and the price is too small to measure. The
+  upper bound is `CZ_VK_NO_PAR_RECORD=1` (one instance per pass, the same GPU shape the
+  secondaries would give), A/B/A on the crowd route, windowed, 1920x1080, MSAA 2x, ZOMBIE
+  DETAIL 2.0, uncapped, frames >= 8,000 draws, GPU median per 500-draw band:
+
+  | band | default run 1 | NO_PAR_RECORD | default run 2 |
+  |---|---|---|---|
+  | 10,000 | 8.42 ms (995 frames) | 8.62 (6,000) | 9.32 (9,948) |
+  | 10,500 | 8.79 (553) | 8.82 (6,477) | 9.11 (1,241) |
+
+  The two default runs disagree with each other by 0.3-0.9 ms. The control sits between
+  them, and default run 1 is FASTER than it. The best estimate of the saving (control
+  against the mean of the two defaults) is 0.13-0.25 ms, well inside that spread. At
+  chunk 512 the same A/B read 0.66-0.71 ms. Chunk 2048 already removed most of the
+  boundaries: a GPU capture found 4 splits a frame. Wall medians were 8.05 / 8.99 / 9.08 ms
+  (run 1 also spent 12,305 frames parked in the 8,500 band, so the route itself varied).
+  No code was written. The finding that remains: cz-draw's fence is 1.26-1.37 ms with
+  parallel recording on and 0.35 ms with it off, at no frame cost, still unexplained (see
+  the chunk-2048 entry). Revisit only if chunks get smaller again or the internal
+  resolution rises a lot, since the store + reload grows with the attachment size.
 - **SHIPPED (2026-12-16): VSync OFF means IMMEDIATE.** MoltenVK 1.4.2 advertises only FIFO
   and IMMEDIATE, never MAILBOX, so the swapchain's MAILBOX search found nothing and every
   macOS run presented FIFO whatever the setting said. On Apple, VSync off with no MAILBOX
