@@ -150,6 +150,16 @@ bool Encode(void* mtlDevice, void* inTex, uint32_t inW, uint32_t inH, void* outT
     }
 }
 
+void Release()
+{
+    if (!g_scaler)
+        return;
+    [g_scaler release];
+    g_scaler = nil;
+    g_inW = g_inH = g_outW = g_outH = 0;
+    g_inFmt = g_outFmt = MTLPixelFormatInvalid;
+}
+
 uint64_t EncodeCount()
 {
     return g_encodes;

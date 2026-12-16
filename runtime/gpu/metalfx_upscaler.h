@@ -38,6 +38,11 @@ bool Encode(void* mtlDevice, void* inTex, uint32_t inW, uint32_t inH, void* outT
             uint32_t outW, uint32_t outH, void* sharedEvent, uint64_t waitValue,
             uint64_t signalValue);
 
+// Drop the scaler (and the two textures it holds from its last encode) while MetalFX is
+// not in use. Safe at any time: a committed command buffer retains what it encoded. The
+// next Encode rebuilds the scaler, which costs a few milliseconds once.
+void Release();
+
 // How many upscales were committed, for the stats line.
 uint64_t EncodeCount();
 } // namespace metalfx

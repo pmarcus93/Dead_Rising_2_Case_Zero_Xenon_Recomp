@@ -8066,9 +8066,47 @@ bool MetalFx_EnsureImage(Image*& img, uint32_t w, uint32_t h, VkFormat fmt,
     return true;
 }
 
+// FREE A SLOT'S METALFX IMAGES WHEN A FRAME DOES NOT USE THEM. They are sized to the
+// window (an output at 3408x1917 and an input at the internal resolution, per slot, ~115 MB
+// for three slots) and were only ever replaced, never freed, so turning MetalFX off kept
+// them for the rest of the session. Safe for the same reason MetalFx_EnsureImage is: this
+// runs while recording into the slot, whose fence has been waited on. Each slot frees its
+// own as its turn comes, so three frames after MetalFX stops all of it is gone.
+void MetalFx_ReleaseSlot(FrameSlot& fs)
+{
+    if (!fs.mfxIn && !fs.mfxOut)
+        return;
+    uint64_t bytes = 0;
+    for (Image** img : { &fs.mfxIn, &fs.mfxOut })
+    {
+        if (!*img)
+            continue;
+        bytes += uint64_t((*img)->width) * (*img)->height * 4;
+        vkDestroyImageView(R->device, (*img)->view, nullptr);
+        vkDestroyImage(R->device, (*img)->image, nullptr);
+        vkFreeMemory(R->device, (*img)->memory, nullptr);
+        delete *img;
+        *img = nullptr;
+    }
+    metalfx::Release();   // idempotent; the scaler holds the last encode's two textures
+    fprintf(stderr, "[metalfx] not in use: frame slot %u released %.1f MB\n",
+            R->frameSlot, double(bytes) / (1024.0 * 1024.0));
+}
+
+bool MetalFx_HandoffImpl(Image& present, uint32_t w, uint32_t h);
+
 // Called at the swap instead of RecordSwapchainBlit. Returns false — and records nothing
-// — when this frame should take the ordinary path.
+// — when this frame should take the ordinary path, and then frees this slot's images.
 bool MetalFx_Handoff(Image& present, uint32_t w, uint32_t h)
+{
+    if (MetalFx_HandoffImpl(present, w, h))
+        return true;
+    if (R->mfx.on)
+        MetalFx_ReleaseSlot(R->frames[R->frameSlot]);
+    return false;
+}
+
+bool MetalFx_HandoffImpl(Image& present, uint32_t w, uint32_t h)
 {
     if (!R->mfx.on || !MetalFx_EnabledThisFrame() || !R->swap.swapchain ||
         !R->swap.width || !R->swap.height)
