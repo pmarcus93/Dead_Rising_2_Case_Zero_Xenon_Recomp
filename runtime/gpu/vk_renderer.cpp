@@ -21,6 +21,13 @@
 #include "../cpu/thread_budget.h"
 
 #include <vulkan/vulkan.h>
+#if defined(__APPLE__)
+// VK_EXT_metal_objects' structs. Without __OBJC__ the header spells every Metal object as
+// an opaque void*, which is all the renderer ever does with them: it hands them to
+// metalfx_upscaler.mm, the only file that talks Metal.
+#include <vulkan/vulkan_metal.h>
+#include "metalfx_upscaler.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -5273,6 +5280,14 @@ struct ParRecChunk
 struct FrameSlot
 {
     VkCommandBuffer cmd = VK_NULL_HANDLE;
+#if defined(__APPLE__)
+    // CZ_VK_METALFX: the present half of a split frame, and the scaler's input (a copy of
+    // the finished frame, so the next frame's resolves cannot overwrite it while Metal is
+    // still reading) and output. Created on first use, resized when the sizes change.
+    VkCommandBuffer mfxCmd = VK_NULL_HANDLE;
+    Image* mfxIn = nullptr;
+    Image* mfxOut = nullptr;
+#endif
     VkFence fence = VK_NULL_HANDLE;
     Buffer present;             // the presented image, read back for the window
     bool inFlight = false;      // has been submitted and not yet waited on
@@ -5836,6 +5851,25 @@ struct Renderer
     // point). rtEnabled is the fact new code gates on; rtSupported is only the
     // probe.
     bool rtEnabled = false;
+#if defined(__APPLE__)
+    // CZ_VK_METALFX=1 — MetalFX spatial upscaling in the present path (metalfx_upscaler.h).
+    // `wanted` is the arm; `on` is "the device came up able to do it" (extension, timeline
+    // semaphores, a supporting GPU, every Metal object exported). Each frame that actually
+    // upscales sets `pending` at the swap and SubmitFrame splits that frame's submit around
+    // the Metal encode. Per-slot images because a frame slot's fence is the only thing
+    // that proves the previous frame in that slot has finished reading them.
+    struct MetalFx
+    {
+        bool wanted = false, on = false, pending = false;
+        PFN_vkExportMetalObjectsEXT exportObjects = nullptr;
+        void* mtlDevice = nullptr;
+        VkSemaphore timeline = VK_NULL_HANDLE;
+        void* sharedEvent = nullptr;
+        uint64_t value = 0;           // the timeline's last signalled-or-promised value
+        uint32_t inW = 0, inH = 0, outW = 0, outH = 0; // this frame's pending sizes
+        uint64_t frames = 0, fallbacks = 0;
+    } mfx;
+#endif
     // How many pixel shaders got a route (b) variant module. Zero means RT shadows
     // cannot engage whatever the settings row says, and the tier read says so once.
     uint32_t rtVariants = 0;
@@ -7876,6 +7910,244 @@ static void QueryDeviceCaps(VkPhysicalDevice phys, DeviceCaps& c)
     vkEnumerateDeviceExtensionProperties(phys, nullptr, &n, c.exts.data());
 }
 
+#if defined(__APPLE__)
+// ===================================================================================
+// CZ_VK_METALFX — MetalFX spatial upscaling in the present path (metalfx_upscaler.h)
+// ===================================================================================
+// A frame that upscales is submitted in TWO parts around a Metal command buffer:
+//   A  the whole frame as today, ending with a copy of the finished image into this
+//      slot's input image; signals the timeline semaphore to value N.
+//   M  (metalfx_upscaler.mm, its own MTLCommandQueue) waits for N, upscales input ->
+//      this slot's output image, signals N+1.
+//   B  waits for N+1 (and the swapchain acquire), then runs the ordinary present path —
+//      RecordSwapchainBlit — from the OUTPUT image, so letterboxing, the F4 overlay and
+//      every swapchain rule are unchanged. B carries the slot's fence, and B cannot
+//      finish before M, nor M before A, so the fence still means "the frame is done".
+// A frame that would not upscale (the output is no larger than the input) takes the
+// ordinary single-submit path; nothing about it changes.
+void* MetalFx_Texture(VkImage image)
+{
+    VkExportMetalTextureInfoEXT t{ VK_STRUCTURE_TYPE_EXPORT_METAL_TEXTURE_INFO_EXT };
+    t.image = image;
+    t.plane = VK_IMAGE_ASPECT_PLANE_0_BIT;
+    VkExportMetalObjectsInfoEXT o{ VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECTS_INFO_EXT };
+    o.pNext = &t;
+    R->mfx.exportObjects(R->device, &o);
+    return t.mtlTexture;
+}
+
+void MetalFx_Init()
+{
+    auto off = [](const char* why) {
+        fprintf(stderr, "[metalfx] CZ_VK_METALFX=1 but %s — off\n", why);
+    };
+    R->mfx.exportObjects = reinterpret_cast<PFN_vkExportMetalObjectsEXT>(
+        vkGetDeviceProcAddr(R->device, "vkExportMetalObjectsEXT"));
+    if (!R->mfx.exportObjects)
+        return off("vkExportMetalObjectsEXT did not resolve");
+    VkExportMetalDeviceInfoEXT d{ VK_STRUCTURE_TYPE_EXPORT_METAL_DEVICE_INFO_EXT };
+    VkExportMetalObjectsInfoEXT o{ VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECTS_INFO_EXT };
+    o.pNext = &d;
+    R->mfx.exportObjects(R->device, &o);
+    R->mfx.mtlDevice = d.mtlDevice;
+    // The SAME MTLDevice MoltenVK renders with, so the support answer is about this GPU.
+    if (!metalfx::Supported(R->mfx.mtlDevice))
+        return off("MetalFX spatial scaling is not available here");
+    VkExportMetalObjectCreateInfoEXT ex{ VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT };
+    ex.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_SHARED_EVENT_BIT_EXT;
+    VkSemaphoreTypeCreateInfo ty{ VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO };
+    ty.pNext = &ex;
+    ty.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+    ty.initialValue = 0;
+    VkSemaphoreCreateInfo sci{ VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+    sci.pNext = &ty;
+    if (vkCreateSemaphore(R->device, &sci, nullptr, &R->mfx.timeline) != VK_SUCCESS)
+        return off("the timeline semaphore could not be created");
+    VkExportMetalSharedEventInfoEXT se{ VK_STRUCTURE_TYPE_EXPORT_METAL_SHARED_EVENT_INFO_EXT };
+    se.semaphore = R->mfx.timeline;
+    o.pNext = &se;
+    R->mfx.exportObjects(R->device, &o);
+    R->mfx.sharedEvent = se.mtlSharedEvent;
+    if (!R->mfx.sharedEvent)
+        return off("the timeline semaphore exported no MTLSharedEvent");
+    R->mfx.on = true;
+    fprintf(stderr, "[metalfx] ON: frames whose window is larger than the internal "
+                    "resolution are upscaled by MetalFX instead of the bilinear blit "
+                    "(unset CZ_VK_METALFX for the control)\n");
+}
+
+// (Re)create one of a slot's images when its size or format no longer matches. Safe to
+// destroy here: this runs while RECORDING into the slot, whose fence has been waited on,
+// so no submitted work can still be using the old image.
+bool MetalFx_EnsureImage(Image*& img, uint32_t w, uint32_t h, VkFormat fmt,
+                         VkImageUsageFlags usage, const char* name)
+{
+    if (img && img->width == w && img->height == h && img->format == fmt)
+        return true;
+    if (img)
+    {
+        vkDestroyImageView(R->device, img->view, nullptr);
+        vkDestroyImage(R->device, img->image, nullptr);
+        vkFreeMemory(R->device, img->memory, nullptr);
+        delete img;
+        img = nullptr;
+    }
+    Image* n = new Image;
+    if (!CreateImage(*n, w, h, fmt, usage, VK_IMAGE_ASPECT_COLOR_BIT))
+    {
+        delete n;
+        return false;
+    }
+    NameImage(*n, "MetalFX %s %ux%u", name, w, h);
+    img = n;
+    return true;
+}
+
+// Called at the swap instead of RecordSwapchainBlit. Returns false — and records nothing
+// — when this frame should take the ordinary path.
+bool MetalFx_Handoff(Image& present, uint32_t w, uint32_t h)
+{
+    if (!R->mfx.on || !R->swap.swapchain || !R->swap.width || !R->swap.height)
+        return false;
+    static const bool stretchArm = EnvOn("CZ_VK_STRETCH");
+    int32_t fx = 0, fy = 0;
+    uint32_t fw = R->swap.width, fh = R->swap.height;
+    if (!stretchArm)
+        Host_AspectFitRect(w, h, R->swap.width, R->swap.height, fx, fy, fw, fh);
+    if (fw <= w && fh <= h)
+    {
+        Count("metalfx: not an upscale (window <= internal resolution), blit used");
+        return false;
+    }
+    FrameSlot& fs = R->frames[R->frameSlot];
+    // B's command buffer is allocated HERE, before anything is committed, because a
+    // failure after submit A would leave a frame with no present and an unsignalled fence.
+    if (!fs.mfxCmd)
+    {
+        VkCommandBufferAllocateInfo cbi{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
+        cbi.commandPool = R->cmdPool;
+        cbi.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cbi.commandBufferCount = 1;
+        if (vkAllocateCommandBuffers(R->device, &cbi, &fs.mfxCmd) != VK_SUCCESS)
+        {
+            fs.mfxCmd = VK_NULL_HANDLE;
+            Count("metalfx: command buffer allocation FAILED, blit used");
+            return false;
+        }
+    }
+    if (!MetalFx_EnsureImage(fs.mfxIn, w, h, present.format,
+                             VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                             "input") ||
+        !MetalFx_EnsureImage(fs.mfxOut, fw, fh, VK_FORMAT_R8G8B8A8_UNORM,
+                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                             "output"))
+    {
+        Count("metalfx: image creation FAILED, blit used");
+        return false;
+    }
+    Barrier(R->cmd, present, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
+    Barrier(R->cmd, *fs.mfxIn, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
+    VkImageCopy c{};
+    c.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    c.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    c.extent = { w, h, 1 };
+    vkCmdCopyImage(R->cmd, present.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   fs.mfxIn->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+    // Metal reads the input and writes the output outside any Vulkan command, so these
+    // two transitions are what makes A's writes visible and the layouts what Metal sees.
+    Barrier(R->cmd, *fs.mfxIn, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_IMAGE_ASPECT_COLOR_BIT);
+    Barrier(R->cmd, *fs.mfxOut, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_ASPECT_COLOR_BIT);
+    R->mfx.pending = true;
+    R->mfx.inW = w;
+    R->mfx.inH = h;
+    R->mfx.outW = fw;
+    R->mfx.outH = fh;
+    return true;
+}
+
+void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height);
+
+// SubmitFrame's split form: submit A, encode M, record and submit B. `si` is A's submit
+// info exactly as SubmitFrame built it (its command buffer list), with no semaphores.
+void MetalFx_SubmitSplit(FrameSlot& fs, VkSubmitInfo si)
+{
+    R->mfx.pending = false;
+    const uint64_t vA = ++R->mfx.value;   // A done: the input is ready
+    const uint64_t vM = ++R->mfx.value;   // M done: the output is ready
+    VkTimelineSemaphoreSubmitInfo ta{ VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO };
+    ta.signalSemaphoreValueCount = 1;
+    ta.pSignalSemaphoreValues = &vA;
+    si.pNext = &ta;
+    si.signalSemaphoreCount = 1;
+    si.pSignalSemaphores = &R->mfx.timeline;
+    vkResetFences(R->device, 1, &fs.fence);
+    vkQueueSubmit(R->queue, 1, &si, VK_NULL_HANDLE);
+
+    const bool encoded =
+        metalfx::Encode(R->mfx.mtlDevice, MetalFx_Texture(fs.mfxIn->image), R->mfx.inW,
+                        R->mfx.inH, MetalFx_Texture(fs.mfxOut->image), R->mfx.outW,
+                        R->mfx.outH, R->mfx.sharedEvent, vA, vM);
+
+    VkCommandBufferBeginInfo bi{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(fs.mfxCmd, &bi);
+    VkCommandBuffer saved = R->cmd;
+    R->cmd = fs.mfxCmd;
+    if (encoded)
+    {
+        RecordSwapchainBlit(*fs.mfxOut, R->mfx.outW, R->mfx.outH);
+        ++R->mfx.frames;
+        Count("metalfx: frame upscaled");
+    }
+    else
+    {
+        // Nothing was committed, so vM will never be signalled: present the un-upscaled
+        // copy with the ordinary blit, and do not wait on the timeline. B's first barrier
+        // still orders it after A, which precedes it on this queue.
+        RecordSwapchainBlit(*fs.mfxIn, R->mfx.inW, R->mfx.inH);
+        ++R->mfx.fallbacks;
+        Count("metalfx: encode failed, frame presented with the blit");
+    }
+    vkEndCommandBuffer(fs.mfxCmd);
+    R->cmd = saved;
+
+    VkSemaphore waits[2];
+    VkPipelineStageFlags stages[2];
+    uint64_t waitValues[2] = { 0, 0 };
+    uint32_t nWait = 0;
+    if (encoded)
+    {
+        waits[nWait] = R->mfx.timeline;
+        waitValues[nWait] = vM;
+        stages[nWait++] = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    }
+    VkSemaphore signalSem = VK_NULL_HANDLE;
+    if (R->swap.acquired != UINT32_MAX)
+    {
+        waits[nWait] = R->swap.acquireSem[R->swap.acquireIndex];
+        stages[nWait++] = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        signalSem = R->swap.renderSem[R->swap.acquired];
+    }
+    VkTimelineSemaphoreSubmitInfo tb{ VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO };
+    tb.waitSemaphoreValueCount = nWait;
+    tb.pWaitSemaphoreValues = waitValues;
+    VkSubmitInfo sb{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
+    sb.pNext = &tb;
+    sb.waitSemaphoreCount = nWait;
+    sb.pWaitSemaphores = waits;
+    sb.pWaitDstStageMask = stages;
+    sb.commandBufferCount = 1;
+    sb.pCommandBuffers = &fs.mfxCmd;
+    sb.signalSemaphoreCount = signalSem ? 1 : 0;
+    sb.pSignalSemaphores = &signalSem;
+    vkQueueSubmit(R->queue, 1, &sb, fs.fence);
+    fs.inFlight = true;
+}
+#endif
+
 enum class FeatWhere { Core, V12, V13 };
 struct FeatureReq
 {
@@ -7904,6 +8176,9 @@ static const FeatureReq kFeatureReqs[] = {
             true, "the heap's size comes from the device, not the layout"),
     CZ_FEAT(V12, VkPhysicalDeviceVulkan12Features, shaderSampledImageArrayNonUniformIndexing,
             true, "a draw's texture index is a per-draw constant"),
+    CZ_FEAT(V12, VkPhysicalDeviceVulkan12Features, timelineSemaphore, false,
+            "CZ_VK_METALFX (macOS) orders the Metal upscale between two Vulkan submits "
+            "with one"),
     CZ_FEAT(V13, VkPhysicalDeviceVulkan13Features, dynamicRendering, true,
             "no render-pass objects; the EDRAM target is one image"),
     CZ_FEAT(Core, VkPhysicalDeviceFeatures, shaderInt64, true,
@@ -8504,6 +8779,23 @@ bool CreateDevice()
 #if defined(__APPLE__)
     // The spec REQUIRES enabling VK_KHR_portability_subset on a device that advertises it.
     devExts.push_back("VK_KHR_portability_subset");
+    // CZ_VK_METALFX=1 needs MoltenVK's Metal-object interop and timeline semaphores; the
+    // arm simply does not engage (one line says why) when either is missing.
+    R->mfx.wanted = EnvOn("CZ_VK_METALFX") && R->wantSwapchain;
+    if (R->mfx.wanted)
+    {
+        bool haveExt = false;
+        for (const VkExtensionProperties& e : caps.exts)
+            haveExt |= !strcmp(e.extensionName, VK_EXT_METAL_OBJECTS_EXTENSION_NAME);
+        if (!haveExt || !v12.timelineSemaphore)
+        {
+            fprintf(stderr, "[metalfx] CZ_VK_METALFX=1 but the device lacks %s — off\n",
+                    !haveExt ? VK_EXT_METAL_OBJECTS_EXTENSION_NAME : "timelineSemaphore");
+            R->mfx.wanted = false;
+        }
+        else
+            devExts.push_back(VK_EXT_METAL_OBJECTS_EXTENSION_NAME);
+    }
 #endif
     if (R->rtEnabled)
     {
@@ -8518,6 +8810,10 @@ bool CreateDevice()
     // PART 81 §1.1 — resolve the device command table before anything can record. Fatal
     // on any null; prints which arm it is.
     ResolveDeviceCommands(R->device, R->instance);
+#if defined(__APPLE__)
+    if (R->mfx.wanted)
+        MetalFx_Init();
+#endif
     if (R->rtEnabled)
     {
         // The five entry points stage 2 uses, plus the scratch alignment the BLAS
@@ -14968,6 +15264,15 @@ void SubmitFrame()
         si.commandBufferCount = uint32_t(prCbs.size());
         si.pCommandBuffers = prCbs.data();
     }
+#if defined(__APPLE__)
+    if (R->mfx.pending)
+    {
+        ProfScope _p(&g_prof.submit);
+        ProfScope _c(&g_prof.submitCall);
+        MetalFx_SubmitSplit(fs, si);
+        return;
+    }
+#endif
     // The swapchain arm's two semaphores. The wait is at TRANSFER, not at the top of the
     // pipe: the only thing in this command buffer that touches the acquired image is the
     // blit at the very end, so everything before it — the whole frame — may run before
@@ -30944,6 +31249,11 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
         // The letterbox clear, the aspect-fit blit and the F4 overlay — all of it, because
         // "the present" is one region as far as a fix is concerned.
         GpuSeg _g(kGpPresent);
+#if defined(__APPLE__)
+        // CZ_VK_METALFX: hand the frame to the Metal upscale; SubmitFrame then records
+        // the present from its output. False means "not this frame": the blit as ever.
+        if (!MetalFx_Handoff(present, width0, height0))
+#endif
         RecordSwapchainBlit(present, width0, height0);
     }
     else if (R->wantSwapchain)
