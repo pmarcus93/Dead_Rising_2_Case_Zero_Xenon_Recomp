@@ -143,6 +143,19 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   pump by default (12 physical cores)"). Only the fence wait lacked a primitive, and that was
   the futex-shaped compare-and-sleep, which a condvar cannot replace without a lock on every
   guest store.
+- **SHIPPED (2026-12-15): MoltenVK encodes on its own queue — the largest macOS frame win
+  so far.** MoltenVK converts the frame to Metal inside `vkQueueSubmit`, on cz-draw, and that
+  was ~40% of cz-draw (the crowd's bound). `main.cpp` now sets
+  `MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=0` at startup, before the loader can open MoltenVK;
+  `CZ_MVK_SYNC_SUBMIT=1` is the control and the FIRST bisection for any wrong-texture report
+  (the encode now reads command state after submit returns). Windowed crowd route, frames
+  >= 8,000 draws, 3 v 3, same binary: cz-draw CPU 10.84/9.77/11.88 -> 6.60/6.33/6.75 ms,
+  frame median 11.95/11.96/12.07 -> 9.05/10.00/9.94 ms, frames under 11.5 ms 21-40% ->
+  75-81%, GPU unchanged ~7 ms, total CPU 3.2 -> 3.6 cores. Engagement proven by `sample` with
+  no env var set: 427 of 447 encode samples on `DispatchQueue: MoltenVKQueue`, none on
+  cz-draw. Picture verified by eye. The crowd is now bound by the GPU (~7 ms) and the guest's
+  threads, not cz-draw — so earlier cz-draw-side numbers (the chunk-size A/B) predate this
+  and need re-measuring.
 - **NULL, do not re-chase (2026-12-15): false sharing on `g_dfn`.** A crowd CPU sample put
   3.1% of `cz-draw` on `++g_flatCacheLookups` (`DoDraw`'s shader `Find`), which sat in the same
   128-byte line (`hw.cachelinesize`) as `g_dfn`, the device-command table the four recording
