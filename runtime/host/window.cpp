@@ -2534,7 +2534,19 @@ bool Host_WindowInit()
         // with SDL_WINDOW_FULLSCREEN would mode-switch the display to the window's
         // 1280x720 creation size, which is never what "Fullscreen" means today.
     }
+    // macOS RETINA: without ALLOW_HIGHDPI the drawable is the window's size in POINTS, so
+    // on a 2x display the game presented at half the screen's pixels and the compositor
+    // stretched it back up — the frame was soft however high the internal resolution
+    // was set. With it, SDL_Vulkan_GetDrawableSize (which the swapchain already follows)
+    // reports real pixels. macOS only: on Windows and Wayland the flag carries other
+    // DPI semantics this port has not been tested under. CZ_NO_HIGHDPI=1 is the control.
+    Uint32 hiDpiFlag = 0;
+#if defined(__APPLE__)
+    if (!getenv("CZ_NO_HIGHDPI"))
+        hiDpiFlag = SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
     const Uint32 windowFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | modeFlag |
+                               hiDpiFlag |
                                (g_wantVulkanSwapchain ? SDL_WINDOW_VULKAN : 0u) |
                                (getenv("CZ_WINDOW_MAXIMIZED") ? SDL_WINDOW_MAXIMIZED : 0u);
     g_window = SDL_CreateWindow("Dead Rising 2: Case Zero", SDL_WINDOWPOS_CENTERED,
