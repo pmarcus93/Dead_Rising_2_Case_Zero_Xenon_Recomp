@@ -8094,6 +8094,89 @@ bool MetalFx_Handoff(Image& present, uint32_t w, uint32_t h)
 
 void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height);
 
+// THE QUALITY / BALANCED / PERFORMANCE PRESETS (the METALFX row's values 2..4). The
+// FSR/DLSS meaning, which is only a render scale: the internal resolution is the
+// window's own size divided by 1.5 / 1.7 / 2.0 in each direction (MetalFX's spatial
+// scaler has no quality knob of its own). Run once a frame on the pump, before the
+// frame-boundary live apply, so a request lands at the next boundary.
+//
+// It waits for the drawable to hold one size for 30 frames before choosing: every
+// resolution change stalls the pump while the EDRAM pair is rebuilt (part 91's live
+// apply), and a window being dragged larger passes through dozens of sizes. The aspect
+// is the Resolution row's (a 16:9 choice stays 16:9 inside a 16:10 window), the height
+// is floored at 720 (below it the title's small surfaces collapse — commit a8c686e) and
+// capped at 2880. The persisted Resolution is not touched: leaving the preset restores
+// it. An env-chosen resolution (CZ_VK_RES) wins, as it does over the panel.
+std::atomic<uint64_t> g_mfxPresetWH{ 0 };   // the last res a preset requested (no follow)
+
+void MetalFx_PresetTick()
+{
+    static bool presetApplied = false;
+    static uint32_t lastDw = 0, lastDh = 0, stableFrames = 0;
+    if (!R->mfx.on || g_resScaleLocked)
+        return;
+    const int mode = Settings_MetalFxMode();
+    uint32_t sw = 0, sh = 0;
+    Settings_InternalRes(sw, sh);
+    if (mode < 2 || !MetalFx_EnabledThisFrame())
+    {
+        if (presetApplied)
+        {
+            presetApplied = false;
+            fprintf(stderr, "[metalfx] preset off — back to the Resolution row's %ux%u\n",
+                    sw, sh);
+            VkRenderer_RequestInternalRes(sw, sh);
+        }
+        return;
+    }
+    uint32_t dw = 0, dh = 0;
+    Host_VulkanDrawableSize(&dw, &dh);
+    if (!dw || !dh || !sw || !sh)
+        return;
+    if (dw != lastDw || dh != lastDh)
+    {
+        lastDw = dw;
+        lastDh = dh;
+        stableFrames = 0;
+    }
+    if (++stableFrames < 30)
+        return;
+    static int lastMode = -1;
+    static uint32_t lastFitDw = 0, lastFitDh = 0, lastSw = 0, lastSh = 0;
+    if (presetApplied && mode == lastMode && dw == lastFitDw && dh == lastFitDh &&
+        sw == lastSw && sh == lastSh)
+        return;   // nothing that decides the answer has changed
+    lastMode = mode;
+    lastFitDw = dw;
+    lastFitDh = dh;
+    lastSw = sw;
+    lastSh = sh;
+    int32_t fx = 0, fy = 0;
+    uint32_t fw = dw, fh = dh;
+    Host_AspectFitRect(sw, sh, dw, dh, fx, fy, fw, fh);
+    static const double kDiv[3] = { 1.5, 1.7, 2.0 };
+    uint32_t h = uint32_t(double(fh) / kDiv[mode - 2]);
+    h = std::min(2880u, std::max(720u, h)) & ~1u;
+    uint32_t w = uint32_t(uint64_t(h) * sw / sh) & ~1u;
+    if (!Settings_ValidInternalRes(w, h))
+    {
+        fprintf(stderr, "[metalfx] preset %d: %ux%u for a %ux%u window is not a "
+                        "resolution this renderer can produce — unchanged\n",
+                mode, w, h, dw, dh);
+        return;
+    }
+    presetApplied = true;
+    uint32_t cw = 0, ch = 0;
+    InternalRes(cw, ch);
+    if (w == cw && h == ch)
+        return;
+    static const char* kName[3] = { "QUALITY", "BALANCED", "PERFORMANCE" };
+    fprintf(stderr, "[metalfx] %s preset: window %ux%u -> internal %ux%u (%.2fx)\n",
+            kName[mode - 2], dw, dh, w, h, double(fh) / double(h));
+    g_mfxPresetWH.store((uint64_t(w) << 32) | h, std::memory_order_release);
+    VkRenderer_RequestInternalRes(w, h);
+}
+
 // SubmitFrame's split form: submit A, encode M, record and submit B. `si` is A's submit
 // info exactly as SubmitFrame built it (its command buffer list), with no semaphores.
 void MetalFx_SubmitSplit(FrameSlot& fs, VkSubmitInfo si)
@@ -14735,6 +14818,9 @@ void BeginFrame()
         if (t.frame && R->frame == t.frame)
             VkRenderer_RequestInternalRes(t.w, t.h);
     }
+#if defined(__APPLE__)
+    MetalFx_PresetTick();
+#endif
     ApplyPendingRenderScale();
     // The slot this frame will record into. It was advanced at the previous swap, AFTER
     // that swap waited on this slot's fence — so `vkResetCommandBuffer` below is legal
@@ -29242,6 +29328,12 @@ void DoResolve(uint8_t* base, const uint32_t* regs)
 // ===================================================================================
 // The public seam
 // ===================================================================================
+void VkRenderer_LiveInternalRes(uint32_t* w, uint32_t* h)
+{
+    *w = g_internalW.load(std::memory_order_relaxed);
+    *h = g_internalH.load(std::memory_order_relaxed);
+}
+
 bool VkRenderer_MetalFxAvailable()
 {
 #if defined(__APPLE__)
@@ -34011,6 +34103,12 @@ void ApplyPendingRenderScale()
         // A windowed window follows the applied resolution (part 108). Handed to the
         // window thread, which owns every SDL call; it declines (and says so) when the
         // window is fullscreen, maximised or pinned by a measurement variable.
+        // NOT for a MetalFX preset: there the resolution follows the WINDOW, and
+        // resizing the window to it would make the two chase each other.
+#if defined(__APPLE__)
+        if (g_mfxPresetWH.exchange(0, std::memory_order_acq_rel) !=
+            ((uint64_t(nw) << 32) | nh))
+#endif
         Host_WindowFollowInternalRes(nw, nh);
     }
 }

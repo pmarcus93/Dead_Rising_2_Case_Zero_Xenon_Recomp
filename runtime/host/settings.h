@@ -100,8 +100,14 @@ int           Settings_ShadowBiasX100();       // 25..100, step 25; default 25
 // the bilinear blit whenever the window is larger than the internal resolution. The
 // panel offers the row only where MetalFX can run (VkRenderer_MetalFxAvailable);
 // applies LIVE; CZ_VK_METALFX=0/1 wins over it. Default off.
-bool          Settings_MetalFx();
-void          Settings_SetMetalFx(bool on);
+//   0 OFF, 1 ON (renders at the Resolution row's choice),
+//   2 QUALITY / 3 BALANCED / 4 PERFORMANCE — FSR/DLSS-style presets: the internal
+//   resolution follows the window at 1/1.5, 1/1.7 or 1/2 of its height (floored at 720,
+//   the Resolution row's aspect kept), re-chosen when the window settles at a new size.
+//   The persisted Resolution is left alone, and choosing one by hand returns to ON.
+bool          Settings_MetalFx();        // mode != 0
+int           Settings_MetalFxMode();    // 0..4
+void          Settings_SetMetalFxMode(int mode);
 void          Settings_SetShadowBiasX100(int); // clamped and snapped to the step
 
 int           Settings_RtShadows();     // RT tier (part 64): 0 = none (the raster
