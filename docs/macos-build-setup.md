@@ -127,8 +127,15 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
 - gameplay on the Mac: input, audio, saves, the crowd's frame time;
 - DXC on macOS (first-sight vertex-shader translation; the cache built on Linux is
   complete for the shipped game, so this is a release item, not a blocker to play);
-- fence park / wait-any on macOS (`os_sync_wait_on_address` or `__ulock_wait`): today
-  they fall back to a paused spin;
+- ~~fence park / wait-any on macOS~~ — **the FENCE PARK is done (2026-12-15)**:
+  `ParkOn`/`WakeOne` in `runtime/cpu/fence_wait.cpp` use `os_sync_wait_on_address_with_timeout`
+  / `os_sync_wake_by_address_any` (macOS 14.4+, `__builtin_available`, older keeps the spin).
+  Measured on an M4 Pro, windowed, crowd route, 3 runs a side alternating, 30 s each
+  (`CZ_FENCE_PARK=0` the control): process CPU **3.82 -> 3.18 cores** (no overlap), frame
+  median 9.0 ms both arms, GPU 6.1-6.3 ms both (it draws), mean and p99 within noise.
+  Parks 6.7/frame: 2.0 woken, 4.6 "timeouts", 0.0 MISSED — a timeout with the fence still
+  unpassed is a wait longer than the 1 ms bound that re-parks, not a lost wake; MISSED is
+  the lost-wake count. Operator eye: no visual change. **wait-any still spins on macOS.**
 - packaging (`.app`, bundled MoltenVK/SDL/ffmpeg, ad-hoc `codesign` AFTER strip — C.4);
 - the gates on this platform (C.5);
 - the XenonRecomp arm64 commit is LOCAL ONLY (Linux and the Mac's rsynced copy): a Mac
