@@ -8198,11 +8198,32 @@ void MetalFx_PresetTick()
     uint32_t h = uint32_t(double(fh) / kDiv[mode - 2]);
     h = std::min(2880u, std::max(720u, h)) & ~1u;
     uint32_t w = uint32_t(uint64_t(h) * sw / sh) & ~1u;
+    // THE FLOOR IS BOTH DIMENSIONS, not just the height. The renderer also wants the
+    // width at 1280 or more and the shape no narrower than 16:10
+    // (Settings_ValidInternalRes), so at a 16:10 Resolution the 720 floor alone asked
+    // for 1152x720 and was refused, and PERFORMANCE silently did nothing in a 16:10
+    // window. Step the height up (the width follows the aspect) until both hold —
+    // 1280x800 there; rounding the width down to even can dip a hair under 16:10,
+    // which the next step corrects.
+    while (!Settings_ValidInternalRes(w, h) && h < 2880)
+    {
+        h += 2;
+        w = uint32_t(uint64_t(h) * sw / sh) & ~1u;
+    }
     if (!Settings_ValidInternalRes(w, h))
     {
-        fprintf(stderr, "[metalfx] preset %d: %ux%u for a %ux%u window is not a "
-                        "resolution this renderer can produce — unchanged\n",
-                mode, w, h, dw, dh);
+        // Logged once per decision: `presetApplied` stays false here, so without the
+        // guard this line printed every frame for as long as the preset was selected.
+        static uint64_t saidFor = 0;
+        const uint64_t key = (uint64_t(mode) << 48) ^ (uint64_t(dw) << 24) ^ dh ^
+                             (uint64_t(sw) << 36) ^ (uint64_t(sh) << 12);
+        if (saidFor != key)
+        {
+            saidFor = key;
+            fprintf(stderr, "[metalfx] preset %d: %ux%u for a %ux%u window is not a "
+                            "resolution this renderer can produce — unchanged\n",
+                    mode, w, h, dw, dh);
+        }
         return;
     }
     presetApplied = true;
