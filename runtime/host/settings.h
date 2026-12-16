@@ -42,6 +42,19 @@ void Settings_Load(const std::string& path);
 void Settings_Save();
 
 CzDisplayMode Settings_DisplayMode();
+// How many display modes the row offers. 3 everywhere except macOS, where it is 2:
+// WINDOW and FULLSCREEN, the latter stored as Borderless (SDL's desktop fullscreen —
+// the macOS fullscreen Space). macOS has no exclusive mode to give a third value
+// meaning, and SDL_WINDOW_FULLSCREEN there was broken in three ways (measured
+// 2026-12-16 on an M4 Pro MacBook): each switch blocked the window thread for seconds
+// in the Space animation so queued presses landed out of order, the drawable read the
+// whole 2294x1490 panel while the layer stayed 1438/1232 so the swapchain rebuilt
+// every frame (631 rebuilds in a minute), and the display read in points emptied the
+// Resolution list. A stored Fullscreen loads as Borderless there.
+int Settings_DisplayModeCount();
+// The display mode's name for the panels, in the UI language: on macOS Borderless
+// is called FULLSCREEN, since it is the only fullscreen offered.
+const char* Settings_DisplayModeName(CzDisplayMode m);
 uint32_t      Settings_RenderScale();   // LEGACY view of the internal res: round(H/720).
                                         // Kept for the shadow-tier footer and the parked
                                         // guest-screen arm; new code reads Settings_InternalRes

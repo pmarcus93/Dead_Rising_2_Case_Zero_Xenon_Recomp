@@ -862,8 +862,6 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
         text(panelX + 20, panelY + 46 + int(i) * 20, hintLines[i], 2, 160, 160, 170);
 
     // Labels and value names in the game's subtitle language (ui_strings.h).
-    const char* kModeNames[] = { UiText(UiStr::Window), UiText(UiStr::Borderless),
-                                 UiText(UiStr::Fullscreen) };
     const char* kOnOff[] = { UiText(UiStr::Off), UiText(UiStr::On) };
     // The Resolution row shows the PENDING value when one exists (stepped but not
     // yet applied — part 91's apply-button flow), starred so "shown" and "running"
@@ -954,7 +952,7 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     }
     const char* rows[13][2] = {
         { UiText(UiStr::Resolution), resName },
-        { UiText(UiStr::DisplayMode), kModeNames[int(Settings_DisplayMode()) % 3] },
+        { UiText(UiStr::DisplayMode), Settings_DisplayModeName(Settings_DisplayMode()) },
         { UiText(UiStr::VSync), kOnOff[Settings_VSync() ? 1 : 0] },
         { UiText(UiStr::Shadow), kShadowRow[shadowRow % 6] },
         { UiText(UiStr::Msaa), msaaName },
@@ -2163,8 +2161,6 @@ bool Host_RunLauncher()
                                        UiText(UiStr::High) };
         const char* kMsaaNames[] = { UiText(UiStr::Off), "2X", "4X" };
         const int msaaIdx = Settings_Msaa() == 0 ? 0 : Settings_Msaa() == 2 ? 1 : 2;
-        const char* kDispNames[] = { UiText(UiStr::Window), UiText(UiStr::Borderless),
-                                     UiText(UiStr::Fullscreen) };
         const char* kOnOff[] = { UiText(UiStr::Off), UiText(UiStr::On) };
         // The six Xbox language IDs whose banks the disc carries, in the order
         // MEASURED in part 99 (CZ_LANGUAGE=N + CZ_FILE_TRACE: each ID opens
@@ -2181,7 +2177,7 @@ bool Host_RunLauncher()
         struct Row { const char* label; std::string value; };
         const Row rows[] = {
             { UiText(UiStr::Play), installed ? "" : UiText(UiStr::NotInstalledYet) },
-            { UiText(UiStr::DisplayMode), kDispNames[int(Settings_DisplayMode()) % 3] },
+            { UiText(UiStr::DisplayMode), Settings_DisplayModeName(Settings_DisplayMode()) },
             { UiText(UiStr::Resolution), resBuf },
             { UiText(UiStr::VSync), kOnOff[Settings_VSync() ? 1 : 0] },
             { UiText(UiStr::Shadows), kShadowNames[Settings_ShadowTier() % 3] },
@@ -2415,8 +2411,11 @@ bool Host_RunLauncher()
                 switch (sel)
                 {
                 case 1:
+                {
+                    const int n = Settings_DisplayModeCount();
                     Settings_SetDisplayMode(
-                        CzDisplayMode((int(Settings_DisplayMode()) + dir + 3) % 3));
+                        CzDisplayMode((int(Settings_DisplayMode()) + dir + n) % n));
+                }
                     break;
                 case 2:
                 {
