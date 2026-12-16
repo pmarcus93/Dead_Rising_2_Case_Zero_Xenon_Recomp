@@ -68,6 +68,7 @@ enum class UiStr
     ZombieDetail,
     WorldDetail,
     ShadowBias,
+    MetalFx,
     FooterApplyResolution,
     FooterMsaaNextLaunch,
     FooterRtOff,

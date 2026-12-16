@@ -96,6 +96,12 @@ void          Settings_SetWorldLodX10(int); // clamped and snapped to the step
 // 0.25..1.00 step 0.25; 1.00 is the title's own, 0.25 the default. Applies LIVE;
 // CZ_SHADOW_BIAS wins over it (gpu/vk_renderer.cpp, ShadowBiasFactorThisFrame).
 int           Settings_ShadowBiasX100();       // 25..100, step 25; default 25
+// METALFX (macOS): upscale the finished frame with MetalFX's spatial scaler instead of
+// the bilinear blit whenever the window is larger than the internal resolution. The
+// panel offers the row only where MetalFX can run (VkRenderer_MetalFxAvailable);
+// applies LIVE; CZ_VK_METALFX=0/1 wins over it. Default off.
+bool          Settings_MetalFx();
+void          Settings_SetMetalFx(bool on);
 void          Settings_SetShadowBiasX100(int); // clamped and snapped to the step
 
 int           Settings_RtShadows();     // RT tier (part 64): 0 = none (the raster

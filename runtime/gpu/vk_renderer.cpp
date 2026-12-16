@@ -5852,9 +5852,11 @@ struct Renderer
     // probe.
     bool rtEnabled = false;
 #if defined(__APPLE__)
-    // CZ_VK_METALFX=1 — MetalFX spatial upscaling in the present path (metalfx_upscaler.h).
-    // `wanted` is the arm; `on` is "the device came up able to do it" (extension, timeline
-    // semaphores, a supporting GPU, every Metal object exported). Each frame that actually
+    // MetalFX spatial upscaling in the present path (metalfx_upscaler.h). `wanted` is
+    // "try to bring it up" (every macOS run with a swapchain, unless CZ_VK_METALFX=0);
+    // `on` is "the device came up able to do it" (extension, timeline semaphores, a
+    // supporting GPU, every Metal object exported). Whether a frame USES it is the
+    // settings row, read live (MetalFx_EnabledThisFrame); CZ_VK_METALFX=1 forces it. Each frame that actually
     // upscales sets `pending` at the swap and SubmitFrame splits that frame's submit around
     // the Metal encode. Per-slot images because a frame slot's fence is the only thing
     // that proves the previous frame in that slot has finished reading them.
@@ -7939,7 +7941,7 @@ void* MetalFx_Texture(VkImage image)
 void MetalFx_Init()
 {
     auto off = [](const char* why) {
-        fprintf(stderr, "[metalfx] CZ_VK_METALFX=1 but %s — off\n", why);
+        fprintf(stderr, "[metalfx] unavailable: %s\n", why);
     };
     R->mfx.exportObjects = reinterpret_cast<PFN_vkExportMetalObjectsEXT>(
         vkGetDeviceProcAddr(R->device, "vkExportMetalObjectsEXT"));
@@ -7971,9 +7973,30 @@ void MetalFx_Init()
     if (!R->mfx.sharedEvent)
         return off("the timeline semaphore exported no MTLSharedEvent");
     R->mfx.on = true;
-    fprintf(stderr, "[metalfx] ON: frames whose window is larger than the internal "
-                    "resolution are upscaled by MetalFX instead of the bilinear blit "
-                    "(unset CZ_VK_METALFX for the control)\n");
+    fprintf(stderr, "[metalfx] available: the settings panel's METALFX UPSCALING row "
+                    "switches it live (CZ_VK_METALFX=1 forces it on, =0 off)\n");
+}
+
+// The settings row, or the env arm when it is set (env wins). Read once per frame.
+bool MetalFx_EnabledThisFrame()
+{
+    static const int env = [] {
+        const char* e = Env("CZ_VK_METALFX");
+        return e ? (atoi(e) != 0 ? 1 : 0) : -1;
+    }();
+    if (env >= 0)
+        return env == 1;
+    static uint64_t cachedFrame = ~0ull;
+    static bool cached = false;
+    if (cachedFrame != R->frame)
+    {
+        cachedFrame = R->frame;
+        const bool now = Settings_MetalFx();
+        if (now != cached)
+            fprintf(stderr, "[metalfx] %s by the settings row\n", now ? "ON" : "OFF");
+        cached = now;
+    }
+    return cached;
 }
 
 // (Re)create one of a slot's images when its size or format no longer matches. Safe to
@@ -8007,7 +8030,8 @@ bool MetalFx_EnsureImage(Image*& img, uint32_t w, uint32_t h, VkFormat fmt,
 // — when this frame should take the ordinary path.
 bool MetalFx_Handoff(Image& present, uint32_t w, uint32_t h)
 {
-    if (!R->mfx.on || !R->swap.swapchain || !R->swap.width || !R->swap.height)
+    if (!R->mfx.on || !MetalFx_EnabledThisFrame() || !R->swap.swapchain ||
+        !R->swap.width || !R->swap.height)
         return false;
     static const bool stretchArm = EnvOn("CZ_VK_STRETCH");
     int32_t fx = 0, fy = 0;
@@ -8779,9 +8803,13 @@ bool CreateDevice()
 #if defined(__APPLE__)
     // The spec REQUIRES enabling VK_KHR_portability_subset on a device that advertises it.
     devExts.push_back("VK_KHR_portability_subset");
-    // CZ_VK_METALFX=1 needs MoltenVK's Metal-object interop and timeline semaphores; the
-    // arm simply does not engage (one line says why) when either is missing.
-    R->mfx.wanted = EnvOn("CZ_VK_METALFX") && R->wantSwapchain;
+    // MetalFX needs MoltenVK's Metal-object interop and timeline semaphores. Brought up
+    // on every macOS swapchain run so the settings row can switch it live; the row is
+    // hidden (one line says why) when either is missing. CZ_VK_METALFX=0 skips it all.
+    {
+        const char* e = Env("CZ_VK_METALFX");
+        R->mfx.wanted = R->wantSwapchain && !(e && atoi(e) == 0);
+    }
     if (R->mfx.wanted)
     {
         bool haveExt = false;
@@ -8789,7 +8817,7 @@ bool CreateDevice()
             haveExt |= !strcmp(e.extensionName, VK_EXT_METAL_OBJECTS_EXTENSION_NAME);
         if (!haveExt || !v12.timelineSemaphore)
         {
-            fprintf(stderr, "[metalfx] CZ_VK_METALFX=1 but the device lacks %s — off\n",
+            fprintf(stderr, "[metalfx] unavailable: the device lacks %s\n",
                     !haveExt ? VK_EXT_METAL_OBJECTS_EXTENSION_NAME : "timelineSemaphore");
             R->mfx.wanted = false;
         }
@@ -29214,6 +29242,15 @@ void DoResolve(uint8_t* base, const uint32_t* regs)
 // ===================================================================================
 // The public seam
 // ===================================================================================
+bool VkRenderer_MetalFxAvailable()
+{
+#if defined(__APPLE__)
+    return R && R->mfx.on;
+#else
+    return false;
+#endif
+}
+
 bool VkRenderer_RtAvailable()
 {
     // THREE REQUIREMENTS as of part 71. The feature has to be OFFERED (it is parked —

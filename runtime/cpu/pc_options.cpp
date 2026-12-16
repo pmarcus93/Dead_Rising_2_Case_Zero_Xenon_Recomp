@@ -930,12 +930,22 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                             double(Settings_ShadowBiasX100()) * 0.01);
                     break;
                 }
+                case 12:
+                    // METALFX UPSCALING (macOS; the row exists only where MetalFX can
+                    // run). LIVE: the renderer reads it once a frame, and it acts only
+                    // when the window is larger than the internal resolution.
+                    Settings_SetMetalFx(!Settings_MetalFx());
+                    fprintf(stderr, "[pcopt] metalfx %s — live\n",
+                            Settings_MetalFx() ? "on" : "off");
+                    break;
             }
         };
         int sel = Settings_OverlaySelection();
         if (pressed & (kUp | kDown))
         {
-            sel = (sel + ((pressed & kDown) ? 1 : 11)) % 12; // twelve rows since SHADOW BIAS
+            // Twelve rows since SHADOW BIAS; thirteen where METALFX UPSCALING is offered.
+            const int nRows = VkRenderer_MetalFxAvailable() ? 13 : 12;
+            sel = (sel + ((pressed & kDown) ? 1 : nRows - 1)) % nRows;
             Settings_SetOverlaySelection(sel);
         }
         else if (pressed & (kLeft | kRight))
