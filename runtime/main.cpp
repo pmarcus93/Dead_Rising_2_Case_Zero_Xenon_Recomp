@@ -535,6 +535,37 @@ int main(int argc, char** argv)
         }
     }
 
+#if defined(__APPLE__)
+    // MOLTENVK ENCODES ON ITS OWN THREAD (2026-12-15, M4 Pro). MoltenVK turns the frame's
+    // Vulkan commands into Metal INSIDE vkQueueSubmit, on the calling thread by default —
+    // and the caller is cz-draw, the crowd's bound: `MVKCommandEncoder::encode` was ~40%
+    // of it. MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=0 moves that encode onto a GCD queue.
+    // Measured, windowed crowd route, frames >= 8,000 draws, 3 runs each, same binary:
+    // cz-draw CPU 10.84/9.77/11.88 -> 6.60/6.33/6.75 ms/frame, frame median
+    // 11.95/11.96/12.07 -> 9.05/10.00/9.94 ms, frames under 11.5 ms 21-40% -> 75-81%;
+    // GPU unchanged (~7 ms, so the GPU is still doing the work — unlike the prefill
+    // arm, which blacked the screen), total CPU 3.2 -> 3.6 cores (the encode still
+    // happens, just off the critical thread). Picture verified by eye on all three runs.
+    // The one theoretical hazard: the encode now reads command state AFTER submit
+    // returns, so a descriptor rewritten while its frame is still pending would show as
+    // an occasional wrong texture — the first bisection for any such report is
+    // CZ_MVK_SYNC_SUBMIT=1, which restores MoltenVK's synchronous default. Set before
+    // anything can load MoltenVK (it reads its config once); an explicit
+    // MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS in the environment always wins.
+    if (getenv("CZ_MVK_SYNC_SUBMIT"))
+        fprintf(stderr, "[host] MoltenVK submits synchronous, on the submitting thread "
+                        "(CZ_MVK_SYNC_SUBMIT)\n");
+    else if (!getenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"))
+    {
+        setenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "0", /*overwrite=*/0);
+        fprintf(stderr, "[host] MoltenVK encodes submits on its own queue "
+                        "(CZ_MVK_SYNC_SUBMIT=1 is the control)\n");
+    }
+    else
+        fprintf(stderr, "[host] MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=%s from the environment\n",
+                getenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"));
+#endif
+
     const std::string xexDefault = HostPaths::GameXex().string();
     const char* xexPath = argc > 1           ? argv[1]
                           : getenv("CZ_XEX") ? getenv("CZ_XEX")
