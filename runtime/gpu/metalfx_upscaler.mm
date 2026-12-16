@@ -112,8 +112,7 @@ bool Supported(void* mtlDevice)
 }
 
 bool Encode(void* mtlDevice, void* inTex, uint32_t inW, uint32_t inH, void* outTex,
-            uint32_t outW, uint32_t outH, void* sharedEvent, uint64_t waitValue,
-            uint64_t signalValue)
+            void* sharedEvent, uint64_t waitValue, uint64_t signalValue)
 {
     @autoreleasepool
     {
@@ -143,8 +142,6 @@ bool Encode(void* mtlDevice, void* inTex, uint32_t inW, uint32_t inH, void* outT
         [g_scaler encodeToCommandBuffer:cb];
         [cb encodeSignalEvent:ev value:signalValue];
         [cb commit];
-        (void)outW;
-        (void)outH;
         ++g_encodes;
         return true;
     }

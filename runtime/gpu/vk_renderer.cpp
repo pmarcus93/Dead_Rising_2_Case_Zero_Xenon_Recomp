@@ -8291,8 +8291,8 @@ void MetalFx_SubmitSplit(FrameSlot& fs, VkSubmitInfo si)
 
     const bool encoded =
         metalfx::Encode(R->mfx.mtlDevice, MetalFx_Texture(fs.mfxIn->image), R->mfx.inW,
-                        R->mfx.inH, MetalFx_Texture(fs.mfxOut->image), R->mfx.outW,
-                        R->mfx.outH, R->mfx.sharedEvent, vA, vM);
+                        R->mfx.inH, MetalFx_Texture(fs.mfxOut->image), R->mfx.sharedEvent,
+                        vA, vM);
 
     VkCommandBufferBeginInfo bi{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;

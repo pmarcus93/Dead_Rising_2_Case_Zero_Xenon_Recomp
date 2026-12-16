@@ -31,13 +31,12 @@ namespace metalfx
 // prints the one line that says which way it went, once.
 bool Supported(void* mtlDevice);
 
-// Encode one upscale of `inTex` (content inW x inH) into `outTex` (outW x outH). Returns
+// Encode one upscale of `inTex` (content inW x inH) into all of `outTex`. Returns
 // false, having committed NOTHING (so `signalValue` will never be signalled), if the scaler
 // cannot be built or a texture lacks a usage the scaler requires; the reason is printed
 // once. The caller must then not wait on `signalValue`.
 bool Encode(void* mtlDevice, void* inTex, uint32_t inW, uint32_t inH, void* outTex,
-            uint32_t outW, uint32_t outH, void* sharedEvent, uint64_t waitValue,
-            uint64_t signalValue);
+            void* sharedEvent, uint64_t waitValue, uint64_t signalValue);
 
 // Drop the scaler (and the two textures it holds from its last encode) while MetalFX is
 // not in use. Safe at any time: a committed command buffer retains what it encoded. The
