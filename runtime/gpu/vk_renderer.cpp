@@ -8105,6 +8105,13 @@ bool MetalFx_HandoffImpl(Image& present, uint32_t w, uint32_t h)
         Count("metalfx: not an upscale (window <= internal resolution), blit used");
         return false;
     }
+    // A scaler that already failed for these sizes would fail again after this frame had
+    // paid for the copy and the split submit: take the plain blit instead.
+    if (metalfx::FailedFor(w, h, fw, fh))
+    {
+        Count("metalfx: scaler failed for these sizes, blit used");
+        return false;
+    }
     FrameSlot& fs = R->frames[R->frameSlot];
     // B's command buffer is allocated HERE, before anything is committed, because a
     // failure after submit A would leave a frame with no present and an unsignalled fence.

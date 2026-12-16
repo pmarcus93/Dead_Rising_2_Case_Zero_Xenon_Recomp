@@ -45,4 +45,10 @@ void Release();
 
 // How many upscales were committed, for the stats line.
 uint64_t EncodeCount();
+
+// True when the last scaler build FAILED for textures of these sizes (formats are part of
+// the internal key; the renderer's are fixed). The renderer checks this before splitting
+// a frame, so a scaler that cannot be built costs nothing after its first failure; a size
+// change retries. Release() does not clear it.
+bool FailedFor(uint32_t inW, uint32_t inH, uint32_t outW, uint32_t outH);
 } // namespace metalfx
