@@ -135,7 +135,14 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   median 9.0 ms both arms, GPU 6.1-6.3 ms both (it draws), mean and p99 within noise.
   Parks 6.7/frame: 2.0 woken, 4.6 "timeouts", 0.0 MISSED — a timeout with the fence still
   unpassed is a wait longer than the 1 ms bound that re-parks, not a lost wake; MISSED is
-  the lost-wake count. Operator eye: no visual change. **wait-any still spins on macOS.**
+  the lost-wake count. Operator eye: no visual change. ~~**wait-any still spins on macOS.**~~
+  **RETRACTED the same day, and so is this list's original "wait-any ... fall back to a paused
+  spin": the wait-any never spun on macOS.** `WaitAnyBlock::WaitForChange` (kernel/imports.cpp)
+  parks on a portable `std::condition_variable`, its pre-park spin `CZ_WAIT_SPIN_US` defaults
+  to 0, and the per-object wake is ON wherever the two-core pump is (the Mac logs it: "two-core
+  pump by default (12 physical cores)"). Only the fence wait lacked a primitive, and that was
+  the futex-shaped compare-and-sleep, which a condvar cannot replace without a lock on every
+  guest store.
 - packaging (`.app`, bundled MoltenVK/SDL/ffmpeg, ad-hoc `codesign` AFTER strip — C.4);
 - the gates on this platform (C.5);
 - the XenonRecomp arm64 commit is LOCAL ONLY (Linux and the Mac's rsynced copy): a Mac
