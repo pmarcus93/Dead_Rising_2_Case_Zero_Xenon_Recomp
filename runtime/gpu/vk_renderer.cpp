@@ -4,6 +4,7 @@
 #include "pm4.h"
 #include "pump_split.h"   // part 117: the draw context under the two-core pump
 #include "pump_stats.h"
+#include "vd.h"
 #include "shader_translator.h"
 #include "drawid_ps_spv.h"
 #include "null_ps_spv.h"
@@ -5871,6 +5872,26 @@ struct Renderer
         uint32_t inW = 0, inH = 0, outW = 0, outH = 0; // this frame's pending sizes
         uint64_t frames = 0, fallbacks = 0;
     } mfx;
+    // CZ_VK_PACE_STATS=1 — FRAME PACING AS THE DISPLAY SAW IT (VK_GOOGLE_display_timing,
+    // which MoltenVK answers from each CAMetalDrawable's presentedTime). Every present
+    // carries an ID; the past-timing query returns when each one actually reached the
+    // glass, and the gap between consecutive ones, in refresh cycles, is the pacing:
+    // at a 60 fps cap on a 120 Hz display every gap should be 2. A 3 is a frame that
+    // stayed up an extra refresh (a red spike on the Metal HUD), a 1 the frame after it.
+    struct Pace
+    {
+        bool on = false;
+        PFN_vkGetRefreshCycleDurationGOOGLE refreshCycle = nullptr;
+        PFN_vkGetPastPresentationTimingGOOGLE pastTiming = nullptr;
+        bool stats = false;    // CZ_VK_PACE_STATS=1: print the histogram
+        bool pacing = false;   // schedule each present on the cap's refresh grid
+        uint32_t nextId = 1;
+        uint64_t refreshNs = 0, lastActualNs = 0;
+        uint64_t nextTargetNs = 0;            // the last desiredPresentTime handed out
+        uint64_t rebases = 0, scheduled = 0;
+        uint64_t hist[6] = {};   // gaps of 1..5 refreshes, then 6+
+        uint64_t presented = 0;
+    } pace;
 #endif
     // How many pixel shaders got a route (b) variant module. Zero means RT shadows
     // cannot engage whatever the settings row says, and the tier read says so once.
@@ -8907,6 +8928,29 @@ bool CreateDevice()
         else
             devExts.push_back(VK_EXT_METAL_OBJECTS_EXTENSION_NAME);
     }
+    // Display timing is brought up on every macOS swapchain run: the PRESENT PACING
+    // below needs it (CZ_VK_PRESENT_PACING=0 is the control), and CZ_VK_PACE_STATS=1
+    // reads the same timestamps back as a histogram.
+    R->pace.stats = EnvOn("CZ_VK_PACE_STATS");
+    {
+        const char* e = Env("CZ_VK_PRESENT_PACING");
+        R->pace.pacing = !(e && atoi(e) == 0);
+    }
+    R->pace.on = (R->pace.stats || R->pace.pacing) && R->wantSwapchain;
+    if (R->pace.on)
+    {
+        bool haveExt = false;
+        for (const VkExtensionProperties& e : caps.exts)
+            haveExt |= !strcmp(e.extensionName, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+        if (haveExt)
+            devExts.push_back(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+        else
+        {
+            fprintf(stderr, "[pace] present pacing/stats unavailable: the device lacks %s\n",
+                    VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+            R->pace.on = false;
+        }
+    }
 #endif
     if (R->rtEnabled)
     {
@@ -8924,6 +8968,23 @@ bool CreateDevice()
 #if defined(__APPLE__)
     if (R->mfx.wanted)
         MetalFx_Init();
+    if (R->pace.on)
+    {
+        R->pace.refreshCycle = reinterpret_cast<PFN_vkGetRefreshCycleDurationGOOGLE>(
+            vkGetDeviceProcAddr(R->device, "vkGetRefreshCycleDurationGOOGLE"));
+        R->pace.pastTiming = reinterpret_cast<PFN_vkGetPastPresentationTimingGOOGLE>(
+            vkGetDeviceProcAddr(R->device, "vkGetPastPresentationTimingGOOGLE"));
+        R->pace.on = R->pace.refreshCycle && R->pace.pastTiming;
+        if (R->pace.on)
+            fprintf(stderr, "[pace] present pacing %s (CZ_VK_PRESENT_PACING=0 is the "
+                            "control); stats %s\n",
+                    R->pace.pacing ? "ON when a frame cap is below the refresh rate"
+                                   : "OFF",
+                    R->pace.stats ? "every ~10 s" : "off (CZ_VK_PACE_STATS=1)");
+        else
+            fprintf(stderr, "[pace] the display-timing entry points did not resolve — "
+                            "no present pacing\n");
+    }
 #endif
     if (R->rtEnabled)
     {
@@ -16139,6 +16200,110 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
 // submit that contains the blit, and it waits on that submit's semaphore rather than on
 // a fence — which is the whole reason this is cheaper than the readback: nothing on the
 // CPU waits for the GPU to finish the frame before the window can show it.
+#if defined(__APPLE__)
+// Drain the presents the display has reported since the last call and bin their gaps.
+void Pace_Collect()
+{
+    auto& P = R->pace;
+    if (!P.refreshNs)
+    {
+        VkRefreshCycleDurationGOOGLE rc{};
+        if (P.refreshCycle(R->device, R->swap.swapchain, &rc) == VK_SUCCESS &&
+            rc.refreshDuration)
+        {
+            P.refreshNs = rc.refreshDuration;
+            fprintf(stderr, "[pace] display refresh %.3f ms (%.1f Hz)\n",
+                    double(P.refreshNs) / 1e6, 1e9 / double(P.refreshNs));
+        }
+        else
+            return;
+    }
+    VkPastPresentationTimingGOOGLE t[16];
+    uint32_t n = 16;
+    if (P.pastTiming(R->device, R->swap.swapchain, &n, t) < 0)
+        return;
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        const uint64_t a = t[i].actualPresentTime;
+        if (!a)
+            continue;
+        if (P.lastActualNs && a > P.lastActualNs)
+        {
+            const uint64_t gap =
+                (a - P.lastActualNs + P.refreshNs / 2) / P.refreshNs;   // nearest cycle
+            ++P.hist[gap == 0 ? 0 : std::min<uint64_t>(gap, 6) - 1];
+            ++P.presented;
+        }
+        P.lastActualNs = a;
+    }
+    if (P.presented >= 1200 && !P.stats)
+        P.presented = 0;
+    if (P.presented >= 1200 && P.stats)
+    {
+        const double k = 100.0 / double(P.presented);
+        fprintf(stderr, "[pace] %llu presents, gap in refreshes: 1:%.1f%% 2:%.1f%% "
+                        "3:%.1f%% 4:%.1f%% 5:%.1f%% 6+:%.1f%% | scheduled %llu, "
+                        "rebased %llu\n",
+                (unsigned long long)P.presented, P.hist[0] * k, P.hist[1] * k,
+                P.hist[2] * k, P.hist[3] * k, P.hist[4] * k, P.hist[5] * k,
+                (unsigned long long)P.scheduled, (unsigned long long)P.rebases);
+        P.scheduled = P.rebases = 0;
+        P.presented = 0;
+        for (uint64_t& h : P.hist)
+            h = 0;
+    }
+}
+#endif
+
+// PRESENT PACING (macOS). The frame cap is a CPU timer (gpu/vd.cpp) that knows nothing
+// about the display, so under FIFO each frame is shown at the first refresh after it
+// finishes — and when frames finish near a refresh boundary they fall either side of it:
+// measured on the crowd route at a 60 fps cap on a 120 Hz display, 59-91% of frames
+// held for exactly 2 refreshes and the rest split almost evenly between 1 and 3 (a red
+// spike on the Metal HUD, then an early frame). Frames in flight 2 vs 3 changed nothing.
+//
+// The fix is to name the refresh each frame is for: VK_GOOGLE_display_timing's
+// desiredPresentTime, which MoltenVK passes to -[CAMetalDrawable presentAtTime:]. The
+// targets form a chain one cap period P (a whole number of refreshes) apart, on the
+// display's own grid (anchored on a measured actualPresentTime), so a frame that is
+// ready early waits for its slot instead of showing early. The chain is REBASED, with
+// hysteresis, only when it stops fitting the frames: a target less than half a period
+// after the frame's submit would be missed (the GPU is still drawing it), and one more
+// than two periods ahead is latency nobody asked for. Engaged only when the cap's
+// frame period is at least two refreshes and within 3% of a whole number of them —
+// uncapped, or capped at the refresh rate, FIFO already paces correctly.
+// Returns the desiredPresentTime for this present, or 0 for "as soon as possible".
+uint64_t Pace_Target()
+{
+    auto& P = R->pace;
+    if (!P.pacing || !P.refreshNs || !P.lastActualNs || Settings_VSync() == false)
+        return 0;
+    const uint64_t frameNs = uint64_t(Vd_VblankPeriodUs()) * 2000;   // two vblanks
+    const uint64_t k = (frameNs + P.refreshNs / 2) / P.refreshNs;
+    if (k < 2)
+        return 0;
+    const uint64_t period = k * P.refreshNs;
+    const uint64_t diff = period > frameNs ? period - frameNs : frameNs - period;
+    if (diff * 100 > frameNs * 3)
+        return 0;
+    const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    uint64_t target = P.nextTargetNs ? P.nextTargetNs + period : 0;
+    if (!target || target < now + period / 2 || target > now + 2 * period)
+    {
+        // Rebase: the first refresh on the display's grid at least 3/4 of a period
+        // from now, which leaves the GPU most of a frame and sits mid-way between the
+        // two thresholds above, so it does not flip straight back.
+        const uint64_t want = now + period * 3 / 4;
+        const uint64_t a = P.lastActualNs;
+        target = want <= a ? a
+                           : a + ((want - a + P.refreshNs - 1) / P.refreshNs) * P.refreshNs;
+        ++P.rebases;
+    }
+    P.nextTargetNs = target;
+    ++P.scheduled;
+    return target;
+}
+
 void PresentSwapchain()
 {
     if (R->swap.acquired == UINT32_MAX)
@@ -16149,7 +16314,22 @@ void PresentSwapchain()
     pi.swapchainCount = 1;
     pi.pSwapchains = &R->swap.swapchain;
     pi.pImageIndices = &R->swap.acquired;
+#if defined(__APPLE__)
+    VkPresentTimeGOOGLE pt{ R->pace.nextId, R->pace.on ? Pace_Target() : 0 };
+    VkPresentTimesInfoGOOGLE pti{ VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE };
+    if (R->pace.on)
+    {
+        ++R->pace.nextId;
+        pti.swapchainCount = 1;
+        pti.pTimes = &pt;
+        pi.pNext = &pti;
+    }
+#endif
     const VkResult rc = vkQueuePresentKHR(R->queue, &pi);
+#if defined(__APPLE__)
+    if (R->pace.on)
+        Pace_Collect();
+#endif
     if (rc == VK_SUCCESS)
         R->swap.presents++;
     else if (rc == VK_SUBOPTIMAL_KHR)
