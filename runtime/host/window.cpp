@@ -704,7 +704,10 @@ const char* Glyph(char c)
 template <typename Rect>
 void EmitSettingsOverlay(int w, int h, Rect&& rect)
 {
-    const int panelW = 640, panelH = 580;   // 580: twelve rows since SHADOW BIAS
+    // METALFX UPSCALING is a thirteenth row only where MetalFX can run (macOS 13+ on a
+    // supporting GPU); everywhere else the panel is the twelve rows it always was.
+    const int nRows = VkRenderer_MetalFxAvailable() ? 13 : 12;
+    const int panelW = 640, panelH = 580 + (nRows - 12) * 40;   // 580: twelve rows since SHADOW BIAS
                                             // (2026-10-10); 540 at eleven (WORLD
                                             // DETAIL, 2026-10-08); 500 at ten rows (ZOMBIE
                                             // DETAIL, the same day); was 460 at eight rows — MSAA joined in part
@@ -826,7 +829,7 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     // title's own.
     char biasName[8];
     snprintf(biasName, sizeof biasName, "%.2f", double(Settings_ShadowBiasX100()) * 0.01);
-    const char* rows[12][2] = {
+    const char* rows[13][2] = {
         { UiText(UiStr::Resolution), resName },
         { UiText(UiStr::DisplayMode), kModeNames[int(Settings_DisplayMode()) % 3] },
         { UiText(UiStr::VSync), kOnOff[Settings_VSync() ? 1 : 0] },
@@ -839,9 +842,10 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
         { UiText(UiStr::ZombieDetail), crowdName },
         { UiText(UiStr::WorldDetail), worldName },
         { UiText(UiStr::ShadowBias), biasName },
+        { UiText(UiStr::MetalFx), kOnOff[Settings_MetalFx() ? 1 : 0] },
     };
     const int sel = Settings_OverlaySelection();
-    for (int i = 0; i < 12; ++i)
+    for (int i = 0; i < nRows; ++i)
     {
         const int y = panelY + 86 + i * 40;
         if (i == sel)
