@@ -7300,7 +7300,8 @@ bool CreateImage(Image& img, uint32_t w, uint32_t h, VkFormat format,
                  uint32_t depthExtent = 1,
                  VkComponentMapping components = VkComponentMapping{},
                  uint32_t levels = 1, bool poolMemory = false,
-                 VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT)
+                 VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT,
+                 const void* createNext = nullptr)   // chained into VkImageCreateInfo
 {
     img.width = w;
     img.height = h;
@@ -7310,6 +7311,7 @@ bool CreateImage(Image& img, uint32_t w, uint32_t h, VkFormat format,
     img.layout = VK_IMAGE_LAYOUT_UNDEFINED;
 
     VkImageCreateInfo ci{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
+    ci.pNext = createNext;
     // THE IMAGE TYPE COMES FROM THE VIEW TYPE, not from the depth extent. It used to be
     // `depthExtent > 1 ? 3D : 2D`, which is right for every image built out of a guest
     // surface and WRONG for the 1x1 dummies: `makeDummy(dummy3D, VIEW_TYPE_3D, 1, 1, 1)`
@@ -8064,7 +8066,15 @@ bool MetalFx_EnsureImage(Image*& img, uint32_t w, uint32_t h, VkFormat fmt,
         return true;
     MetalFx_FreeImage(img);
     Image* n = new Image;
-    if (!CreateImage(*n, w, h, fmt, usage, VK_IMAGE_ASPECT_COLOR_BIT))
+    // DECLARED EXPORTABLE AS A MTLTexture: VK_EXT_metal_objects only lets an image be
+    // exported (MetalFx_Texture) if it was created saying so
+    // (VUID-VkExportMetalObjectsInfoEXT-pNext-06795). MoltenVK handed the texture over
+    // regardless, so nothing failed — the validation layer is what said it.
+    VkExportMetalObjectCreateInfoEXT ex{ VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT };
+    ex.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_TEXTURE_BIT_EXT;
+    if (!CreateImage(*n, w, h, fmt, usage, VK_IMAGE_ASPECT_COLOR_BIT,
+                     VK_IMAGE_VIEW_TYPE_2D, 1, 1, VkComponentMapping{}, 1, false,
+                     VK_SAMPLE_COUNT_1_BIT, &ex))
     {
         delete n;
         return false;
@@ -8558,6 +8568,22 @@ bool CreateDevice()
     // extensions they added and must not pop this one.
     instExts.insert(instExts.begin(), VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
     ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+    // MetalFX exports the MTLDevice (MetalFx_Init), and VK_EXT_metal_objects allows that
+    // only from an instance created saying so (VUID-VkExportMetalObjectsInfoEXT-pNext-06791).
+    // Declared under the same condition MetalFX is brought up on (a swapchain run without
+    // CZ_VK_METALFX=0); at function scope, because the retries below reuse `ici`.
+    VkExportMetalObjectCreateInfoEXT exportDevice{
+        VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT
+    };
+    {
+        const char* e = Env("CZ_VK_METALFX");
+        if (R->wantSwapchain && !(e && atoi(e) == 0))
+        {
+            exportDevice.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_DEVICE_BIT_EXT;
+            exportDevice.pNext = ici.pNext;
+            ici.pNext = &exportDevice;
+        }
+    }
 #endif
     VkValidationFeatureEnableEXT syncFeat[] = {
         VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
