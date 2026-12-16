@@ -13,6 +13,15 @@
 #include <ctime>
 #elif defined(_WIN32)
 #include <windows.h>
+#elif defined(__APPLE__)
+// macOS 14.4's futex: compare-and-sleep on a 4- or 8-byte word, woken by address. Before
+// it the only public spellings were __ulock_wait (private) or a condition variable (which
+// would need the executor to take a lock on every guest store) — hence the spin this
+// replaces. Guarded by __builtin_available below, so an older macOS keeps the spin.
+#include <os/os_sync_wait_on_address.h>
+#include <os/clock.h>
+#include <pthread.h>
+#include <cerrno>
 #endif
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
@@ -105,6 +114,10 @@ inline long Tid()
     return long(syscall(SYS_gettid));
 #elif defined(_WIN32)
     return long(GetCurrentThreadId());
+#elif defined(__APPLE__)
+    uint64_t id = 0;
+    pthread_threadid_np(nullptr, &id);
+    return long(id);
 #else
     return 0;
 #endif
@@ -140,6 +153,25 @@ int ParkOn(uint32_t* word, uint32_t expectRaw)
     if (WaitOnAddress(word, &expect, sizeof(expect), (kParkTimeoutUs + 999) / 1000))
         return 0;
     return GetLastError() == ERROR_TIMEOUT ? -1 : 1;
+#elif defined(__APPLE__)
+    if (__builtin_available(macOS 14.4, *))
+    {
+        // Unlike futex, a value mismatch here is a SUCCESSFUL return, indistinguishable
+        // from a wake. Check first so the eagain counter keeps its meaning; the race
+        // left between this read and the kernel's own compare is the same one futex has,
+        // and the kernel's compare closes it.
+        if (*reinterpret_cast<volatile uint32_t*>(word) != expectRaw)
+            return 1;
+        const int r = os_sync_wait_on_address_with_timeout(
+            word, expectRaw, sizeof(uint32_t), OS_SYNC_WAIT_ON_ADDRESS_NONE,
+            OS_CLOCK_MACH_ABSOLUTE_TIME, uint64_t(kParkTimeoutUs) * 1000u);
+        if (r >= 0)
+            return 0;
+        return errno == ETIMEDOUT ? -1 : 1;   // EINTR/EFAULT: look again now
+    }
+    (void)word;
+    (void)expectRaw;
+    return 1;   // macOS before 14.4: no public park primitive, the paused spin it is
 #else
     (void)word;
     (void)expectRaw;
@@ -153,6 +185,11 @@ void WakeOne(uint32_t* word)
     syscall(SYS_futex, word, FUTEX_WAKE_PRIVATE, 1, nullptr, nullptr, 0);
 #elif defined(_WIN32)
     WakeByAddressSingle(word);
+#elif defined(__APPLE__)
+    if (__builtin_available(macOS 14.4, *))
+        os_sync_wake_by_address_any(word, sizeof(uint32_t), OS_SYNC_WAKE_BY_ADDRESS_NONE);
+    // ENOENT (nobody waiting) is the common case and harmless: the slot check in Wake()
+    // only filters by address, not by whether the waiter has actually gone to sleep yet.
 #else
     (void)word;
 #endif

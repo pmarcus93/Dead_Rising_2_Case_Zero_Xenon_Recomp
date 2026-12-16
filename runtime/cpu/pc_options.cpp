@@ -703,9 +703,17 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
         // the operator measured it as "one press jumps five values". 180 ms is
         // the classic menu repeat gate; holding a direction is NOT auto-repeat
         // here on purpose, one step per press.
+        //
+        // 50 ms SINCE 2026-12-16. The misfire's cause was found: users 1-3 also
+        // called the pump with 0 buttons and cleared the shared previous-state
+        // word, so a held key re-edged on user 0's next poll (imports.cpp now pumps
+        // user 0 only). With that gone a hold cannot repeat, and 180 ms only
+        // swallowed quick taps — a press inside the window is consumed and lost
+        // (the operator: "if I press the arrow keys faster it's kinda slow to
+        // register"). 50 ms is kept as a debounce against a bouncing switch.
         static std::chrono::steady_clock::time_point lastAction{};
         const auto now = std::chrono::steady_clock::now();
-        if (now - lastAction < std::chrono::milliseconds(180))
+        if (now - lastAction < std::chrono::milliseconds(50))
             return;
         lastAction = now;
         constexpr uint32_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004,
@@ -765,8 +773,13 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                 }
                 case 1:
                 {
-                    const int m = (int(Settings_DisplayMode()) + dir + 3) % 3;
+                    const int n = Settings_DisplayModeCount();
+                    const int m = (int(Settings_DisplayMode()) + dir + n) % n;
                     Settings_SetDisplayMode(CzDisplayMode(m));
+                    // One line per STEP: a press that steps twice shows as two.
+                    fprintf(stderr, "[pcopt] display mode %d -> %d (%s)\n",
+                            (m - dir + n) % n, m,
+                            Settings_DisplayModeName(CzDisplayMode(m)));
                     break;
                 }
                 case 2:
@@ -930,12 +943,28 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                             double(Settings_ShadowBiasX100()) * 0.01);
                     break;
                 }
+                case 12:
+                {
+                    // METALFX UPSCALING (macOS; the row exists only where MetalFX can
+                    // run): OFF, ON, QUALITY, BALANCED, PERFORMANCE — an ordered
+                    // ladder, clamped (gotcha 377). LIVE: the renderer reads it once a
+                    // frame; ON upscales whenever the window is larger than the
+                    // Resolution row, and the three presets choose the resolution from
+                    // the window (gpu/vk_renderer.cpp, MetalFx_PresetTick).
+                    int m = Settings_MetalFxMode() + dir;
+                    m = m < 0 ? 0 : m > 4 ? 4 : m;
+                    Settings_SetMetalFxMode(m);
+                    fprintf(stderr, "[pcopt] metalfx %s — live\n",
+                            Settings_MetalFxModeName(m));
+                    break;
+                }
             }
         };
         int sel = Settings_OverlaySelection();
         if (pressed & (kUp | kDown))
         {
-            sel = (sel + ((pressed & kDown) ? 1 : 11)) % 12; // twelve rows since SHADOW BIAS
+            const int nRows = Settings_OverlayRowCount();
+            sel = (sel + ((pressed & kDown) ? 1 : nRows - 1)) % nRows;
             Settings_SetOverlaySelection(sel);
         }
         else if (pressed & (kLeft | kRight))
@@ -956,6 +985,14 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
             {
                 Settings_SetInternalRes(pw, ph);
                 VkRenderer_RequestInternalRes(pw, ph);
+                // A resolution picked by hand leaves a MetalFX preset (which would
+                // otherwise override it at the next frame) for plain ON.
+                if (Settings_MetalFxMode() >= 2)
+                {
+                    Settings_SetMetalFxMode(1);
+                    fprintf(stderr, "[pcopt] metalfx preset -> on (resolution chosen "
+                                    "by hand)\n");
+                }
                 Settings_SetPendingInternalRes(0, 0);
                 fprintf(stderr, "[pcopt] resolution %ux%u APPLIED LIVE (and saved)\n",
                         pw, ph);

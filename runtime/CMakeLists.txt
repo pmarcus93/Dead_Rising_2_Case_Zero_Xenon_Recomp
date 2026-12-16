@@ -545,6 +545,17 @@ if(NOT Vulkan_FOUND)
 endif()
 target_link_libraries(cz_runtime PRIVATE Vulkan::Vulkan)
 
+# MetalFX spatial upscaling (macOS only; gpu/metalfx_upscaler.h says why). Objective-C++
+# because MetalFX has no C API. The settings panel's METALFX UPSCALING row switches it
+# (CZ_VK_METALFX=0/1 overrides the row), and the renderer reaches it only through
+# VK_EXT_metal_objects, so Linux and Windows builds never see it.
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(cz_runtime PRIVATE gpu/metalfx_upscaler.mm)
+    target_link_libraries(cz_runtime PRIVATE
+        "-framework Foundation" "-framework Metal" "-framework MetalFX")
+endif()
+
 # ffmpeg (libavcodec) — the XMA2 decoder for guest audio, phase A/V. REQUIRED, for
 # the third time and the same reason as SDL2 and Vulkan: the game's own mixer reads
 # PCM that only a decoder can write, so a build that quietly lost the codec produces

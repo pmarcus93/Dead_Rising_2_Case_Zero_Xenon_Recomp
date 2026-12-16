@@ -117,8 +117,12 @@ constexpr Entry kTable[] = {
     // CouldNotCopy
     {"COULD NOT COPY THE PACKAGE IN: ", "COPIE DU PAQUET IMPOSSIBLE: ",
      "IMPOSSIBILE COPIARE IL PACCHETTO: ", "NO SE PUDO COPIAR EL PAQUETE: "},
-    // PcSettings
+    // PcSettings — the panel's title, named for the machine it runs on
+#if defined(__APPLE__)
+    {"MAC SETTINGS", "PARAMETRES MAC", "IMPOSTAZIONI MAC", "AJUSTES MAC"},
+#else
     {"PC SETTINGS", "PARAMETRES PC", "IMPOSTAZIONI PC", "AJUSTES PC"},
+#endif
     // PanelHintKeyboard
     {"UP/DOWN ROW   LEFT/RIGHT CHANGE   X APPLY   ESC CLOSE",
      "HAUT/BAS LIGNE   G/D CHANGER   X APPLIQUER   ECHAP FERMER",
@@ -145,6 +149,12 @@ constexpr Entry kTable[] = {
     {"WORLD DETAIL", "DETAIL DECOR", "DETTAGLIO MONDO", "DETALLE MUNDO"},
     // ShadowBias
     {"SHADOW BIAS", "BIAIS OMBRES", "BIAS OMBRE", "SESGO SOMBRAS"},
+    // MetalFx (macOS only; the row is hidden where MetalFX cannot run)
+    {"METALFX UPSCALING", "UPSCALING METALFX", "UPSCALING METALFX", "ESCALADO METALFX"},
+    // MfxQuality / MfxBalanced / MfxPerformance — the METALFX row's preset values
+    {"QUALITY", "QUALITE", "QUALITA", "CALIDAD"},
+    {"BALANCED", "EQUILIBRE", "BILANCIATO", "EQUILIBRADO"},
+    {"PERFORMANCE", "PERFORMANCE", "PRESTAZIONI", "RENDIMIENTO"},
     // FooterApplyResolution
     {"PRESS X TO APPLY THE NEW RESOLUTION", "X POUR APPLIQUER LA NOUVELLE RESOLUTION",
      "PREMI X PER APPLICARE LA NUOVA RISOLUZIONE", "PULSA X PARA APLICAR LA NUEVA RESOLUCION"},
