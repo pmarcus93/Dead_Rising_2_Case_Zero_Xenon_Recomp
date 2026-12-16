@@ -859,6 +859,21 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     // title's own.
     char biasName[8];
     snprintf(biasName, sizeof biasName, "%.2f", double(Settings_ShadowBiasX100()) * 0.01);
+    // The METALFX row's five values; the presets drive the resolution themselves.
+    const int mfxMode = Settings_MetalFxMode();
+    const char* const kMfx[5] = { kOnOff[0], kOnOff[1], UiText(UiStr::MfxQuality),
+                                  UiText(UiStr::MfxBalanced),
+                                  UiText(UiStr::MfxPerformance) };
+    const char* mfxName = kMfx[mfxMode < 0 || mfxMode > 4 ? 0 : mfxMode];
+    // Under a preset the Resolution row shows what is RENDERING (the preset's choice,
+    // marked MFX), not the persisted value it will return to.
+    if (nRows == 13 && mfxMode >= 2 && !resPending)
+    {
+        uint32_t lw = 0, lh = 0;
+        VkRenderer_LiveInternalRes(&lw, &lh);
+        if (lw && lh)
+            snprintf(resName, sizeof resName, "%u X %u MFX", lw, lh);
+    }
     const char* rows[13][2] = {
         { UiText(UiStr::Resolution), resName },
         { UiText(UiStr::DisplayMode), kModeNames[int(Settings_DisplayMode()) % 3] },
@@ -872,7 +887,7 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
         { UiText(UiStr::ZombieDetail), crowdName },
         { UiText(UiStr::WorldDetail), worldName },
         { UiText(UiStr::ShadowBias), biasName },
-        { UiText(UiStr::MetalFx), kOnOff[Settings_MetalFx() ? 1 : 0] },
+        { UiText(UiStr::MetalFx), mfxName },
     };
     const int sel = Settings_OverlaySelection();
     for (int i = 0; i < nRows; ++i)

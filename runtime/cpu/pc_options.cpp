@@ -931,13 +931,21 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                     break;
                 }
                 case 12:
+                {
                     // METALFX UPSCALING (macOS; the row exists only where MetalFX can
-                    // run). LIVE: the renderer reads it once a frame, and it acts only
-                    // when the window is larger than the internal resolution.
-                    Settings_SetMetalFx(!Settings_MetalFx());
-                    fprintf(stderr, "[pcopt] metalfx %s — live\n",
-                            Settings_MetalFx() ? "on" : "off");
+                    // run): OFF, ON, QUALITY, BALANCED, PERFORMANCE — an ordered
+                    // ladder, clamped (gotcha 377). LIVE: the renderer reads it once a
+                    // frame; ON upscales whenever the window is larger than the
+                    // Resolution row, and the three presets choose the resolution from
+                    // the window (gpu/vk_renderer.cpp, MetalFx_PresetTick).
+                    int m = Settings_MetalFxMode() + dir;
+                    m = m < 0 ? 0 : m > 4 ? 4 : m;
+                    Settings_SetMetalFxMode(m);
+                    static const char* kNames[5] = { "off", "on", "quality", "balanced",
+                                                     "performance" };
+                    fprintf(stderr, "[pcopt] metalfx %s — live\n", kNames[m]);
                     break;
+                }
             }
         };
         int sel = Settings_OverlaySelection();
@@ -966,6 +974,14 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
             {
                 Settings_SetInternalRes(pw, ph);
                 VkRenderer_RequestInternalRes(pw, ph);
+                // A resolution picked by hand leaves a MetalFX preset (which would
+                // otherwise override it at the next frame) for plain ON.
+                if (Settings_MetalFxMode() >= 2)
+                {
+                    Settings_SetMetalFxMode(1);
+                    fprintf(stderr, "[pcopt] metalfx preset -> on (resolution chosen "
+                                    "by hand)\n");
+                }
                 Settings_SetPendingInternalRes(0, 0);
                 fprintf(stderr, "[pcopt] resolution %ux%u APPLIED LIVE (and saved)\n",
                         pw, ph);
