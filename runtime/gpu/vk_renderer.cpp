@@ -16420,7 +16420,6 @@ void Pace_Collect()
             h = 0;
     }
 }
-#endif
 
 // PRESENT PACING (macOS). The frame cap is a CPU timer (gpu/vd.cpp) that knows nothing
 // about the display, so under FIFO each frame is shown at the first refresh after it
@@ -16470,6 +16469,7 @@ uint64_t Pace_Target()
     ++P.scheduled;
     return target;
 }
+#endif
 
 void PresentSwapchain()
 {
