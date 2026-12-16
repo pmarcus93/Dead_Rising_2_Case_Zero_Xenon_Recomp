@@ -242,6 +242,20 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   nothing. `CZ_VK_METALFX=1/0` overrides the row. Measured at 1280x720 into 2144x1208 on the
   crowd: 8.18 ms wall / 6.67 ms GPU against the blit's 8.62 / 6.82 — no measurable cost.
   Metal API validation (`MTL_DEBUG_LAYER=1`) over 45 s of QUALITY: 0 errors.
+  **Vulkan validation (2026-12-16, `CZ_VK_VALIDATION=1`, Homebrew `vulkan-validationlayers`
+  1.4.363.0 via `VK_LAYER_PATH`) found three real defects, all fixed:** the encode-failed
+  fallback blitted from an input image without TRANSFER_SRC usage (`vkCmdBlitImage-srcImage-00219`
+  and `ImageMemoryBarrier-oldLayout-01212`, 2 -> 0 with the failure forced, both shown to fire
+  with the fix reverted), and the device and texture exports were made from an instance and
+  images not created exportable (`ExportMetalObjectsInfoEXT-pNext-06791` / `-06795`, 2 / 4
+  -> 0). **What remains on an upscaled frame is EXPECTED, not a defect:**
+  `vkQueuePresentKHR-pWaitSemaphores-03268` and `PresentInfoKHR-pImageIndices-01430` (20
+  each). The present waits on submit B, which waits on a timeline value that METAL signals
+  through the exported MTLSharedEvent; the layer sees only Vulkan, so to it that signal is
+  never submitted and the image never reaches PRESENT_SRC. A spec-clean form would need a
+  CPU wait on the Metal command before submitting B, which is the stall this design avoids.
+  The remaining messages (`imageViewFormatSwizzle-04465`, `vkCreateDescriptorSetLayout-support-09582`,
+  `topology-08773`) appear the same with MetalFX failing, and are not from this branch's code.
   **Memory is freed while MetalFX is not upscaling** (row OFF, or a window no larger than
   the internal resolution). Each frame slot holds its own input and output image — ~115 MB
   for three slots at a 3408x1917 output — and the first build only replaced them on a size
