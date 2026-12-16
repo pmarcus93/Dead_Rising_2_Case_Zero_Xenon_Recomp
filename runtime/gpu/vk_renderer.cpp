@@ -8267,9 +8267,8 @@ void MetalFx_PresetTick()
     InternalRes(cw, ch);
     if (w == cw && h == ch)
         return;
-    static const char* kName[3] = { "QUALITY", "BALANCED", "PERFORMANCE" };
     fprintf(stderr, "[metalfx] %s preset: window %ux%u -> internal %ux%u (%.2fx)\n",
-            kName[mode - 2], dw, dh, w, h, double(fh) / double(h));
+            Settings_MetalFxModeName(mode), dw, dh, w, h, double(fh) / double(h));
     g_mfxPresetWH.store((uint64_t(w) << 32) | h, std::memory_order_release);
     VkRenderer_RequestInternalRes(w, h);
 }

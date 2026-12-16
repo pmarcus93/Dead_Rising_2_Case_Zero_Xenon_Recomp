@@ -736,7 +736,7 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
 {
     // METALFX UPSCALING is a thirteenth row only where MetalFX can run (macOS 13+ on a
     // supporting GPU); everywhere else the panel is the twelve rows it always was.
-    const int nRows = VkRenderer_MetalFxAvailable() ? 13 : 12;
+    const int nRows = Settings_OverlayRowCount();
     const int panelW = 640;
 
     auto text = [&](int tx, int ty, const std::string& str, int scale,
@@ -763,13 +763,10 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     // rather than letting a dead row pretend (the gamma-slider rule). A dead rung must
     // say WHY it is dead: a device without ray query cannot be fixed by the user, a
     // missing shader variant cache is one build command away.
-    bool resPending = false;
-    {
-        uint32_t rw = 0, rh = 0, pw = 0, ph = 0;
-        Settings_InternalRes(rw, rh);
-        Settings_PendingInternalRes(pw, ph);
-        resPending = pw && (pw != rw || ph != rh);
-    }
+    uint32_t resW = 0, resH = 0, pendW = 0, pendH = 0;
+    Settings_InternalRes(resW, resH);
+    Settings_PendingInternalRes(pendW, pendH);
+    const bool resPending = pendW && (pendW != resW || pendH != resH);
     const int msaaSet = Settings_Msaa();
     const int msaaRun = VkRenderer_MsaaSamples();
     const bool msaaPending = msaaRun && (msaaSet ? msaaSet : 1) != msaaRun;
@@ -867,15 +864,10 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     // yet applied — part 91's apply-button flow), starred so "shown" and "running"
     // cannot be confused; otherwise the persisted internal resolution.
     char resName[26];
-    {
-        uint32_t rw = 0, rh = 0, pw = 0, ph = 0;
-        Settings_InternalRes(rw, rh);
-        Settings_PendingInternalRes(pw, ph);
-        if (resPending)
-            snprintf(resName, sizeof resName, "%u X %u *", pw, ph);
-        else
-            snprintf(resName, sizeof resName, "%u X %u", rw, rh);
-    }
+    if (resPending)
+        snprintf(resName, sizeof resName, "%u X %u *", pendW, pendH);
+    else
+        snprintf(resName, sizeof resName, "%u X %u", resW, resH);
     // The frame cap's display name. Values come from the validated set in
     // settings.cpp, so the fallback only fires on a hand-edited file mid-run.
     char capName[16];

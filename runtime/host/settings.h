@@ -121,6 +121,9 @@ int           Settings_ShadowBiasX100();       // 25..100, step 25; default 25
 //   The persisted Resolution is left alone, and choosing one by hand returns to ON.
 bool          Settings_MetalFx();        // mode != 0
 int           Settings_MetalFxMode();    // 0..4
+// The mode's name for log lines (English, upper case): OFF, ON, QUALITY, BALANCED,
+// PERFORMANCE. Out-of-range values read OFF. The panel uses UiText for its own labels.
+const char*   Settings_MetalFxModeName(int mode);
 void          Settings_SetMetalFxMode(int mode);
 void          Settings_SetShadowBiasX100(int); // clamped and snapped to the step
 
@@ -218,5 +221,9 @@ int  Settings_ConsumePendingDisplayMode();
 // window.cpp draws it, the guest-side input pump mutates it.
 bool Settings_OverlayVisible();
 void Settings_SetOverlayVisible(bool on);
-int  Settings_OverlaySelection();          // 0..6 (seven rows: MOUSE CAMERA removed)
+int  Settings_OverlaySelection();          // 0..Settings_OverlayRowCount()-1
+// How many rows the panel has: twelve since SHADOW BIAS, thirteen where METALFX
+// UPSCALING is offered (VkRenderer_MetalFxAvailable). The one answer both the drawing
+// (window.cpp) and the cursor (pc_options.cpp) use, so the two cannot drift apart.
+int  Settings_OverlayRowCount();
 void Settings_SetOverlaySelection(int row);
