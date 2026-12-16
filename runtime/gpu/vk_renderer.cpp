@@ -8090,19 +8090,6 @@ void MetalFx_ReleaseSlot(FrameSlot& fs)
             R->frameSlot, double(bytes) / (1024.0 * 1024.0));
 }
 
-bool MetalFx_HandoffImpl(Image& present, uint32_t w, uint32_t h);
-
-// Called at the swap instead of RecordSwapchainBlit. Returns false — and records nothing
-// — when this frame should take the ordinary path, and then frees this slot's images.
-bool MetalFx_Handoff(Image& present, uint32_t w, uint32_t h)
-{
-    if (MetalFx_HandoffImpl(present, w, h))
-        return true;
-    if (R->mfx.on)
-        MetalFx_ReleaseSlot(R->frames[R->frameSlot]);
-    return false;
-}
-
 bool MetalFx_HandoffImpl(Image& present, uint32_t w, uint32_t h)
 {
     if (!R->mfx.on || !MetalFx_EnabledThisFrame() || !R->swap.swapchain ||
@@ -8165,6 +8152,17 @@ bool MetalFx_HandoffImpl(Image& present, uint32_t w, uint32_t h)
     R->mfx.outW = fw;
     R->mfx.outH = fh;
     return true;
+}
+
+// Called at the swap instead of RecordSwapchainBlit. Returns false — and records nothing
+// — when this frame should take the ordinary path, and then frees this slot's images.
+bool MetalFx_Handoff(Image& present, uint32_t w, uint32_t h)
+{
+    if (MetalFx_HandoffImpl(present, w, h))
+        return true;
+    if (R->mfx.on)
+        MetalFx_ReleaseSlot(R->frames[R->frameSlot]);
+    return false;
 }
 
 void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height);
