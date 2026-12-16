@@ -15115,6 +15115,21 @@ bool CreateSwapchain(uint32_t wantW, uint32_t wantH)
                 mode = m;
                 break;
             }
+#if defined(__APPLE__)
+    // MoltenVK never advertises MAILBOX (1.4.2 offers FIFO and, where Metal allows it,
+    // IMMEDIATE), so the loop above left every macOS run on FIFO whatever the VSync
+    // setting said: the display paced the frame and VSync OFF did nothing. IMMEDIATE is
+    // `CAMetalLayer.displaySyncEnabled = NO` there — in a window the compositor still
+    // presents whole frames. Linux and Windows are unchanged: they offer MAILBOX.
+    if (mode == VK_PRESENT_MODE_FIFO_KHR && !EnvOn("CZ_VK_SWAPCHAIN_FIFO") &&
+        !Settings_VSync())
+        for (VkPresentModeKHR m : modes)
+            if (m == VK_PRESENT_MODE_IMMEDIATE_KHR)
+            {
+                mode = m;
+                break;
+            }
+#endif
 
     // MAILBOX needs at least three images to actually be mailbox rather than a
     // differently-spelled FIFO; ask for one more than the minimum and let the driver clamp.
@@ -15223,6 +15238,8 @@ bool CreateSwapchain(uint32_t wantW, uint32_t wantH)
             extent.width, extent.height, got, int(chosen.format),
             mode == VK_PRESENT_MODE_MAILBOX_KHR ? "MAILBOX (the queue never blocks; the "
                                                   "newest finished frame wins)"
+            : mode == VK_PRESENT_MODE_IMMEDIATE_KHR ? "IMMEDIATE (no display sync; MoltenVK "
+                                                    "offers no MAILBOX)"
                                                 : "FIFO — THE DISPLAY IS PACING US and "
                                                   "the frame rate above the refresh rate "
                                                   "will be the refresh rate",
