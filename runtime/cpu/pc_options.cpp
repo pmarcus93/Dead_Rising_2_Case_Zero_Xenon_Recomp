@@ -954,9 +954,8 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                     int m = Settings_MetalFxMode() + dir;
                     m = m < 0 ? 0 : m > 4 ? 4 : m;
                     Settings_SetMetalFxMode(m);
-                    static const char* kNames[5] = { "off", "on", "quality", "balanced",
-                                                     "performance" };
-                    fprintf(stderr, "[pcopt] metalfx %s — live\n", kNames[m]);
+                    fprintf(stderr, "[pcopt] metalfx %s — live\n",
+                            Settings_MetalFxModeName(m));
                     break;
                 }
             }
@@ -964,8 +963,7 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
         int sel = Settings_OverlaySelection();
         if (pressed & (kUp | kDown))
         {
-            // Twelve rows since SHADOW BIAS; thirteen where METALFX UPSCALING is offered.
-            const int nRows = VkRenderer_MetalFxAvailable() ? 13 : 12;
+            const int nRows = Settings_OverlayRowCount();
             sel = (sel + ((pressed & kDown) ? 1 : nRows - 1)) % nRows;
             Settings_SetOverlaySelection(sel);
         }

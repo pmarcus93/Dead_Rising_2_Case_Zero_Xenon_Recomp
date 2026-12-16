@@ -3,6 +3,7 @@
 
 #include "settings.h"
 #include "ui_strings.h"
+#include "../gpu/vk_renderer.h"
 #include "window.h"
 
 #include <atomic>
@@ -559,6 +560,18 @@ int Settings_MetalFxMode()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     return g_state.metalfx;
+}
+
+const char* Settings_MetalFxModeName(int mode)
+{
+    static const char* const kNames[5] = { "OFF", "ON", "QUALITY", "BALANCED",
+                                           "PERFORMANCE" };
+    return kNames[mode < 0 || mode > 4 ? 0 : mode];
+}
+
+int Settings_OverlayRowCount()
+{
+    return VkRenderer_MetalFxAvailable() ? 13 : 12;
 }
 
 void Settings_SetMetalFxMode(int mode)
