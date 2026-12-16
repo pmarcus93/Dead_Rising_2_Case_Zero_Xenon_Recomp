@@ -242,6 +242,12 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   nothing. `CZ_VK_METALFX=1/0` overrides the row. Measured at 1280x720 into 2144x1208 on the
   crowd: 8.18 ms wall / 6.67 ms GPU against the blit's 8.62 / 6.82 — no measurable cost.
   Metal API validation (`MTL_DEBUG_LAYER=1`) over 45 s of QUALITY: 0 errors.
+  **Leaving a preset keeps the window's size** (2026-12-16, found by `/code-review`): stepping
+  the row from a preset to ON or OFF, or picking a resolution by hand while a preset is on
+  (which steps it to ON), no longer resizes a windowed window to the resolution. The
+  window-follows-resolution rule still applies to any other hand-picked resolution. Seen in
+  play: QUALITY, then 2048x1152 picked by hand: the window kept its size. The operator chose
+  this over following, since ON exists to upscale into a larger window.
   **Vulkan validation (2026-12-16, `CZ_VK_VALIDATION=1`, Homebrew `vulkan-validationlayers`
   1.4.363.0 via `VK_LAYER_PATH`) found three real defects, all fixed:** the encode-failed
   fallback blitted from an input image without TRANSFER_SRC usage (`vkCmdBlitImage-srcImage-00219`

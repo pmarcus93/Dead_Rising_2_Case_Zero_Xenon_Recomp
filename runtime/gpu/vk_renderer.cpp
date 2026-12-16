@@ -8223,7 +8223,11 @@ void MetalFx_PresetTick()
             // window-follows-resolution rule would otherwise shrink a windowed window to
             // the saved resolution, and ON would be left with nothing to upscale. Tagged
             // only when the resolution actually changes — an unapplied tag would linger and
-            // skip the follow of some later request of the same size.
+            // skip the follow of some later request of the same size. This also covers a
+            // resolution picked BY HAND during a preset (pc_options.cpp sets ON and requests
+            // it; this branch then tags the same size): the window keeps its size there too,
+            // deliberately (operator decision 2026-12-16), because ON exists to upscale into
+            // a window larger than the resolution.
             uint32_t cw = 0, ch = 0;
             InternalRes(cw, ch);
             if (cw != sw || ch != sh)
