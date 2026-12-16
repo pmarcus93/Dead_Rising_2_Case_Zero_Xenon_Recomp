@@ -14897,6 +14897,22 @@ void BeginFrame()
         }();
         if (t.frame && R->frame == t.frame)
             VkRenderer_RequestInternalRes(t.w, t.h);
+        // CZ_TEST_RES_FLIP=N — cycle the internal resolution through four sizes every
+        // N frames, headlessly exercising the live apply the panel's Resolution row and
+        // the MetalFX presets perform. The repro arm for "memory grows every time the
+        // resolution changes" (read the process footprint across a run with and
+        // without it).
+        static const long resFlip = [] {
+            const char* e = Env("CZ_TEST_RES_FLIP");
+            return e ? strtol(e, nullptr, 10) : 0;
+        }();
+        if (resFlip > 0 && R->frame > 0 && R->frame % uint64_t(resFlip) == 0)
+        {
+            static const uint32_t kRes[4][2] = {
+                { 1280, 720 }, { 1920, 1080 }, { 2560, 1440 }, { 1600, 900 } };
+            const uint64_t i = (R->frame / uint64_t(resFlip)) % 4;
+            VkRenderer_RequestInternalRes(kRes[i][0], kRes[i][1]);
+        }
     }
 #if defined(__APPLE__)
     MetalFx_PresetTick();
