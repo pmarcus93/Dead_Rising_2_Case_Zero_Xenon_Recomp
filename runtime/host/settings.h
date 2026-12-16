@@ -115,8 +115,9 @@ int           Settings_ShadowBiasX100();       // 25..100, step 25; default 25
 // applies LIVE; CZ_VK_METALFX=0/1 wins over it. Default off.
 //   0 OFF, 1 ON (renders at the Resolution row's choice),
 //   2 QUALITY / 3 BALANCED / 4 PERFORMANCE — FSR/DLSS-style presets: the internal
-//   resolution follows the window at 1/1.5, 1/1.7 or 1/2 of its height (floored at 720,
-//   the Resolution row's aspect kept), re-chosen when the window settles at a new size.
+//   resolution follows the window at 1/1.5, 1/1.7 or 1/2 of its height (the Resolution
+//   row's aspect kept, raised until the renderer accepts it: at least 720 high, 1280 wide
+//   and no narrower than 16:10), re-chosen when the window settles at a new size.
 //   The persisted Resolution is left alone, and choosing one by hand returns to ON.
 bool          Settings_MetalFx();        // mode != 0
 int           Settings_MetalFxMode();    // 0..4

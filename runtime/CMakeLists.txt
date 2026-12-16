@@ -546,8 +546,9 @@ endif()
 target_link_libraries(cz_runtime PRIVATE Vulkan::Vulkan)
 
 # MetalFX spatial upscaling (macOS only; gpu/metalfx_upscaler.h says why). Objective-C++
-# because MetalFX has no C API. It is inert unless CZ_VK_METALFX=1, and the renderer
-# reaches it only through VK_EXT_metal_objects, so Linux and Windows builds never see it.
+# because MetalFX has no C API. The settings panel's METALFX UPSCALING row switches it
+# (CZ_VK_METALFX=0/1 overrides the row), and the renderer reaches it only through
+# VK_EXT_metal_objects, so Linux and Windows builds never see it.
 if(APPLE)
     enable_language(OBJCXX)
     target_sources(cz_runtime PRIVATE gpu/metalfx_upscaler.mm)
