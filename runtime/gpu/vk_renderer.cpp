@@ -15844,10 +15844,49 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
         Count("swap: drawable size not yet published, frame DROPPED");
         return;
     }
-    const bool sizeChanged =
+    bool sizeChanged =
         R->swap.swapchain && dw && dh &&
         (dw != R->swap.width || dh != R->swap.height);
-    if (!R->swap.swapchain || sizeChanged || R->swap.rebuildWanted)
+#if defined(__APPLE__)
+    // LET A MOVING WINDOW SETTLE (macOS). During a resize drag or the fullscreen Space
+    // animation the drawable changes every frame and the layer's currentExtent trails it,
+    // so the comparison above held every frame and the swapchain was rebuilt every frame —
+    // ~55 rebuilds per fullscreen switch and hundreds over a drag, each one waiting the
+    // device idle and rebuilding the MetalFX scaler: the hitch and flicker of a switch.
+    // A size-driven rebuild now waits until the drawable has held one size for 150 ms,
+    // and a retry against a trailing currentExtent goes at most every 100 ms; until then
+    // the existing swapchain keeps presenting (the compositor scales it for that moment).
+    // A first creation is never held; an explicit request (VSync, present mode) is held
+    // only while a size retry is pending, for at most the 100 ms spacing, and not lost.
+    bool hold = false;
+    {
+        static uint32_t seenW = 0, seenH = 0;
+        static uint64_t seenSinceNs = 0, lastSizeRebuildNs = 0;
+        const uint64_t nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        if (dw != seenW || dh != seenH)
+        {
+            seenW = dw;
+            seenH = dh;
+            seenSinceNs = nowNs;
+        }
+        const bool retrying = R->swap.mismatchRetries > 0;
+        const bool settled = nowNs - seenSinceNs >= 150'000'000ull;
+        const bool spaced = nowNs - lastSizeRebuildNs >= 100'000'000ull;
+        if (R->swap.swapchain && (sizeChanged || (R->swap.rebuildWanted && retrying)))
+        {
+            hold = !settled || !spaced;
+            if (hold)
+                Count("swap: rebuild held until the window settles (macOS)");
+            else
+                lastSizeRebuildNs = nowNs;
+        }
+    }
+    if (hold)
+        sizeChanged = false;
+#else
+    const bool hold = false;
+#endif
+    if (!R->swap.swapchain || ((sizeChanged || R->swap.rebuildWanted) && !hold))
     {
         if (sizeChanged)
             fprintf(stderr, "[vk] window drawable is now %ux%u, swapchain was %ux%u — "
