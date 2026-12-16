@@ -1118,6 +1118,11 @@ void VdSetSystemCommandBufferGpuIdentifierAddress_x(uint32_t address)
 // iteration, so this takes effect within one tick. The env vars PIN the period —
 // a measurement arm silently moved by a menu is an A/B that cannot be trusted —
 // so with CZ_FPS_CAP or CZ_VBLANK_MS set this refuses loudly and changes nothing.
+int Vd_VblankPeriodUs()
+{
+    return VblankPeriodUs();
+}
+
 void Vd_SetFpsCapLive(int fps)
 {
     VblankPeriodUs();   // resolve the initial value (and the locked flag) first
