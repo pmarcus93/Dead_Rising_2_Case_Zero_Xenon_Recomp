@@ -5761,7 +5761,18 @@ struct Renderer
     } bound;
     // --- parallel record (part 89; the block comment is at DrawCapture) -----------
     bool parRec = false;              // CZ_VK_PAR_RECORD=1 and workers exist
-    uint32_t parRecChunk = 512;       // CZ_VK_RECORD_CHUNK
+    // CZ_VK_RECORD_CHUNK. 2048 ON macOS (2026-12-16, M4 Pro): each chunk is its own
+    // dynamic-rendering instance, and MoltenVK pays a render-pass begin/end per instance
+    // on the GPU and in its encode. Windowed crowd route, frames >= 8,000 draws: GPU
+    // 7.11-7.36 -> 6.78/6.82 ms (also -0.4 ms in an earlier 3 v 3 with the encode still on
+    // cz-draw), p99 11-13 -> 10.1/11.0 ms; the frame median does not move while the guest
+    // Main Thread is the bound, so this is GPU headroom for higher render scales.
+    // CZ_VK_RECORD_CHUNK=512 is the control; other platforms keep 512 (unmeasured there).
+#if defined(__APPLE__)
+    uint32_t parRecChunk = 2048;
+#else
+    uint32_t parRecChunk = 512;
+#endif
     bool capActive = false;           // the OPEN pass is being captured, not recorded
     uint32_t capPassInstances = 0;    // instances this pass has produced so far
     std::vector<DrawCapture> capBuf;  // the pump's accumulating chunk

@@ -177,6 +177,15 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   thread (~0.25 ms/frame). `CZ_NO_FALL_GUARD=1` still turns the guard off entirely.
   To find the guest threads in a macOS sample (they are unnamed): Main enters through
   `__imp___xstart`; the Draw Thread's root is `sub_827D3898`; audio's is `sub_82883580`.
+- **SHIPPED (2026-12-16): parallel-record chunks of 2048 on macOS.** Each chunk is its own
+  dynamic-rendering instance; MoltenVK pays a render-pass begin/end per instance. Default
+  `parRecChunk` is 2048 on Apple only; `CZ_VK_RECORD_CHUNK=512` is the control. Crowd route,
+  frames >= 8,000 draws, under the async encode + 3 frames in flight: GPU 7.11-7.36 ->
+  6.78/6.82 ms (the earlier pre-async 3 v 3 read -0.4 ms too), p99 11-13 -> 10.1/11.0 ms,
+  frame median unchanged (the guest Main Thread is the bound). cz-draw's fence rose
+  0-0.25 -> 0.66-0.87 ms with no frame cost; cause unexplained. A third 2048 run was slow
+  END TO END (light frames too, 5.1 cores) — a machine-state outlier, excluded. This is GPU
+  headroom, worth it at higher render scales; 4096 measured the same as 2048.
 - **NULL, do not re-chase (2026-12-15): false sharing on `g_dfn`.** A crowd CPU sample put
   3.1% of `cz-draw` on `++g_flatCacheLookups` (`DoDraw`'s shader `Find`), which sat in the same
   128-byte line (`hw.cachelinesize`) as `g_dfn`, the device-command table the four recording
