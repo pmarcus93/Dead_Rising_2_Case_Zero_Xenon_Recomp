@@ -165,6 +165,18 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   8.04/8.08/8.94 ms, frames under 9.5 ms 42-54% -> 88-97%, p99 ~13-14 -> 11-12 ms, GPU and
   cz-draw unchanged, CPU 3.6 -> 3.9-4.3 cores. Picture verified by eye. Cost: one frame more
   latency (~8 ms). The crowd is now bound by the GPU (~7.2 ms) and the guest's threads.
+- **SHIPPED (2026-12-15, ALL platforms): the fall guard reads the clock on 1 firing in 64.**
+  With cz-draw off the critical path the crowd's bound is the guest MAIN THREAD (92-94% busy
+  in a `sample`; Draw Thread 55%, cz-draw 63-76%). Its one visible host overhead was
+  `PumpFallGuard` (debug_tunables.cpp), hooked into the three-instruction getter
+  `sub_825F9CF0` (4,581 callers), calling `steady_clock::now` on every firing: 3.76% of the
+  Main Thread. Now every 64th firing (thread_local count) unless the guard is pinning a player.
+  Measured: 3.76% -> 0.84% of the Main Thread (one remaining sample from the hook; the rest
+  are lock/wait bookkeeping); frame time a null within the 1 ms grid (median 8.06/8.07 v
+  8.04/8.08 ms, 2 clean runs v 3). Kept because the targeted work is gone from the bound
+  thread (~0.25 ms/frame). `CZ_NO_FALL_GUARD=1` still turns the guard off entirely.
+  To find the guest threads in a macOS sample (they are unnamed): Main enters through
+  `__imp___xstart`; the Draw Thread's root is `sub_827D3898`; audio's is `sub_82883580`.
 - **NULL, do not re-chase (2026-12-15): false sharing on `g_dfn`.** A crowd CPU sample put
   3.1% of `cz-draw` on `++g_flatCacheLookups` (`DoDraw`'s shader `Find`), which sat in the same
   128-byte line (`hw.cachelinesize`) as `g_dfn`, the device-command table the four recording
