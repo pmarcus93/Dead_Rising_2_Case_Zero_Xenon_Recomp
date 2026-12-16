@@ -271,6 +271,16 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   144 Hz external stayed paced on the 120 Hz grid. Verified: the drag logged 144.0 Hz and
   pacing stood down (scheduled 0). Frames in flight are NOT the cause of the spikes (2 and 3
   measured the same), but pacing adds up to a period of latency — weigh the two together.
+  **UNEXPLAINED (2026-12-16): the pacing does not always hold at the title screen.** Two
+  75 s windowed runs idling at the title, 1280x720 internal into a 120 Hz window, 60 fps
+  cap, `CZ_VK_PACE_STATS=1`, every present scheduled, few or no rebases. Frames held
+  exactly 2 refreshes, per 1,200-present window: MetalFX off 99.4% / 99.7% / **73.7%**;
+  MetalFX on 53.2% / 68.7% / 75.4%. Every bad window misses symmetrically (13-23% at 1
+  refresh and the same at 3), so frames land either side of the target, not late. The
+  drop shows with MetalFX off too, later in the idle, so MetalFX is not its sole cause,
+  though it may make it worse. Found while checking a cleanup that cannot have changed
+  the pacing; not investigated. Next step: the same pair on the crowd route, then a
+  title-screen run with `CZ_VK_PRESENT_PACING=0` as the control.
 - **SHIPPED (2026-12-16): the stream store mirror is off on macOS.** It twins the 1 GB
   cross-frame store in device-local memory so a discrete card does not fetch over PCIe; on
   unified memory it was a second 1 GB copy in the same RAM (footprint 4.6 GB, 3.2 GB of it
