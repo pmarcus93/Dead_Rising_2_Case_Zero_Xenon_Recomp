@@ -8209,6 +8209,15 @@ void MetalFx_PresetTick()
             presetApplied = false;
             fprintf(stderr, "[metalfx] preset off — back to the Resolution row's %ux%u\n",
                     sw, sh);
+            // TAGGED like a preset's own request, so the window KEEPS its size: the
+            // window-follows-resolution rule would otherwise shrink a windowed window to
+            // the saved resolution, and ON would be left with nothing to upscale. Tagged
+            // only when the resolution actually changes — an unapplied tag would linger and
+            // skip the follow of some later request of the same size.
+            uint32_t cw = 0, ch = 0;
+            InternalRes(cw, ch);
+            if (cw != sw || ch != sh)
+                g_mfxPresetWH.store((uint64_t(sw) << 32) | sh, std::memory_order_release);
             VkRenderer_RequestInternalRes(sw, sh);
         }
         return;
