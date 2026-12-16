@@ -737,22 +737,7 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     // METALFX UPSCALING is a thirteenth row only where MetalFX can run (macOS 13+ on a
     // supporting GPU); everywhere else the panel is the twelve rows it always was.
     const int nRows = VkRenderer_MetalFxAvailable() ? 13 : 12;
-    const int panelW = 640, panelH = 580 + (nRows - 12) * 40;   // 580: twelve rows since SHADOW BIAS
-                                            // (2026-10-10); 540 at eleven (WORLD
-                                            // DETAIL, 2026-10-08); 500 at ten rows (ZOMBIE
-                                            // DETAIL, the same day); was 460 at eight rows — MSAA joined in part
-                                            // 108; the MOUSE CAMERA toggle is retired
-                                            // (always on); MOUSE SENS stays (part 64
-                                            // had merged the RT tiers INTO the shadow
-                                            // row)
-    const int panelX = (w - panelW) / 2, panelY = (h - panelH) / 2 - 30;
-    if (panelW <= 0 || panelH <= 0)
-        return;
-    rect(panelX, panelY, panelW, panelH, 20, 22, 26, 235);
-    rect(panelX, panelY, panelW, 2, 200, 170, 60, 255);
-    rect(panelX, panelY + panelH - 2, panelW, 2, 200, 170, 60, 255);
-    rect(panelX, panelY, 2, panelH, 200, 170, 60, 255);
-    rect(panelX + panelW - 2, panelY, 2, panelH, 200, 170, 60, 255);
+    const int panelW = 640;
 
     auto text = [&](int tx, int ty, const std::string& str, int scale,
                     uint8_t r, uint8_t g, uint8_t b) {
@@ -768,30 +753,126 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
         }
     };
 
-    text(panelX + 20, panelY + 16, UiText(UiStr::PcSettings), 3, 245, 235, 200);
-    // The hint line follows the ACTIVE input path: with the native keyboard on,
-    // the panel is driven by arrows/Enter/Esc/X (NativeKbm_PanelButtons) and the
-    // words say so — "B CLOSE" on a keyboard screen was the operator's report.
-    text(panelX + 20, panelY + 46,
-         NativeKbm_Active() ? UiText(UiStr::PanelHintKeyboard)
-                            : UiText(UiStr::PanelHintPad),
-         2, 160, 160, 170);
-
-    // Labels and value names in the game's subtitle language (ui_strings.h).
-    const char* kModeNames[] = { UiText(UiStr::Window), UiText(UiStr::Borderless),
-                                 UiText(UiStr::Fullscreen) };
-    const char* kOnOff[] = { UiText(UiStr::Off), UiText(UiStr::On) };
-    const uint32_t scale = Settings_RenderScale();
-    // The Resolution row shows the PENDING value when one exists (stepped but not
-    // yet applied — part 91's apply-button flow), starred so "shown" and "running"
-    // cannot be confused; otherwise the persisted internal resolution.
-    char resName[26];
+    // The footer is decided BEFORE the panel is sized, because the panel is sized
+    // around it: the footer leads with the pending-apply hint when one exists — the one
+    // moment the player needs telling what X does — and the resolution note otherwise
+    // says LIVE, because it is (part 91: applied at the frame boundary on the X press).
+    // The Shadow row is LIVE as of part 60 (the renderer re-reads the tier each frame),
+    // but the tier scales are floored at the title's own 1280x720 base — so at render
+    // scale 1 every tier is 1x and the row is honestly inert, which the footer says
+    // rather than letting a dead row pretend (the gamma-slider rule). A dead rung must
+    // say WHY it is dead: a device without ray query cannot be fixed by the user, a
+    // missing shader variant cache is one build command away.
     bool resPending = false;
     {
         uint32_t rw = 0, rh = 0, pw = 0, ph = 0;
         Settings_InternalRes(rw, rh);
         Settings_PendingInternalRes(pw, ph);
         resPending = pw && (pw != rw || ph != rh);
+    }
+    const int msaaSet = Settings_Msaa();
+    const int msaaRun = VkRenderer_MsaaSamples();
+    const bool msaaPending = msaaRun && (msaaSet ? msaaSet : 1) != msaaRun;
+    const uint32_t scale = Settings_RenderScale();
+    const int rtWhy = VkRenderer_RtUnavailableReason();
+    const char* footer =
+        resPending    ? UiText(UiStr::FooterApplyResolution)
+        : msaaPending ? UiText(UiStr::FooterMsaaNextLaunch)
+        : rtWhy == 3  ? UiText(UiStr::FooterRtOff)
+        : rtWhy == 1  ? UiText(UiStr::FooterNoRayQuery)
+        : rtWhy == 2  ? UiText(UiStr::FooterNoRtCache)
+        : (scale > 1  ? UiText(UiStr::FooterShadowLive)
+                      : UiText(UiStr::FooterShadowInert));
+    // WRAPPED to the panel, never clipped: at 12 px a glyph the panel holds 50
+    // characters, while the footers run to 66 and the key hint to 58 (the operator's
+    // reports: the footer was cut at "RT SHADOWS ARE OFF IN", the hint at "ESC").
+    // A string is split into clauses on `sep`; with `pack` as many whole clauses as fit
+    // share a line (the hint's "   "-separated key pairs), otherwise each clause starts
+    // a line of its own (the footer's " - " notes). A clause still too long for a line
+    // breaks between words.
+    const size_t maxChars = size_t(panelW - 40) / 12;
+    auto wrap = [maxChars](const std::string& s, const char* sep, bool pack) {
+        std::vector<std::string> lines;
+        const size_t sepLen = strlen(sep);
+        std::string line;
+        auto flush = [&] { if (!line.empty()) lines.push_back(line); line.clear(); };
+        size_t start = 0;
+        for (;;)
+        {
+            const size_t at = s.find(sep, start);
+            const std::string clause =
+                s.substr(start, at == std::string::npos ? std::string::npos : at - start);
+            if (pack && !line.empty() && line.size() + sepLen + clause.size() <= maxChars)
+                line += sep + clause;
+            else
+            {
+                flush();
+                size_t p = 0;
+                while (p < clause.size())
+                {
+                    const size_t sp = clause.find(' ', p);
+                    const std::string word = clause.substr(
+                        p, sp == std::string::npos ? std::string::npos : sp - p);
+                    if (!line.empty() && line.size() + 1 + word.size() > maxChars)
+                        flush();
+                    line += (line.empty() ? "" : " ") + word;
+                    if (sp == std::string::npos)
+                        break;
+                    p = sp + 1;
+                }
+                if (!pack)
+                    flush();
+            }
+            if (at == std::string::npos)
+                break;
+            start = at + sepLen;
+        }
+        flush();
+        return lines;
+    };
+    const std::vector<std::string> footerLines = wrap(footer, " - ", false);
+    // The hint follows the ACTIVE input path: with the native keyboard on, the panel
+    // is driven by arrows/Enter/Esc/X (NativeKbm_PanelButtons) and the words say so —
+    // "B CLOSE" on a keyboard screen was the operator's report.
+    const std::vector<std::string> hintLines =
+        wrap(NativeKbm_Active() ? UiText(UiStr::PanelHintKeyboard)
+                                : UiText(UiStr::PanelHintPad),
+             "   ", true);
+    // The hint starts 46 px down, 20 px a line; the rows start 20 px under its last
+    // line (86 px with one line, as before) at a 40 px pitch. The selected row's
+    // highlight ends 24 px below its text, so the footer starts a clear 16 px under the
+    // last highlight, 20 px a line, with 16 px of panel under the last one.
+    const int rowsTop = 46 + int(hintLines.size()) * 20 + 20;
+    const int footerTop = rowsTop + nRows * 40;
+    const int panelH = footerTop + int(footerLines.size()) * 20 - 6 + 16;
+    const int panelX = (w - panelW) / 2;
+    int panelY = (h - panelH) / 2 - 30;
+    if (panelY < 8)
+        panelY = 8;   // a tall panel on the 720-high overlay canvas: keep the top visible
+    if (panelW <= 0 || panelH <= 0)
+        return;
+    rect(panelX, panelY, panelW, panelH, 20, 22, 26, 235);
+    rect(panelX, panelY, panelW, 2, 200, 170, 60, 255);
+    rect(panelX, panelY + panelH - 2, panelW, 2, 200, 170, 60, 255);
+    rect(panelX, panelY, 2, panelH, 200, 170, 60, 255);
+    rect(panelX + panelW - 2, panelY, 2, panelH, 200, 170, 60, 255);
+
+    text(panelX + 20, panelY + 16, UiText(UiStr::PcSettings), 3, 245, 235, 200);
+    for (size_t i = 0; i < hintLines.size(); ++i)
+        text(panelX + 20, panelY + 46 + int(i) * 20, hintLines[i], 2, 160, 160, 170);
+
+    // Labels and value names in the game's subtitle language (ui_strings.h).
+    const char* kModeNames[] = { UiText(UiStr::Window), UiText(UiStr::Borderless),
+                                 UiText(UiStr::Fullscreen) };
+    const char* kOnOff[] = { UiText(UiStr::Off), UiText(UiStr::On) };
+    // The Resolution row shows the PENDING value when one exists (stepped but not
+    // yet applied — part 91's apply-button flow), starred so "shown" and "running"
+    // cannot be confused; otherwise the persisted internal resolution.
+    char resName[26];
+    {
+        uint32_t rw = 0, rh = 0, pw = 0, ph = 0;
+        Settings_InternalRes(rw, rh);
+        Settings_PendingInternalRes(pw, ph);
         if (resPending)
             snprintf(resName, sizeof resName, "%u X %u *", pw, ph);
         else
@@ -836,9 +917,6 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     // MSAA (part 108): the persisted setting, starred while it differs from the
     // sample count THIS run renders with — it applies at the next launch, and the
     // star is what keeps "shown" and "running" apart, as the resolution row's does.
-    const int msaaSet = Settings_Msaa();
-    const int msaaRun = VkRenderer_MsaaSamples();
-    const bool msaaPending = msaaRun && (msaaSet ? msaaSet : 1) != msaaRun;
     char msaaName[8];
     snprintf(msaaName, sizeof msaaName, "%s%s",
              msaaSet == 0 ? UiText(UiStr::Off) : msaaSet == 2 ? "2X" : "4X",
@@ -892,7 +970,7 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     const int sel = Settings_OverlaySelection();
     for (int i = 0; i < nRows; ++i)
     {
-        const int y = panelY + 86 + i * 40;
+        const int y = panelY + rowsTop + i * 40;
         if (i == sel)
             rect(panelX + 12, y - 6, panelW - 24, 30, 70, 55, 20, 255);
         text(panelX + 28, y, rows[i][0], 2, i == sel ? 255 : 200,
@@ -901,26 +979,10 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
         text(panelX + panelW - 28 - int(value.size()) * 12, y, value, 2,
              i == sel ? 255 : 190, i == sel ? 240 : 210, i == sel ? 120 : 210);
     }
-    // The Shadow row is LIVE as of part 60 (the renderer re-reads the tier each
-    // frame), but the tier scales are floored at the title's own 1280x720 base — so
-    // at render scale 1 every tier is 1x and the row is honestly inert, which the
-    // footer says rather than letting a dead row pretend (the gamma-slider rule).
-    // A dead rung must say WHY it is dead, and the two reasons need different words:
-    // a device without ray query cannot be fixed by the user, a missing shader variant
-    // cache is one build command away (tools/patch_rt_shadow_hlsl.py).
-    const int rtWhy = VkRenderer_RtUnavailableReason();
-    // The footer leads with the pending-apply hint when one exists — the one moment
-    // the player needs telling what X does — and the resolution note otherwise says
-    // LIVE, because it is (part 91: applied at the frame boundary on the X press).
-    text(panelX + 20, panelY + panelH - 30,
-         resPending  ? UiText(UiStr::FooterApplyResolution)
-         : msaaPending ? UiText(UiStr::FooterMsaaNextLaunch)
-         : rtWhy == 3  ? UiText(UiStr::FooterRtOff)
-         : rtWhy == 1  ? UiText(UiStr::FooterNoRayQuery)
-         : rtWhy == 2  ? UiText(UiStr::FooterNoRtCache)
-         : (scale > 1  ? UiText(UiStr::FooterShadowLive)
-                       : UiText(UiStr::FooterShadowInert)),
-         2, resPending ? 255 : 150, resPending ? 220 : 140, resPending ? 120 : 120);
+    // The footer, chosen and wrapped above, one 20 px line at a time.
+    for (size_t i = 0; i < footerLines.size(); ++i)
+        text(panelX + 20, panelY + footerTop + int(i) * 20, footerLines[i], 2,
+             resPending ? 255 : 150, resPending ? 220 : 140, 120);
 }
 
 template <typename Rect>
