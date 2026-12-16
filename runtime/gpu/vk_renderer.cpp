@@ -8183,7 +8183,8 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height);
 // apply), and a window being dragged larger passes through dozens of sizes. The aspect
 // is the Resolution row's (a 16:9 choice stays 16:9 inside a 16:10 window), the height
 // is floored at 720 (below it the title's small surfaces collapse — commit a8c686e) and
-// capped at 2880. The persisted Resolution is not touched: leaving the preset restores
+// capped at 2880, and both dimensions are then raised to what the renderer accepts (see
+// the loop below). The persisted Resolution is not touched: leaving the preset restores
 // it. An env-chosen resolution (CZ_VK_RES) wins, as it does over the panel.
 std::atomic<uint64_t> g_mfxPresetWH{ 0 };   // the last res a preset requested (no follow)
 

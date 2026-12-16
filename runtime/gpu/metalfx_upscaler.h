@@ -1,5 +1,6 @@
 #pragma once
-// MetalFX SPATIAL UPSCALING for the macOS present path (CZ_VK_METALFX=1).
+// MetalFX SPATIAL UPSCALING for the macOS present path (the settings panel's METALFX
+// UPSCALING row; CZ_VK_METALFX=0/1 overrides it).
 //
 // WHY THIS EXISTS. On Apple silicon the crowd frame is GPU-bound once VSync is off, so the
 // way to buy frame time is to render fewer pixels. The renderer could already render below
