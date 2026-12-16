@@ -768,6 +768,10 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                     const int n = Settings_DisplayModeCount();
                     const int m = (int(Settings_DisplayMode()) + dir + n) % n;
                     Settings_SetDisplayMode(CzDisplayMode(m));
+                    // One line per STEP: a press that steps twice shows as two.
+                    fprintf(stderr, "[pcopt] display mode %d -> %d (%s)\n",
+                            (m - dir + n) % n, m,
+                            Settings_DisplayModeName(CzDisplayMode(m)));
                     break;
                 }
                 case 2:
