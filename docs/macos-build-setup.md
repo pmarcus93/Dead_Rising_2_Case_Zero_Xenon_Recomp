@@ -216,6 +216,18 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   nothing. `CZ_VK_METALFX=1/0` overrides the row. Measured at 1280x720 into 2144x1208 on the
   crowd: 8.18 ms wall / 6.67 ms GPU against the blit's 8.62 / 6.82 — no measurable cost.
   Metal API validation (`MTL_DEBUG_LAYER=1`) over 45 s of QUALITY: 0 errors.
+  **Memory is freed while MetalFX is not upscaling** (row OFF, or a window no larger than
+  the internal resolution). Each frame slot holds its own input and output image — ~115 MB
+  for three slots at a 3408x1917 output — and the first build only replaced them on a size
+  change, never freed them, while the scaler kept its last two textures alive. A frame that
+  takes the ordinary blit now frees its slot's images (its fence has been waited on) and
+  calls `metalfx::Release()`, safe because a committed command buffer retains what it
+  encoded; three frames after upscaling stops it is all gone, and the next upscaled frame
+  rebuilds it. Each release logs `[metalfx] not in use: frame slot N released X MB`.
+  Verified by switching the row live: every not-upscaling stretch logged three releases
+  (14.3 and 17.7 MB a slot at those sizes) and QUALITY/BALANCED/PERFORMANCE rebuilt and
+  upscaled after. The process footprint cannot show it: each release coincided with a
+  live resolution change that reallocates far more.
 - **REJECTED (2026-12-16): internal resolution below 720.** 960x540 for MetalFX rendered a
   pink sky even with the shadow pass kept inside the EDRAM image: the renderer's truncating
   `H/720` converters collapse the title's tiny luminance and downsample surfaces (1x1, 2x1,
