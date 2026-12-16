@@ -165,6 +165,11 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   8.04/8.08/8.94 ms, frames under 9.5 ms 42-54% -> 88-97%, p99 ~13-14 -> 11-12 ms, GPU and
   cz-draw unchanged, CPU 3.6 -> 3.9-4.3 cores. Picture verified by eye. Cost: one frame more
   latency (~8 ms). The crowd is now bound by the GPU (~7.2 ms) and the guest's threads.
+  **Re-measured 2026-12-16** after present pacing, chunk 2048 and the rebuild hold (2-3-2,
+  windowed crowd route, 1920x1080, MSAA 2x, ZOMBIE DETAIL 2.0, uncapped, frames >= 8,000
+  draws): two slots median 11.01/11.03 ms, p99 15.1/16.1, 45-47% of frames over 11.5 ms,
+  fence 3.0/3.1 ms; three slots 9.06 ms, p99 12.1, 2.2%, fence 0.39 ms (GPU ~9 ms a frame
+  at these settings). Three stays; revisit only after a real GPU-time saving.
 - **SHIPPED (2026-12-15, ALL platforms): the fall guard reads the clock on 1 firing in 64.**
   With cz-draw off the critical path the crowd's bound is the guest MAIN THREAD (92-94% busy
   in a `sample`; Draw Thread 55%, cz-draw 63-76%). Its one visible host overhead was
