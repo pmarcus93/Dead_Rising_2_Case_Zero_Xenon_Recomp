@@ -8039,6 +8039,21 @@ bool MetalFx_EnabledThisFrame()
     return cached;
 }
 
+// Destroy one of a slot's MetalFX images and null the pointer; returns the bytes it held
+// (4 a pixel: both are 8-bit RGBA). A null image is a no-op returning 0.
+uint64_t MetalFx_FreeImage(Image*& img)
+{
+    if (!img)
+        return 0;
+    const uint64_t bytes = uint64_t(img->width) * img->height * 4;
+    vkDestroyImageView(R->device, img->view, nullptr);
+    vkDestroyImage(R->device, img->image, nullptr);
+    vkFreeMemory(R->device, img->memory, nullptr);
+    delete img;
+    img = nullptr;
+    return bytes;
+}
+
 // (Re)create one of a slot's images when its size or format no longer matches. Safe to
 // destroy here: this runs while RECORDING into the slot, whose fence has been waited on,
 // so no submitted work can still be using the old image.
@@ -8047,14 +8062,7 @@ bool MetalFx_EnsureImage(Image*& img, uint32_t w, uint32_t h, VkFormat fmt,
 {
     if (img && img->width == w && img->height == h && img->format == fmt)
         return true;
-    if (img)
-    {
-        vkDestroyImageView(R->device, img->view, nullptr);
-        vkDestroyImage(R->device, img->image, nullptr);
-        vkFreeMemory(R->device, img->memory, nullptr);
-        delete img;
-        img = nullptr;
-    }
+    MetalFx_FreeImage(img);
     Image* n = new Image;
     if (!CreateImage(*n, w, h, fmt, usage, VK_IMAGE_ASPECT_COLOR_BIT))
     {
@@ -8076,18 +8084,7 @@ void MetalFx_ReleaseSlot(FrameSlot& fs)
 {
     if (!fs.mfxIn && !fs.mfxOut)
         return;
-    uint64_t bytes = 0;
-    for (Image** img : { &fs.mfxIn, &fs.mfxOut })
-    {
-        if (!*img)
-            continue;
-        bytes += uint64_t((*img)->width) * (*img)->height * 4;
-        vkDestroyImageView(R->device, (*img)->view, nullptr);
-        vkDestroyImage(R->device, (*img)->image, nullptr);
-        vkFreeMemory(R->device, (*img)->memory, nullptr);
-        delete *img;
-        *img = nullptr;
-    }
+    const uint64_t bytes = MetalFx_FreeImage(fs.mfxIn) + MetalFx_FreeImage(fs.mfxOut);
     metalfx::Release();   // idempotent; the scaler holds the last encode's two textures
     fprintf(stderr, "[metalfx] not in use: frame slot %u released %.1f MB\n",
             R->frameSlot, double(bytes) / (1024.0 * 1024.0));
@@ -8995,9 +8992,7 @@ bool CreateDevice()
     }
     if (R->mfx.wanted)
     {
-        bool haveExt = false;
-        for (const VkExtensionProperties& e : caps.exts)
-            haveExt |= !strcmp(e.extensionName, VK_EXT_METAL_OBJECTS_EXTENSION_NAME);
+        const bool haveExt = caps.HasExt(VK_EXT_METAL_OBJECTS_EXTENSION_NAME);
         if (!haveExt || !v12.timelineSemaphore)
         {
             fprintf(stderr, "[metalfx] unavailable: the device lacks %s\n",
@@ -9018,10 +9013,7 @@ bool CreateDevice()
     R->pace.on = (R->pace.stats || R->pace.pacing) && R->wantSwapchain;
     if (R->pace.on)
     {
-        bool haveExt = false;
-        for (const VkExtensionProperties& e : caps.exts)
-            haveExt |= !strcmp(e.extensionName, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
-        if (haveExt)
+        if (caps.HasExt(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME))
             devExts.push_back(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
         else
         {
