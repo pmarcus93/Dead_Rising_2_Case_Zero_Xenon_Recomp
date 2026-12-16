@@ -15573,6 +15573,15 @@ void DestroySwapchainObjects()
     if (R->swap.swapchain)
         vkDestroySwapchainKHR(R->device, R->swap.swapchain, nullptr);
     R->swap.swapchain = VK_NULL_HANDLE;
+#if defined(__APPLE__)
+    // The present-pacing chain belongs to THIS swapchain's display: a rebuild may be a
+    // move to another monitor (the built-in 120 Hz panel vs a 144 Hz external), so the
+    // refresh is read again and the grid re-anchored on the new swapchain's first
+    // measured present. Until then Pace_Target answers 0 ("as soon as possible").
+    R->pace.refreshNs = 0;
+    R->pace.lastActualNs = 0;
+    R->pace.nextTargetNs = 0;
+#endif
 }
 
 bool CreateSwapchain(uint32_t wantW, uint32_t wantH)
@@ -16261,18 +16270,35 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
 void Pace_Collect()
 {
     auto& P = R->pace;
-    if (!P.refreshNs)
+    // THE REFRESH IS RE-READ, not cached for the run: a window dragged to another
+    // display keeps its swapchain when the pixel size happens to match, and Low Power
+    // Mode or ProMotion can change a panel's rate under us. A stale period put the chain
+    // on the wrong grid — on a 144 Hz display a 60 fps cap is not a whole number of
+    // refreshes and pacing must disengage, which it cannot see with 120 Hz cached. Once
+    // every 120 calls (~1-2 s) is cheap: MoltenVK answers from the layer's screen.
+    static uint32_t sinceQuery = 0;
+    if (!P.refreshNs || ++sinceQuery >= 120)
     {
+        sinceQuery = 0;
         VkRefreshCycleDurationGOOGLE rc{};
-        if (P.refreshCycle(R->device, R->swap.swapchain, &rc) == VK_SUCCESS &&
-            rc.refreshDuration)
+        if (P.refreshCycle(R->device, R->swap.swapchain, &rc) != VK_SUCCESS ||
+            !rc.refreshDuration)
         {
-            P.refreshNs = rc.refreshDuration;
-            fprintf(stderr, "[pace] display refresh %.3f ms (%.1f Hz)\n",
-                    double(P.refreshNs) / 1e6, 1e9 / double(P.refreshNs));
+            if (!P.refreshNs)
+                return;
         }
-        else
-            return;
+        else if (rc.refreshDuration != P.refreshNs)
+        {
+            fprintf(stderr, "[pace] display refresh %.3f ms (%.1f Hz)%s\n",
+                    double(rc.refreshDuration) / 1e6, 1e9 / double(rc.refreshDuration),
+                    P.refreshNs ? " — changed; pacing re-anchors on the next present" : "");
+            if (P.refreshNs)
+            {
+                P.lastActualNs = 0;     // the old grid's anchor means nothing now
+                P.nextTargetNs = 0;
+            }
+            P.refreshNs = rc.refreshDuration;
+        }
     }
     VkPastPresentationTimingGOOGLE t[16];
     uint32_t n = 16;
