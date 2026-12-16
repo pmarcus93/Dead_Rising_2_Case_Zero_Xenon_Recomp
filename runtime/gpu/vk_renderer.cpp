@@ -16328,9 +16328,17 @@ void Pace_Collect()
         }
         else if (rc.refreshDuration != P.refreshNs)
         {
-            fprintf(stderr, "[pace] display refresh %.3f ms (%.1f Hz)%s\n",
-                    double(rc.refreshDuration) / 1e6, 1e9 / double(rc.refreshDuration),
-                    P.refreshNs ? " — changed; pacing re-anchors on the next present" : "");
+            // Logged only when the rate differs from the last one logged: a swapchain
+            // rebuild clears refreshNs, and a resize drag rebuilds dozens of times.
+            static uint64_t lastLoggedNs = 0;
+            if (rc.refreshDuration != lastLoggedNs)
+            {
+                fprintf(stderr, "[pace] display refresh %.3f ms (%.1f Hz)%s\n",
+                        double(rc.refreshDuration) / 1e6, 1e9 / double(rc.refreshDuration),
+                        lastLoggedNs ? " — changed; pacing re-anchors on the next present"
+                                     : "");
+                lastLoggedNs = rc.refreshDuration;
+            }
             if (P.refreshNs)
             {
                 P.lastActualNs = 0;     // the old grid's anchor means nothing now
