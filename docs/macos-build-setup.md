@@ -143,6 +143,21 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   pump by default (12 physical cores)"). Only the fence wait lacked a primitive, and that was
   the futex-shaped compare-and-sleep, which a condvar cannot replace without a lock on every
   guest store.
+- **NULL, do not re-chase (2026-12-15): false sharing on `g_dfn`.** A crowd CPU sample put
+  3.1% of `cz-draw` on `++g_flatCacheLookups` (`DoDraw`'s shader `Find`), which sat in the same
+  128-byte line (`hw.cachelinesize`) as `g_dfn`, the device-command table the four recording
+  workers read on every `vkCmd*`. `alignas(128)` on `DeviceCommands` — plus an escaped address,
+  because without one the optimizer SPLITS `g_dfn` into thirteen globals and the padding
+  vanishes (nm shows `g_dfn (.0)`..`(.12)`) — measured a null: 3 v 3 alternating windowed crowd
+  runs, frames >= 8,000 draws, median 11.95/11.96/12.07 v 11.92/13.03/11.10 ms, `cz-draw` CPU
+  9.8-11.9 v 10.3-12.2 ms, GPU -0.1 ms. The counter line's 3.1% -> 2.0% moved no more than a
+  line the change cannot touch (the loop-constant copy, 3.9% -> 2.5%), so it is sample noise.
+  Discarded. `cz-draw`'s own per-draw work has no single hot spot: the largest lines (a
+  post-`UploadTexture` load 6.1%, the 32-dword loop-constant copy into a fresh shared block
+  3.9%) are cache misses, not removable work. **The `sample`-to-line method** (it took three
+  tries): `dsymutil cz_runtime -o x.dSYM` (atos gives no lines without it on macOS), then
+  `atos -o x.dSYM/Contents/Resources/DWARF/cz_runtime` on symbol-start + the sample's offset;
+  `nm` lists dozens of `DoDraw`-named helpers, so match the exact signature.
 - packaging (`.app`, bundled MoltenVK/SDL/ffmpeg, ad-hoc `codesign` AFTER strip — C.4);
 - the gates on this platform (C.5);
 - the XenonRecomp arm64 commit is LOCAL ONLY (Linux and the Mac's rsynced copy): a Mac
