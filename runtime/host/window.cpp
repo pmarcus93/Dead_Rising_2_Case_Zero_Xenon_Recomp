@@ -319,6 +319,25 @@ std::atomic<uint32_t> g_displayW{ 0 }, g_displayH{ 0 };
 std::mutex g_displayModesMutex;
 std::vector<std::pair<uint32_t, uint32_t>> g_displayModes;
 
+// Drawable pixels per window point: 2 for a high-DPI window on a Retina display, 1
+// everywhere else (and on every platform but macOS, where the window is never created
+// high-DPI). SDL sizes windows and reports display modes in POINTS there, while the
+// internal resolution is in PIXELS, so every comparison between the two goes through it.
+int WindowPixelScale()
+{
+#if defined(__APPLE__)
+    if (g_window && g_wantVulkanSwapchain)
+    {
+        int ww = 0, wh = 0, dw = 0, dh = 0;
+        SDL_GetWindowSize(g_window, &ww, &wh);
+        SDL_Vulkan_GetDrawableSize(g_window, &dw, &dh);
+        if (ww > 0 && dw >= ww)
+            return (dw + ww / 2) / ww;
+    }
+#endif
+    return 1;
+}
+
 void PublishDisplaySize()
 {
     if (!g_window)
@@ -328,6 +347,15 @@ void PublishDisplaySize()
     if (index < 0 || SDL_GetDesktopDisplayMode(index, &mode) != 0 || mode.w <= 0 ||
         mode.h <= 0)
         return;
+    // macOS REPORTS DISPLAY MODES IN POINTS, and the internal resolution is in PIXELS.
+    // On a Retina laptop the desktop read 1147x745 where the screen is 2294x1490, so a
+    // saved 2048x1152 was "larger than the display" and every launch was clamped to
+    // 1280x720, and the panel's list stopped at the point size. Scale by the window's
+    // own backing ratio (drawable pixels / window points; 1 everywhere but a high-DPI
+    // window). Read off OUR window, so it is the density of the display it sits on.
+    const int pixScale = WindowPixelScale();
+    mode.w *= pixScale;
+    mode.h *= pixScale;
     const uint32_t ow = g_displayW.exchange(uint32_t(mode.w), std::memory_order_acq_rel);
     const uint32_t oh = g_displayH.exchange(uint32_t(mode.h), std::memory_order_acq_rel);
     if (ow != uint32_t(mode.w) || oh != uint32_t(mode.h))
@@ -349,7 +377,7 @@ void PublishDisplaySize()
             SDL_DisplayMode m{};
             if (SDL_GetDisplayMode(index, i, &m) != 0 || m.w <= 0 || m.h <= 0)
                 continue;
-            const uint32_t w = uint32_t(m.w), h = uint32_t(m.h);
+            const uint32_t w = uint32_t(m.w * pixScale), h = uint32_t(m.h * pixScale);
             if (!Settings_ValidInternalRes(w, h))
                 continue;
             if (w > uint32_t(mode.w) || h > uint32_t(mode.h))
@@ -411,7 +439,9 @@ void ApplyWindowFollowRes(uint32_t w, uint32_t h, const char* why)
                 w, h, why);
         return;
     }
-    int tw = int(w), th = int(h);
+    // In points: a window of w/2 x h/2 points IS w x h pixels on a Retina display.
+    const int pixScale = WindowPixelScale();
+    int tw = int(w) / pixScale, th = int(h) / pixScale;
     const int display = SDL_GetWindowDisplayIndex(g_window);
     SDL_Rect usable{};
     if (SDL_GetDisplayUsableBounds(display < 0 ? 0 : display, &usable) == 0 &&
