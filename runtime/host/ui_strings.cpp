@@ -117,8 +117,12 @@ constexpr Entry kTable[] = {
     // CouldNotCopy
     {"COULD NOT COPY THE PACKAGE IN: ", "COPIE DU PAQUET IMPOSSIBLE: ",
      "IMPOSSIBILE COPIARE IL PACCHETTO: ", "NO SE PUDO COPIAR EL PAQUETE: "},
-    // PcSettings
+    // PcSettings — the panel's title, named for the machine it runs on
+#if defined(__APPLE__)
+    {"MAC SETTINGS", "PARAMETRES MAC", "IMPOSTAZIONI MAC", "AJUSTES MAC"},
+#else
     {"PC SETTINGS", "PARAMETRES PC", "IMPOSTAZIONI PC", "AJUSTES PC"},
+#endif
     // PanelHintKeyboard
     {"UP/DOWN ROW   LEFT/RIGHT CHANGE   X APPLY   ESC CLOSE",
      "HAUT/BAS LIGNE   G/D CHANGER   X APPLIQUER   ECHAP FERMER",
