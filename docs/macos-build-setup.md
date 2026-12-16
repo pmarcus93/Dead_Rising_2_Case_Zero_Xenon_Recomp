@@ -156,6 +156,15 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   cz-draw. Picture verified by eye. The crowd is now bound by the GPU (~7 ms) and the guest's
   threads, not cz-draw — so earlier cz-draw-side numbers (the chunk-size A/B) predate this
   and need re-measuring.
+- **SHIPPED (2026-12-15): three frames in flight on macOS.** The async encode above made a
+  frame's submit-to-completion encode (~4 ms) + GPU (~7 ms), longer than cz-draw's ~6.6 ms,
+  so with two slots cz-draw waited on the fence 2.1 ms a frame (`fenceUs`, which had read
+  0.00 before). `vk_renderer.cpp` defaults `framesInFlight` to 3 on Apple only;
+  `CZ_VK_FRAMES_IN_FLIGHT=2` is the control. Crowd route, frames >= 8,000 draws, 3 v 3 (both
+  arms async): fence 2.10/2.14/2.18 -> 0.25/0.00/0.00 ms, frame median 9.05/10.00/9.94 ->
+  8.04/8.08/8.94 ms, frames under 9.5 ms 42-54% -> 88-97%, p99 ~13-14 -> 11-12 ms, GPU and
+  cz-draw unchanged, CPU 3.6 -> 3.9-4.3 cores. Picture verified by eye. Cost: one frame more
+  latency (~8 ms). The crowd is now bound by the GPU (~7.2 ms) and the guest's threads.
 - **NULL, do not re-chase (2026-12-15): false sharing on `g_dfn`.** A crowd CPU sample put
   3.1% of `cz-draw` on `++g_flatCacheLookups` (`DoDraw`'s shader `Find`), which sat in the same
   128-byte line (`hw.cachelinesize`) as `g_dfn`, the device-command table the four recording
