@@ -88,6 +88,10 @@ bool BuildScaler(id<MTLDevice> dev, id<MTLTexture> in, id<MTLTexture> out)
 
 bool Supported(void* mtlDevice)
 {
+    // A pool of its own: this runs once on the renderer's init thread, a std::thread with
+    // no pool, and dev.name below is autoreleased.
+    @autoreleasepool
+    {
     id<MTLDevice> dev = (__bridge id<MTLDevice>)mtlDevice;
     bool ok = false;
     const char* why = "no Metal device";
@@ -104,6 +108,7 @@ bool Supported(void* mtlDevice)
     fprintf(stderr, "[metalfx] spatial scaler on %s: %s\n",
             dev ? dev.name.UTF8String : "(none)", why);
     return ok;
+    }
 }
 
 bool Encode(void* mtlDevice, void* inTex, uint32_t inW, uint32_t inH, void* outTex,
