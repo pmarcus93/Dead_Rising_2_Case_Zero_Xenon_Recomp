@@ -703,9 +703,17 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
         // the operator measured it as "one press jumps five values". 180 ms is
         // the classic menu repeat gate; holding a direction is NOT auto-repeat
         // here on purpose, one step per press.
+        //
+        // 50 ms SINCE 2026-12-16. The misfire's cause was found: users 1-3 also
+        // called the pump with 0 buttons and cleared the shared previous-state
+        // word, so a held key re-edged on user 0's next poll (imports.cpp now pumps
+        // user 0 only). With that gone a hold cannot repeat, and 180 ms only
+        // swallowed quick taps — a press inside the window is consumed and lost
+        // (the operator: "if I press the arrow keys faster it's kinda slow to
+        // register"). 50 ms is kept as a debounce against a bouncing switch.
         static std::chrono::steady_clock::time_point lastAction{};
         const auto now = std::chrono::steady_clock::now();
-        if (now - lastAction < std::chrono::milliseconds(180))
+        if (now - lastAction < std::chrono::milliseconds(50))
             return;
         lastAction = now;
         constexpr uint32_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004,
