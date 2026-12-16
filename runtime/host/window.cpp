@@ -2577,6 +2577,24 @@ bool Host_WindowInit()
     // and one at 100%, so a logical size means two different pixel counts depending on
     // where the window lands.
     int startW = kDefaultWidth, startH = kDefaultHeight;
+    // The internal resolution a windowed launch opens at, in PIXELS (0 when it does not):
+    // kept so macOS can redo the sizing in points once the window can say its pixel scale.
+    uint32_t openResW = 0, openResH = 0;
+    // Clamp a window size to display 0's usable bounds, aspect kept. The bounds are in
+    // the units SDL sizes windows in (points on macOS), so pass the size in those units.
+    auto fitUsable = [](int& tw, int& th) {
+        SDL_Rect usable{};
+        if (SDL_GetDisplayUsableBounds(0, &usable) == 0 && usable.w > 0 && usable.h > 0)
+        {
+            const int maxW = usable.w, maxH = std::max(64, usable.h - 48);
+            if (tw > maxW || th > maxH)
+            {
+                const double s = std::min(double(maxW) / tw, double(maxH) / th);
+                tw = std::max(64, int(tw * s) & ~1);
+                th = std::max(64, int(th * s) & ~1);
+            }
+        }
+    };
     // A WINDOWED window opens at the persisted internal resolution (part 108) — the
     // same rule the live apply follows — clamped to display 0's usable bounds with the
     // aspect kept, so a resolution larger than the desktop opens as the largest window
@@ -2590,19 +2608,11 @@ bool Host_WindowInit()
         if (rw && rh)
         {
             int tw = int(rw), th = int(rh);
-            SDL_Rect usable{};
-            if (SDL_GetDisplayUsableBounds(0, &usable) == 0 && usable.w > 0 && usable.h > 0)
-            {
-                const int maxW = usable.w, maxH = std::max(64, usable.h - 48);
-                if (tw > maxW || th > maxH)
-                {
-                    const double s = std::min(double(maxW) / tw, double(maxH) / th);
-                    tw = std::max(64, int(tw * s) & ~1);
-                    th = std::max(64, int(th * s) & ~1);
-                }
-            }
+            fitUsable(tw, th);
             startW = tw;
             startH = th;
+            openResW = rw;
+            openResH = rh;
             fprintf(stderr, "[host] windowed: opening at %dx%d for internal resolution "
                             "%ux%u%s\n", startW, startH, rw, rh,
                     (startW != int(rw) || startH != int(rh)) ? " (clamped to the display's usable bounds)" : "");
@@ -2687,6 +2697,33 @@ bool Host_WindowInit()
             g_metalLayer = SDL_Metal_GetLayer(view);
         if (!g_metalLayer)
             fprintf(stderr, "[host] SDL_Metal_CreateView failed: %s\n", SDL_GetError());
+    }
+    // A RETINA WINDOW IS SIZED IN POINTS. The size above is the internal resolution in
+    // pixels, and SDL reads it as points, so on a 2x display a saved 1280x720 opened at
+    // 2560x1440 pixels (or clamped to the whole screen) and every frame was upscaled —
+    // not the "window follows the resolution" rule (part 108) that the live apply keeps
+    // (ApplyWindowFollowRes divides by the scale). The scale is only known once the
+    // window exists, so the window is resized here, before its first frame. Skipped when
+    // CZ_WINDOW_SIZE / CZ_WINDOW_MAXIMIZED pinned it (openResW stays 0 then).
+    if (openResW && openResH && !getenv("CZ_WINDOW_SIZE"))
+    {
+        const int pix = WindowPixelScale();
+        if (pix > 1)
+        {
+            int tw = int(openResW) / pix, th = int(openResH) / pix;
+            fitUsable(tw, th);
+            if (tw != startW || th != startH)
+            {
+                SDL_SetWindowSize(g_window, tw, th);
+                SDL_SetWindowPosition(g_window, SDL_WINDOWPOS_CENTERED,
+                                      SDL_WINDOWPOS_CENTERED);
+                fprintf(stderr, "[host] windowed: %dx%d points at %dx pixel scale for "
+                                "internal resolution %ux%u\n",
+                        tw, th, pix, openResW, openResH);
+                startW = tw;
+                startH = th;
+            }
+        }
     }
 #endif
 
