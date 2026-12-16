@@ -8128,8 +8128,11 @@ bool MetalFx_HandoffImpl(Image& present, uint32_t w, uint32_t h)
             return false;
         }
     }
+    // TRANSFER_SRC because the input is also the fallback's blit source: when the Metal
+    // encode fails, MetalFx_SubmitSplit presents this copy with RecordSwapchainBlit.
     if (!MetalFx_EnsureImage(fs.mfxIn, w, h, present.format,
-                             VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                             VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                              "input") ||
         !MetalFx_EnsureImage(fs.mfxOut, fw, fh, VK_FORMAT_R8G8B8A8_UNORM,
                              VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
