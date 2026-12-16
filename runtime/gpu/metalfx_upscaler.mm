@@ -22,6 +22,19 @@ uint32_t g_inW = 0, g_inH = 0, g_outW = 0, g_outH = 0;
 MTLPixelFormat g_inFmt = MTLPixelFormatInvalid, g_outFmt = MTLPixelFormatInvalid;
 uint64_t g_encodes = 0;
 bool g_failedOnce = false;
+// THE LAST SCALER BUILD THAT FAILED, by texture sizes and formats. Without it a failure
+// that does not go away (a nil scaler, a texture missing a required usage) was retried on
+// EVERY frame — each one also paying the input copy and the split submit before falling
+// back to the blit — while FailOnce kept the log to a single line, so nothing showed it.
+// Now the same inputs fail once; a size or format change (a resize, a new resolution, a
+// preset) gets a fresh attempt. Release() deliberately does not clear it: the renderer
+// releases on every frame that does not upscale, including the frames this skips.
+struct FailKey
+{
+    uint32_t inW = 0, inH = 0, outW = 0, outH = 0;
+    MTLPixelFormat inFmt = MTLPixelFormatInvalid, outFmt = MTLPixelFormatInvalid;
+    bool set = false;
+} g_failed;
 
 void FailOnce(const char* why)
 {
@@ -42,6 +55,13 @@ bool BuildScaler(id<MTLDevice> dev, id<MTLTexture> in, id<MTLTexture> out)
         [g_scaler release];
         g_scaler = nil;
     }
+    if (g_failed.set && g_failed.inW == in.width && g_failed.inH == in.height &&
+        g_failed.outW == out.width && g_failed.outH == out.height &&
+        g_failed.inFmt == in.pixelFormat && g_failed.outFmt == out.pixelFormat)
+        return false;   // already failed for exactly these textures
+    // Recorded up front and cleared on success, so every failure path below is covered.
+    g_failed = { uint32_t(in.width), uint32_t(in.height), uint32_t(out.width),
+                 uint32_t(out.height), in.pixelFormat, out.pixelFormat, true };
     MTLFXSpatialScalerDescriptor* d = [[MTLFXSpatialScalerDescriptor alloc] init];
     d.inputWidth = in.width;
     d.inputHeight = in.height;
@@ -56,6 +76,10 @@ bool BuildScaler(id<MTLDevice> dev, id<MTLTexture> in, id<MTLTexture> out)
     [d release];
     if (!g_scaler)
     {
+        fprintf(stderr, "[metalfx] scaler build failed for %lux%lu -> %lux%lu: not retried "
+                        "until a size or format changes\n",
+                (unsigned long)in.width, (unsigned long)in.height,
+                (unsigned long)out.width, (unsigned long)out.height);
         FailOnce("newSpatialScalerWithDevice returned nil");
         return false;
     }
@@ -74,6 +98,7 @@ bool BuildScaler(id<MTLDevice> dev, id<MTLTexture> in, id<MTLTexture> out)
         FailOnce("a texture lacks a usage the scaler requires");
         return false;
     }
+    g_failed.set = false;
     g_inW = uint32_t(in.width);
     g_inH = uint32_t(in.height);
     g_outW = uint32_t(out.width);
@@ -160,5 +185,11 @@ void Release()
 uint64_t EncodeCount()
 {
     return g_encodes;
+}
+
+bool FailedFor(uint32_t inW, uint32_t inH, uint32_t outW, uint32_t outH)
+{
+    return g_failed.set && g_failed.inW == inW && g_failed.inH == inH &&
+           g_failed.outW == outW && g_failed.outH == outH;
 }
 } // namespace metalfx
