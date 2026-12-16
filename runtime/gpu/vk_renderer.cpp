@@ -16384,7 +16384,8 @@ void Pace_Collect()
         const uint64_t a = t[i].actualPresentTime;
         if (!a)
             continue;
-        if (P.lastActualNs && a > P.lastActualNs)
+        // The gap histogram is CZ_VK_PACE_STATS only; the pacing needs just the anchor.
+        if (P.stats && P.lastActualNs && a > P.lastActualNs)
         {
             const uint64_t gap =
                 (a - P.lastActualNs + P.refreshNs / 2) / P.refreshNs;   // nearest cycle
@@ -16393,9 +16394,7 @@ void Pace_Collect()
         }
         P.lastActualNs = a;
     }
-    if (P.presented >= 1200 && !P.stats)
-        P.presented = 0;
-    if (P.presented >= 1200 && P.stats)
+    if (P.presented >= 1200)
     {
         const double k = 100.0 / double(P.presented);
         fprintf(stderr, "[pace] %llu presents, gap in refreshes: 1:%.1f%% 2:%.1f%% "
