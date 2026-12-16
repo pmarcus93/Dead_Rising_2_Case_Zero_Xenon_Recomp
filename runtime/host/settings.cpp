@@ -2,6 +2,7 @@
 // env-wins rule its consumers enforce.
 
 #include "settings.h"
+#include "ui_strings.h"
 #include "window.h"
 
 #include <atomic>
@@ -180,7 +181,7 @@ void Settings_Load(const std::string& path)
         const char* key = line;
         const long v = strtol(eq + 1, nullptr, 10);
         if (!strcmp(key, "display_mode") && v >= 0 && v <= 2)
-            g_state.displayMode = CzDisplayMode(v);
+            g_state.displayMode = CzDisplayMode(v < Settings_DisplayModeCount() ? v : 1);
         else if (!strcmp(key, "res_w") && v > 0)
         {
             g_state.resW = uint32_t(v);
@@ -490,8 +491,34 @@ void Settings_SetInternalRes(uint32_t w, uint32_t h)
 }
 
 
+int Settings_DisplayModeCount()
+{
+#if defined(__APPLE__)
+    return 2;
+#else
+    return 3;
+#endif
+}
+
+const char* Settings_DisplayModeName(CzDisplayMode m)
+{
+    switch (m)
+    {
+        case CzDisplayMode::Windowed: return UiText(UiStr::Window);
+#if defined(__APPLE__)
+        case CzDisplayMode::Borderless: return UiText(UiStr::Fullscreen);
+#else
+        case CzDisplayMode::Borderless: return UiText(UiStr::Borderless);
+#endif
+        case CzDisplayMode::Fullscreen: return UiText(UiStr::Fullscreen);
+    }
+    return UiText(UiStr::Window);
+}
+
 void Settings_SetDisplayMode(CzDisplayMode m)
 {
+    if (int(m) >= Settings_DisplayModeCount())
+        m = CzDisplayMode::Borderless;   // macOS: see Settings_DisplayModeCount
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_state.displayMode = m;

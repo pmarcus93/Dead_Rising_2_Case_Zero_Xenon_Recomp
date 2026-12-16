@@ -765,7 +765,8 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                 }
                 case 1:
                 {
-                    const int m = (int(Settings_DisplayMode()) + dir + 3) % 3;
+                    const int n = Settings_DisplayModeCount();
+                    const int m = (int(Settings_DisplayMode()) + dir + n) % n;
                     Settings_SetDisplayMode(CzDisplayMode(m));
                     break;
                 }
