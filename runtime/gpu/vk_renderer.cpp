@@ -4,6 +4,7 @@
 #include "pm4.h"
 #include "pump_split.h"   // part 117: the draw context under the two-core pump
 #include "pump_stats.h"
+#include "vd.h"
 #include "shader_translator.h"
 #include "drawid_ps_spv.h"
 #include "null_ps_spv.h"
@@ -21,6 +22,13 @@
 #include "../cpu/thread_budget.h"
 
 #include <vulkan/vulkan.h>
+#if defined(__APPLE__)
+// VK_EXT_metal_objects' structs. Without __OBJC__ the header spells every Metal object as
+// an opaque void*, which is all the renderer ever does with them: it hands them to
+// metalfx_upscaler.mm, the only file that talks Metal.
+#include <vulkan/vulkan_metal.h>
+#include "metalfx_upscaler.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -5273,6 +5281,14 @@ struct ParRecChunk
 struct FrameSlot
 {
     VkCommandBuffer cmd = VK_NULL_HANDLE;
+#if defined(__APPLE__)
+    // CZ_VK_METALFX: the present half of a split frame, and the scaler's input (a copy of
+    // the finished frame, so the next frame's resolves cannot overwrite it while Metal is
+    // still reading) and output. Created on first use, resized when the sizes change.
+    VkCommandBuffer mfxCmd = VK_NULL_HANDLE;
+    Image* mfxIn = nullptr;
+    Image* mfxOut = nullptr;
+#endif
     VkFence fence = VK_NULL_HANDLE;
     Buffer present;             // the presented image, read back for the window
     bool inFlight = false;      // has been submitted and not yet waited on
@@ -5761,7 +5777,18 @@ struct Renderer
     } bound;
     // --- parallel record (part 89; the block comment is at DrawCapture) -----------
     bool parRec = false;              // CZ_VK_PAR_RECORD=1 and workers exist
-    uint32_t parRecChunk = 512;       // CZ_VK_RECORD_CHUNK
+    // CZ_VK_RECORD_CHUNK. 2048 ON macOS (2026-12-16, M4 Pro): each chunk is its own
+    // dynamic-rendering instance, and MoltenVK pays a render-pass begin/end per instance
+    // on the GPU and in its encode. Windowed crowd route, frames >= 8,000 draws: GPU
+    // 7.11-7.36 -> 6.78/6.82 ms (also -0.4 ms in an earlier 3 v 3 with the encode still on
+    // cz-draw), p99 11-13 -> 10.1/11.0 ms; the frame median does not move while the guest
+    // Main Thread is the bound, so this is GPU headroom for higher render scales.
+    // CZ_VK_RECORD_CHUNK=512 is the control; other platforms keep 512 (unmeasured there).
+#if defined(__APPLE__)
+    uint32_t parRecChunk = 2048;
+#else
+    uint32_t parRecChunk = 512;
+#endif
     bool capActive = false;           // the OPEN pass is being captured, not recorded
     uint32_t capPassInstances = 0;    // instances this pass has produced so far
     std::vector<DrawCapture> capBuf;  // the pump's accumulating chunk
@@ -5825,6 +5852,47 @@ struct Renderer
     // point). rtEnabled is the fact new code gates on; rtSupported is only the
     // probe.
     bool rtEnabled = false;
+#if defined(__APPLE__)
+    // MetalFX spatial upscaling in the present path (metalfx_upscaler.h). `wanted` is
+    // "try to bring it up" (every macOS run with a swapchain, unless CZ_VK_METALFX=0);
+    // `on` is "the device came up able to do it" (extension, timeline semaphores, a
+    // supporting GPU, every Metal object exported). Whether a frame USES it is the
+    // settings row, read live (MetalFx_EnabledThisFrame); CZ_VK_METALFX=1 forces it. Each frame that actually
+    // upscales sets `pending` at the swap and SubmitFrame splits that frame's submit around
+    // the Metal encode. Per-slot images because a frame slot's fence is the only thing
+    // that proves the previous frame in that slot has finished reading them.
+    struct MetalFx
+    {
+        bool wanted = false, on = false, pending = false;
+        PFN_vkExportMetalObjectsEXT exportObjects = nullptr;
+        void* mtlDevice = nullptr;
+        VkSemaphore timeline = VK_NULL_HANDLE;
+        void* sharedEvent = nullptr;
+        uint64_t value = 0;           // the timeline's last signalled-or-promised value
+        uint32_t inW = 0, inH = 0, outW = 0, outH = 0; // this frame's pending sizes
+        uint64_t frames = 0, fallbacks = 0;
+    } mfx;
+    // CZ_VK_PACE_STATS=1 — FRAME PACING AS THE DISPLAY SAW IT (VK_GOOGLE_display_timing,
+    // which MoltenVK answers from each CAMetalDrawable's presentedTime). Every present
+    // carries an ID; the past-timing query returns when each one actually reached the
+    // glass, and the gap between consecutive ones, in refresh cycles, is the pacing:
+    // at a 60 fps cap on a 120 Hz display every gap should be 2. A 3 is a frame that
+    // stayed up an extra refresh (a red spike on the Metal HUD), a 1 the frame after it.
+    struct Pace
+    {
+        bool on = false;
+        PFN_vkGetRefreshCycleDurationGOOGLE refreshCycle = nullptr;
+        PFN_vkGetPastPresentationTimingGOOGLE pastTiming = nullptr;
+        bool stats = false;    // CZ_VK_PACE_STATS=1: print the histogram
+        bool pacing = false;   // schedule each present on the cap's refresh grid
+        uint32_t nextId = 1;
+        uint64_t refreshNs = 0, lastActualNs = 0;
+        uint64_t nextTargetNs = 0;            // the last desiredPresentTime handed out
+        uint64_t rebases = 0, scheduled = 0;
+        uint64_t hist[6] = {};   // gaps of 1..5 refreshes, then 6+
+        uint64_t presented = 0;
+    } pace;
+#endif
     // How many pixel shaders got a route (b) variant module. Zero means RT shadows
     // cannot engage whatever the settings row says, and the tier read says so once.
     uint32_t rtVariants = 0;
@@ -6723,12 +6791,31 @@ void CreateStoreMirror()
     }
     R->mirrorPending.clear();
     static const bool off = EnvOn("CZ_VK_NO_STORE_MIRROR");
-    if (off || !R->persistOn || !R->persist.buffer)
+    // macOS: OFF BY DEFAULT. The mirror exists to keep vertex fetch off the PCIe bus
+    // of a discrete card; Apple silicon has unified memory, where the store already
+    // lives in the one RAM the GPU reads, so the mirror was a second 1 GB copy of it
+    // in the same place (4.6 GB footprint, 3.2 GB of it graphics) plus a copy per
+    // slot, for no fetch it could speed up — an earlier A/B on the M4 Pro read it as
+    // ~0.2 ms of GPU time against, if anything. CZ_VK_STORE_MIRROR=1 brings it back.
+    // macOS only: an AMD APU's device-local heap is a separate carve-out, where the
+    // mirror may still pay, and nobody has measured it there.
+#if defined(__APPLE__)
+    static const bool appleOff = !EnvOn("CZ_VK_STORE_MIRROR");
+#else
+    static const bool appleOff = false;
+#endif
+    if (off || appleOff || !R->persistOn || !R->persist.buffer)
     {
-        if (off)
+        static bool said = false;
+        if (off && !said)
             fprintf(stderr, "[vk] CZ_VK_NO_STORE_MIRROR=1 — the stream store stays in "
                             "system RAM and the GPU fetches every vertex over PCIe (the "
                             "part-105 renderer, same binary)\n");
+        else if (appleOff && !said)
+            fprintf(stderr, "[vk] stream store mirror OFF on macOS (unified memory: it "
+                            "would duplicate the store in the same RAM). "
+                            "CZ_VK_STORE_MIRROR=1 turns it on\n");
+        said = true;
         return;
     }
     VkDeviceSize heapBytes = 0;
@@ -7213,7 +7300,8 @@ bool CreateImage(Image& img, uint32_t w, uint32_t h, VkFormat format,
                  uint32_t depthExtent = 1,
                  VkComponentMapping components = VkComponentMapping{},
                  uint32_t levels = 1, bool poolMemory = false,
-                 VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT)
+                 VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT,
+                 const void* createNext = nullptr)   // chained into VkImageCreateInfo
 {
     img.width = w;
     img.height = h;
@@ -7223,6 +7311,7 @@ bool CreateImage(Image& img, uint32_t w, uint32_t h, VkFormat format,
     img.layout = VK_IMAGE_LAYOUT_UNDEFINED;
 
     VkImageCreateInfo ci{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
+    ci.pNext = createNext;
     // THE IMAGE TYPE COMES FROM THE VIEW TYPE, not from the depth extent. It used to be
     // `depthExtent > 1 ? 3D : 2D`, which is right for every image built out of a guest
     // surface and WRONG for the 1x1 dummies: `makeDummy(dummy3D, VIEW_TYPE_3D, 1, 1, 1)`
@@ -7865,6 +7954,434 @@ static void QueryDeviceCaps(VkPhysicalDevice phys, DeviceCaps& c)
     vkEnumerateDeviceExtensionProperties(phys, nullptr, &n, c.exts.data());
 }
 
+#if defined(__APPLE__)
+// ===================================================================================
+// CZ_VK_METALFX — MetalFX spatial upscaling in the present path (metalfx_upscaler.h)
+// ===================================================================================
+// A frame that upscales is submitted in TWO parts around a Metal command buffer:
+//   A  the whole frame as today, ending with a copy of the finished image into this
+//      slot's input image; signals the timeline semaphore to value N.
+//   M  (metalfx_upscaler.mm, its own MTLCommandQueue) waits for N, upscales input ->
+//      this slot's output image, signals N+1.
+//   B  waits for N+1 (and the swapchain acquire), then runs the ordinary present path —
+//      RecordSwapchainBlit — from the OUTPUT image, so letterboxing, the F4 overlay and
+//      every swapchain rule are unchanged. B carries the slot's fence, and B cannot
+//      finish before M, nor M before A, so the fence still means "the frame is done".
+// A frame that would not upscale (the output is no larger than the input) takes the
+// ordinary single-submit path; nothing about it changes.
+void* MetalFx_Texture(VkImage image)
+{
+    VkExportMetalTextureInfoEXT t{ VK_STRUCTURE_TYPE_EXPORT_METAL_TEXTURE_INFO_EXT };
+    t.image = image;
+    t.plane = VK_IMAGE_ASPECT_PLANE_0_BIT;
+    VkExportMetalObjectsInfoEXT o{ VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECTS_INFO_EXT };
+    o.pNext = &t;
+    R->mfx.exportObjects(R->device, &o);
+    return t.mtlTexture;
+}
+
+void MetalFx_Init()
+{
+    auto off = [](const char* why) {
+        fprintf(stderr, "[metalfx] unavailable: %s\n", why);
+    };
+    R->mfx.exportObjects = reinterpret_cast<PFN_vkExportMetalObjectsEXT>(
+        vkGetDeviceProcAddr(R->device, "vkExportMetalObjectsEXT"));
+    if (!R->mfx.exportObjects)
+        return off("vkExportMetalObjectsEXT did not resolve");
+    VkExportMetalDeviceInfoEXT d{ VK_STRUCTURE_TYPE_EXPORT_METAL_DEVICE_INFO_EXT };
+    VkExportMetalObjectsInfoEXT o{ VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECTS_INFO_EXT };
+    o.pNext = &d;
+    R->mfx.exportObjects(R->device, &o);
+    R->mfx.mtlDevice = d.mtlDevice;
+    // The SAME MTLDevice MoltenVK renders with, so the support answer is about this GPU.
+    if (!metalfx::Supported(R->mfx.mtlDevice))
+        return off("MetalFX spatial scaling is not available here");
+    VkExportMetalObjectCreateInfoEXT ex{ VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT };
+    ex.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_SHARED_EVENT_BIT_EXT;
+    VkSemaphoreTypeCreateInfo ty{ VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO };
+    ty.pNext = &ex;
+    ty.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+    ty.initialValue = 0;
+    VkSemaphoreCreateInfo sci{ VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+    sci.pNext = &ty;
+    if (vkCreateSemaphore(R->device, &sci, nullptr, &R->mfx.timeline) != VK_SUCCESS)
+        return off("the timeline semaphore could not be created");
+    VkExportMetalSharedEventInfoEXT se{ VK_STRUCTURE_TYPE_EXPORT_METAL_SHARED_EVENT_INFO_EXT };
+    se.semaphore = R->mfx.timeline;
+    o.pNext = &se;
+    R->mfx.exportObjects(R->device, &o);
+    R->mfx.sharedEvent = se.mtlSharedEvent;
+    if (!R->mfx.sharedEvent)
+        return off("the timeline semaphore exported no MTLSharedEvent");
+    R->mfx.on = true;
+    fprintf(stderr, "[metalfx] available: the settings panel's METALFX UPSCALING row "
+                    "switches it live (CZ_VK_METALFX=1 forces it on, =0 off)\n");
+}
+
+// The settings row, or the env arm when it is set (env wins). Read once per frame.
+bool MetalFx_EnabledThisFrame()
+{
+    static const int env = [] {
+        const char* e = Env("CZ_VK_METALFX");
+        return e ? (atoi(e) != 0 ? 1 : 0) : -1;
+    }();
+    if (env >= 0)
+        return env == 1;
+    static uint64_t cachedFrame = ~0ull;
+    static bool cached = false;
+    if (cachedFrame != R->frame)
+    {
+        cachedFrame = R->frame;
+        const bool now = Settings_MetalFx();
+        if (now != cached)
+            fprintf(stderr, "[metalfx] %s by the settings row\n", now ? "ON" : "OFF");
+        cached = now;
+    }
+    return cached;
+}
+
+// Destroy one of a slot's MetalFX images and null the pointer; returns the bytes it held
+// (4 a pixel: both are 8-bit RGBA). A null image is a no-op returning 0.
+uint64_t MetalFx_FreeImage(Image*& img)
+{
+    if (!img)
+        return 0;
+    const uint64_t bytes = uint64_t(img->width) * img->height * 4;
+    vkDestroyImageView(R->device, img->view, nullptr);
+    vkDestroyImage(R->device, img->image, nullptr);
+    vkFreeMemory(R->device, img->memory, nullptr);
+    delete img;
+    img = nullptr;
+    return bytes;
+}
+
+// (Re)create one of a slot's images when its size or format no longer matches. Safe to
+// destroy here: this runs while RECORDING into the slot, whose fence has been waited on,
+// so no submitted work can still be using the old image.
+bool MetalFx_EnsureImage(Image*& img, uint32_t w, uint32_t h, VkFormat fmt,
+                         VkImageUsageFlags usage, const char* name)
+{
+    if (img && img->width == w && img->height == h && img->format == fmt)
+        return true;
+    MetalFx_FreeImage(img);
+    Image* n = new Image;
+    // DECLARED EXPORTABLE AS A MTLTexture: VK_EXT_metal_objects only lets an image be
+    // exported (MetalFx_Texture) if it was created saying so
+    // (VUID-VkExportMetalObjectsInfoEXT-pNext-06795). MoltenVK handed the texture over
+    // regardless, so nothing failed — the validation layer is what said it.
+    VkExportMetalObjectCreateInfoEXT ex{ VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT };
+    ex.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_TEXTURE_BIT_EXT;
+    if (!CreateImage(*n, w, h, fmt, usage, VK_IMAGE_ASPECT_COLOR_BIT,
+                     VK_IMAGE_VIEW_TYPE_2D, 1, 1, VkComponentMapping{}, 1, false,
+                     VK_SAMPLE_COUNT_1_BIT, &ex))
+    {
+        delete n;
+        return false;
+    }
+    NameImage(*n, "MetalFX %s %ux%u", name, w, h);
+    img = n;
+    return true;
+}
+
+// FREE A SLOT'S METALFX IMAGES WHEN A FRAME DOES NOT USE THEM. They are sized to the
+// window (an output at 3408x1917 and an input at the internal resolution, per slot, ~115 MB
+// for three slots) and were only ever replaced, never freed, so turning MetalFX off kept
+// them for the rest of the session. Safe for the same reason MetalFx_EnsureImage is: this
+// runs while recording into the slot, whose fence has been waited on. Each slot frees its
+// own as its turn comes, so three frames after MetalFX stops all of it is gone.
+void MetalFx_ReleaseSlot(FrameSlot& fs)
+{
+    if (!fs.mfxIn && !fs.mfxOut)
+        return;
+    const uint64_t bytes = MetalFx_FreeImage(fs.mfxIn) + MetalFx_FreeImage(fs.mfxOut);
+    metalfx::Release();   // idempotent; the scaler holds the last encode's two textures
+    fprintf(stderr, "[metalfx] not in use: frame slot %u released %.1f MB\n",
+            R->frameSlot, double(bytes) / (1024.0 * 1024.0));
+}
+
+bool MetalFx_HandoffImpl(Image& present, uint32_t w, uint32_t h)
+{
+    if (!R->mfx.on || !MetalFx_EnabledThisFrame() || !R->swap.swapchain ||
+        !R->swap.width || !R->swap.height)
+        return false;
+    static const bool stretchArm = EnvOn("CZ_VK_STRETCH");
+    int32_t fx = 0, fy = 0;
+    uint32_t fw = R->swap.width, fh = R->swap.height;
+    if (!stretchArm)
+        Host_AspectFitRect(w, h, R->swap.width, R->swap.height, fx, fy, fw, fh);
+    if (fw <= w && fh <= h)
+    {
+        Count("metalfx: not an upscale (window <= internal resolution), blit used");
+        return false;
+    }
+    // A scaler that already failed for these sizes would fail again after this frame had
+    // paid for the copy and the split submit: take the plain blit instead.
+    if (metalfx::FailedFor(w, h, fw, fh))
+    {
+        Count("metalfx: scaler failed for these sizes, blit used");
+        return false;
+    }
+    FrameSlot& fs = R->frames[R->frameSlot];
+    // B's command buffer is allocated HERE, before anything is committed, because a
+    // failure after submit A would leave a frame with no present and an unsignalled fence.
+    if (!fs.mfxCmd)
+    {
+        VkCommandBufferAllocateInfo cbi{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
+        cbi.commandPool = R->cmdPool;
+        cbi.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        cbi.commandBufferCount = 1;
+        if (vkAllocateCommandBuffers(R->device, &cbi, &fs.mfxCmd) != VK_SUCCESS)
+        {
+            fs.mfxCmd = VK_NULL_HANDLE;
+            Count("metalfx: command buffer allocation FAILED, blit used");
+            return false;
+        }
+    }
+    // TRANSFER_SRC because the input is also the fallback's blit source: when the Metal
+    // encode fails, MetalFx_SubmitSplit presents this copy with RecordSwapchainBlit.
+    if (!MetalFx_EnsureImage(fs.mfxIn, w, h, present.format,
+                             VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                             "input") ||
+        !MetalFx_EnsureImage(fs.mfxOut, fw, fh, VK_FORMAT_R8G8B8A8_UNORM,
+                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                             "output"))
+    {
+        Count("metalfx: image creation FAILED, blit used");
+        return false;
+    }
+    Barrier(R->cmd, present, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
+    Barrier(R->cmd, *fs.mfxIn, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
+    VkImageCopy c{};
+    c.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    c.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    c.extent = { w, h, 1 };
+    vkCmdCopyImage(R->cmd, present.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   fs.mfxIn->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+    // Metal reads the input and writes the output outside any Vulkan command, so these
+    // two transitions are what makes A's writes visible and the layouts what Metal sees.
+    Barrier(R->cmd, *fs.mfxIn, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_IMAGE_ASPECT_COLOR_BIT);
+    Barrier(R->cmd, *fs.mfxOut, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_ASPECT_COLOR_BIT);
+    R->mfx.pending = true;
+    R->mfx.inW = w;
+    R->mfx.inH = h;
+    R->mfx.outW = fw;
+    R->mfx.outH = fh;
+    return true;
+}
+
+// Called at the swap instead of RecordSwapchainBlit. Returns false — and records nothing
+// — when this frame should take the ordinary path, and then frees this slot's images.
+bool MetalFx_Handoff(Image& present, uint32_t w, uint32_t h)
+{
+    if (MetalFx_HandoffImpl(present, w, h))
+        return true;
+    if (R->mfx.on)
+        MetalFx_ReleaseSlot(R->frames[R->frameSlot]);
+    return false;
+}
+
+void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height);
+
+// THE QUALITY / BALANCED / PERFORMANCE PRESETS (the METALFX row's values 2..4). The
+// FSR/DLSS meaning, which is only a render scale: the internal resolution is the
+// window's own size divided by 1.5 / 1.7 / 2.0 in each direction (MetalFX's spatial
+// scaler has no quality knob of its own). Run once a frame on the pump, before the
+// frame-boundary live apply, so a request lands at the next boundary.
+//
+// It waits for the drawable to hold one size for 30 frames before choosing: every
+// resolution change stalls the pump while the EDRAM pair is rebuilt (part 91's live
+// apply), and a window being dragged larger passes through dozens of sizes. The aspect
+// is the Resolution row's (a 16:9 choice stays 16:9 inside a 16:10 window), the height
+// is floored at 720 (below it the title's small surfaces collapse — commit a8c686e) and
+// capped at 2880, and both dimensions are then raised to what the renderer accepts (see
+// the loop below). The persisted Resolution is not touched: leaving the preset restores
+// it. An env-chosen resolution (CZ_VK_RES) wins, as it does over the panel.
+std::atomic<uint64_t> g_mfxPresetWH{ 0 };   // the last res a preset requested (no follow)
+
+void MetalFx_PresetTick()
+{
+    static bool presetApplied = false;
+    static uint32_t lastDw = 0, lastDh = 0, stableFrames = 0;
+    if (!R->mfx.on || g_resScaleLocked)
+        return;
+    const int mode = Settings_MetalFxMode();
+    uint32_t sw = 0, sh = 0;
+    Settings_InternalRes(sw, sh);
+    if (mode < 2 || !MetalFx_EnabledThisFrame())
+    {
+        if (presetApplied)
+        {
+            presetApplied = false;
+            fprintf(stderr, "[metalfx] preset off — back to the Resolution row's %ux%u\n",
+                    sw, sh);
+            // TAGGED like a preset's own request, so the window KEEPS its size: the
+            // window-follows-resolution rule would otherwise shrink a windowed window to
+            // the saved resolution, and ON would be left with nothing to upscale. Tagged
+            // only when the resolution actually changes — an unapplied tag would linger and
+            // skip the follow of some later request of the same size. This also covers a
+            // resolution picked BY HAND during a preset (pc_options.cpp sets ON and requests
+            // it; this branch then tags the same size): the window keeps its size there too,
+            // deliberately (operator decision 2026-12-16), because ON exists to upscale into
+            // a window larger than the resolution.
+            uint32_t cw = 0, ch = 0;
+            InternalRes(cw, ch);
+            if (cw != sw || ch != sh)
+                g_mfxPresetWH.store((uint64_t(sw) << 32) | sh, std::memory_order_release);
+            VkRenderer_RequestInternalRes(sw, sh);
+        }
+        return;
+    }
+    uint32_t dw = 0, dh = 0;
+    Host_VulkanDrawableSize(&dw, &dh);
+    if (!dw || !dh || !sw || !sh)
+        return;
+    if (dw != lastDw || dh != lastDh)
+    {
+        lastDw = dw;
+        lastDh = dh;
+        stableFrames = 0;
+    }
+    if (++stableFrames < 30)
+        return;
+    static int lastMode = -1;
+    static uint32_t lastFitDw = 0, lastFitDh = 0, lastSw = 0, lastSh = 0;
+    if (presetApplied && mode == lastMode && dw == lastFitDw && dh == lastFitDh &&
+        sw == lastSw && sh == lastSh)
+        return;   // nothing that decides the answer has changed
+    lastMode = mode;
+    lastFitDw = dw;
+    lastFitDh = dh;
+    lastSw = sw;
+    lastSh = sh;
+    int32_t fx = 0, fy = 0;
+    uint32_t fw = dw, fh = dh;
+    Host_AspectFitRect(sw, sh, dw, dh, fx, fy, fw, fh);
+    static const double kDiv[3] = { 1.5, 1.7, 2.0 };
+    uint32_t h = uint32_t(double(fh) / kDiv[mode - 2]);
+    h = std::min(2880u, std::max(720u, h)) & ~1u;
+    uint32_t w = uint32_t(uint64_t(h) * sw / sh) & ~1u;
+    // THE FLOOR IS BOTH DIMENSIONS, not just the height. The renderer also wants the
+    // width at 1280 or more and the shape no narrower than 16:10
+    // (Settings_ValidInternalRes), so at a 16:10 Resolution the 720 floor alone asked
+    // for 1152x720 and was refused, and PERFORMANCE silently did nothing in a 16:10
+    // window. Step the height up (the width follows the aspect) until both hold —
+    // 1280x800 there; rounding the width down to even can dip a hair under 16:10,
+    // which the next step corrects.
+    while (!Settings_ValidInternalRes(w, h) && h < 2880)
+    {
+        h += 2;
+        w = uint32_t(uint64_t(h) * sw / sh) & ~1u;
+    }
+    if (!Settings_ValidInternalRes(w, h))
+    {
+        // Logged once per decision: `presetApplied` stays false here, so without the
+        // guard this line printed every frame for as long as the preset was selected.
+        static uint64_t saidFor = 0;
+        const uint64_t key = (uint64_t(mode) << 48) ^ (uint64_t(dw) << 24) ^ dh ^
+                             (uint64_t(sw) << 36) ^ (uint64_t(sh) << 12);
+        if (saidFor != key)
+        {
+            saidFor = key;
+            fprintf(stderr, "[metalfx] preset %d: %ux%u for a %ux%u window is not a "
+                            "resolution this renderer can produce — unchanged\n",
+                    mode, w, h, dw, dh);
+        }
+        return;
+    }
+    presetApplied = true;
+    uint32_t cw = 0, ch = 0;
+    InternalRes(cw, ch);
+    if (w == cw && h == ch)
+        return;
+    fprintf(stderr, "[metalfx] %s preset: window %ux%u -> internal %ux%u (%.2fx)\n",
+            Settings_MetalFxModeName(mode), dw, dh, w, h, double(fh) / double(h));
+    g_mfxPresetWH.store((uint64_t(w) << 32) | h, std::memory_order_release);
+    VkRenderer_RequestInternalRes(w, h);
+}
+
+// SubmitFrame's split form: submit A, encode M, record and submit B. `si` is A's submit
+// info exactly as SubmitFrame built it (its command buffer list), with no semaphores.
+void MetalFx_SubmitSplit(FrameSlot& fs, VkSubmitInfo si)
+{
+    R->mfx.pending = false;
+    const uint64_t vA = ++R->mfx.value;   // A done: the input is ready
+    const uint64_t vM = ++R->mfx.value;   // M done: the output is ready
+    VkTimelineSemaphoreSubmitInfo ta{ VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO };
+    ta.signalSemaphoreValueCount = 1;
+    ta.pSignalSemaphoreValues = &vA;
+    si.pNext = &ta;
+    si.signalSemaphoreCount = 1;
+    si.pSignalSemaphores = &R->mfx.timeline;
+    vkResetFences(R->device, 1, &fs.fence);
+    vkQueueSubmit(R->queue, 1, &si, VK_NULL_HANDLE);
+
+    const bool encoded =
+        metalfx::Encode(R->mfx.mtlDevice, MetalFx_Texture(fs.mfxIn->image), R->mfx.inW,
+                        R->mfx.inH, MetalFx_Texture(fs.mfxOut->image), R->mfx.sharedEvent,
+                        vA, vM);
+
+    VkCommandBufferBeginInfo bi{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(fs.mfxCmd, &bi);
+    VkCommandBuffer saved = R->cmd;
+    R->cmd = fs.mfxCmd;
+    if (encoded)
+    {
+        RecordSwapchainBlit(*fs.mfxOut, R->mfx.outW, R->mfx.outH);
+        ++R->mfx.frames;
+        Count("metalfx: frame upscaled");
+    }
+    else
+    {
+        // Nothing was committed, so vM will never be signalled: present the un-upscaled
+        // copy with the ordinary blit, and do not wait on the timeline. B's first barrier
+        // still orders it after A, which precedes it on this queue.
+        RecordSwapchainBlit(*fs.mfxIn, R->mfx.inW, R->mfx.inH);
+        ++R->mfx.fallbacks;
+        Count("metalfx: encode failed, frame presented with the blit");
+    }
+    vkEndCommandBuffer(fs.mfxCmd);
+    R->cmd = saved;
+
+    VkSemaphore waits[2];
+    VkPipelineStageFlags stages[2];
+    uint64_t waitValues[2] = { 0, 0 };
+    uint32_t nWait = 0;
+    if (encoded)
+    {
+        waits[nWait] = R->mfx.timeline;
+        waitValues[nWait] = vM;
+        stages[nWait++] = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    }
+    VkSemaphore signalSem = VK_NULL_HANDLE;
+    if (R->swap.acquired != UINT32_MAX)
+    {
+        waits[nWait] = R->swap.acquireSem[R->swap.acquireIndex];
+        stages[nWait++] = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        signalSem = R->swap.renderSem[R->swap.acquired];
+    }
+    VkTimelineSemaphoreSubmitInfo tb{ VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO };
+    tb.waitSemaphoreValueCount = nWait;
+    tb.pWaitSemaphoreValues = waitValues;
+    VkSubmitInfo sb{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
+    sb.pNext = &tb;
+    sb.waitSemaphoreCount = nWait;
+    sb.pWaitSemaphores = waits;
+    sb.pWaitDstStageMask = stages;
+    sb.commandBufferCount = 1;
+    sb.pCommandBuffers = &fs.mfxCmd;
+    sb.signalSemaphoreCount = signalSem ? 1 : 0;
+    sb.pSignalSemaphores = &signalSem;
+    vkQueueSubmit(R->queue, 1, &sb, fs.fence);
+    fs.inFlight = true;
+}
+#endif
+
 enum class FeatWhere { Core, V12, V13 };
 struct FeatureReq
 {
@@ -7893,6 +8410,9 @@ static const FeatureReq kFeatureReqs[] = {
             true, "the heap's size comes from the device, not the layout"),
     CZ_FEAT(V12, VkPhysicalDeviceVulkan12Features, shaderSampledImageArrayNonUniformIndexing,
             true, "a draw's texture index is a per-draw constant"),
+    CZ_FEAT(V12, VkPhysicalDeviceVulkan12Features, timelineSemaphore, false,
+            "CZ_VK_METALFX (macOS) orders the Metal upscale between two Vulkan submits "
+            "with one"),
     CZ_FEAT(V13, VkPhysicalDeviceVulkan13Features, dynamicRendering, true,
             "no render-pass objects; the EDRAM target is one image"),
     CZ_FEAT(Core, VkPhysicalDeviceFeatures, shaderInt64, true,
@@ -8052,6 +8572,22 @@ bool CreateDevice()
     // extensions they added and must not pop this one.
     instExts.insert(instExts.begin(), VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
     ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+    // MetalFX exports the MTLDevice (MetalFx_Init), and VK_EXT_metal_objects allows that
+    // only from an instance created saying so (VUID-VkExportMetalObjectsInfoEXT-pNext-06791).
+    // Declared under the same condition MetalFX is brought up on (a swapchain run without
+    // CZ_VK_METALFX=0); at function scope, because the retries below reuse `ici`.
+    VkExportMetalObjectCreateInfoEXT exportDevice{
+        VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT
+    };
+    {
+        const char* e = Env("CZ_VK_METALFX");
+        if (R->wantSwapchain && !(e && atoi(e) == 0))
+        {
+            exportDevice.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_DEVICE_BIT_EXT;
+            exportDevice.pNext = ici.pNext;
+            ici.pNext = &exportDevice;
+        }
+    }
 #endif
     VkValidationFeatureEnableEXT syncFeat[] = {
         VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
@@ -8493,6 +9029,45 @@ bool CreateDevice()
 #if defined(__APPLE__)
     // The spec REQUIRES enabling VK_KHR_portability_subset on a device that advertises it.
     devExts.push_back("VK_KHR_portability_subset");
+    // MetalFX needs MoltenVK's Metal-object interop and timeline semaphores. Brought up
+    // on every macOS swapchain run so the settings row can switch it live; the row is
+    // hidden (one line says why) when either is missing. CZ_VK_METALFX=0 skips it all.
+    {
+        const char* e = Env("CZ_VK_METALFX");
+        R->mfx.wanted = R->wantSwapchain && !(e && atoi(e) == 0);
+    }
+    if (R->mfx.wanted)
+    {
+        const bool haveExt = caps.HasExt(VK_EXT_METAL_OBJECTS_EXTENSION_NAME);
+        if (!haveExt || !v12.timelineSemaphore)
+        {
+            fprintf(stderr, "[metalfx] unavailable: the device lacks %s\n",
+                    !haveExt ? VK_EXT_METAL_OBJECTS_EXTENSION_NAME : "timelineSemaphore");
+            R->mfx.wanted = false;
+        }
+        else
+            devExts.push_back(VK_EXT_METAL_OBJECTS_EXTENSION_NAME);
+    }
+    // Display timing is brought up on every macOS swapchain run: the PRESENT PACING
+    // below needs it (CZ_VK_PRESENT_PACING=0 is the control), and CZ_VK_PACE_STATS=1
+    // reads the same timestamps back as a histogram.
+    R->pace.stats = EnvOn("CZ_VK_PACE_STATS");
+    {
+        const char* e = Env("CZ_VK_PRESENT_PACING");
+        R->pace.pacing = !(e && atoi(e) == 0);
+    }
+    R->pace.on = (R->pace.stats || R->pace.pacing) && R->wantSwapchain;
+    if (R->pace.on)
+    {
+        if (caps.HasExt(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME))
+            devExts.push_back(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+        else
+        {
+            fprintf(stderr, "[pace] present pacing/stats unavailable: the device lacks %s\n",
+                    VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+            R->pace.on = false;
+        }
+    }
 #endif
     if (R->rtEnabled)
     {
@@ -8507,6 +9082,27 @@ bool CreateDevice()
     // PART 81 §1.1 — resolve the device command table before anything can record. Fatal
     // on any null; prints which arm it is.
     ResolveDeviceCommands(R->device, R->instance);
+#if defined(__APPLE__)
+    if (R->mfx.wanted)
+        MetalFx_Init();
+    if (R->pace.on)
+    {
+        R->pace.refreshCycle = reinterpret_cast<PFN_vkGetRefreshCycleDurationGOOGLE>(
+            vkGetDeviceProcAddr(R->device, "vkGetRefreshCycleDurationGOOGLE"));
+        R->pace.pastTiming = reinterpret_cast<PFN_vkGetPastPresentationTimingGOOGLE>(
+            vkGetDeviceProcAddr(R->device, "vkGetPastPresentationTimingGOOGLE"));
+        R->pace.on = R->pace.refreshCycle && R->pace.pastTiming;
+        if (R->pace.on)
+            fprintf(stderr, "[pace] present pacing %s (CZ_VK_PRESENT_PACING=0 is the "
+                            "control); stats %s\n",
+                    R->pace.pacing ? "ON when a frame cap is below the refresh rate"
+                                   : "OFF",
+                    R->pace.stats ? "every ~10 s" : "off (CZ_VK_PACE_STATS=1)");
+        else
+            fprintf(stderr, "[pace] the display-timing entry points did not resolve — "
+                            "no present pacing\n");
+    }
+#endif
     if (R->rtEnabled)
     {
         // The five entry points stage 2 uses, plus the scratch alignment the BLAS
@@ -14399,7 +14995,26 @@ void BeginFrame()
         }();
         if (t.frame && R->frame == t.frame)
             VkRenderer_RequestInternalRes(t.w, t.h);
+        // CZ_TEST_RES_FLIP=N — cycle the internal resolution through four sizes every
+        // N frames, headlessly exercising the live apply the panel's Resolution row and
+        // the MetalFX presets perform. The repro arm for "memory grows every time the
+        // resolution changes" (read the process footprint across a run with and
+        // without it).
+        static const long resFlip = [] {
+            const char* e = Env("CZ_TEST_RES_FLIP");
+            return e ? strtol(e, nullptr, 10) : 0;
+        }();
+        if (resFlip > 0 && R->frame > 0 && R->frame % uint64_t(resFlip) == 0)
+        {
+            static const uint32_t kRes[4][2] = {
+                { 1280, 720 }, { 1920, 1080 }, { 2560, 1440 }, { 1600, 900 } };
+            const uint64_t i = (R->frame / uint64_t(resFlip)) % 4;
+            VkRenderer_RequestInternalRes(kRes[i][0], kRes[i][1]);
+        }
     }
+#if defined(__APPLE__)
+    MetalFx_PresetTick();
+#endif
     ApplyPendingRenderScale();
     // The slot this frame will record into. It was advanced at the previous swap, AFTER
     // that swap waited on this slot's fence — so `vkResetCommandBuffer` below is legal
@@ -14957,6 +15572,15 @@ void SubmitFrame()
         si.commandBufferCount = uint32_t(prCbs.size());
         si.pCommandBuffers = prCbs.data();
     }
+#if defined(__APPLE__)
+    if (R->mfx.pending)
+    {
+        ProfScope _p(&g_prof.submit);
+        ProfScope _c(&g_prof.submitCall);
+        MetalFx_SubmitSplit(fs, si);
+        return;
+    }
+#endif
     // The swapchain arm's two semaphores. The wait is at TRANSFER, not at the top of the
     // pipe: the only thing in this command buffer that touches the acquired image is the
     // blit at the very end, so everything before it — the whole frame — may run before
@@ -15026,6 +15650,15 @@ void DestroySwapchainObjects()
     if (R->swap.swapchain)
         vkDestroySwapchainKHR(R->device, R->swap.swapchain, nullptr);
     R->swap.swapchain = VK_NULL_HANDLE;
+#if defined(__APPLE__)
+    // The present-pacing chain belongs to THIS swapchain's display: a rebuild may be a
+    // move to another monitor (the built-in 120 Hz panel vs a 144 Hz external), so the
+    // refresh is read again and the grid re-anchored on the new swapchain's first
+    // measured present. Until then Pace_Target answers 0 ("as soon as possible").
+    R->pace.refreshNs = 0;
+    R->pace.lastActualNs = 0;
+    R->pace.nextTargetNs = 0;
+#endif
 }
 
 bool CreateSwapchain(uint32_t wantW, uint32_t wantH)
@@ -15104,6 +15737,21 @@ bool CreateSwapchain(uint32_t wantW, uint32_t wantH)
                 mode = m;
                 break;
             }
+#if defined(__APPLE__)
+    // MoltenVK never advertises MAILBOX (1.4.2 offers FIFO and, where Metal allows it,
+    // IMMEDIATE), so the loop above left every macOS run on FIFO whatever the VSync
+    // setting said: the display paced the frame and VSync OFF did nothing. IMMEDIATE is
+    // `CAMetalLayer.displaySyncEnabled = NO` there — in a window the compositor still
+    // presents whole frames. Linux and Windows are unchanged: they offer MAILBOX.
+    if (mode == VK_PRESENT_MODE_FIFO_KHR && !EnvOn("CZ_VK_SWAPCHAIN_FIFO") &&
+        !Settings_VSync())
+        for (VkPresentModeKHR m : modes)
+            if (m == VK_PRESENT_MODE_IMMEDIATE_KHR)
+            {
+                mode = m;
+                break;
+            }
+#endif
 
     // MAILBOX needs at least three images to actually be mailbox rather than a
     // differently-spelled FIFO; ask for one more than the minimum and let the driver clamp.
@@ -15212,6 +15860,8 @@ bool CreateSwapchain(uint32_t wantW, uint32_t wantH)
             extent.width, extent.height, got, int(chosen.format),
             mode == VK_PRESENT_MODE_MAILBOX_KHR ? "MAILBOX (the queue never blocks; the "
                                                   "newest finished frame wins)"
+            : mode == VK_PRESENT_MODE_IMMEDIATE_KHR ? "IMMEDIATE (no display sync; MoltenVK "
+                                                    "offers no MAILBOX)"
                                                 : "FIFO — THE DISPLAY IS PACING US and "
                                                   "the frame rate above the refresh rate "
                                                   "will be the refresh rate",
@@ -15271,10 +15921,49 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
         Count("swap: drawable size not yet published, frame DROPPED");
         return;
     }
-    const bool sizeChanged =
+    bool sizeChanged =
         R->swap.swapchain && dw && dh &&
         (dw != R->swap.width || dh != R->swap.height);
-    if (!R->swap.swapchain || sizeChanged || R->swap.rebuildWanted)
+#if defined(__APPLE__)
+    // LET A MOVING WINDOW SETTLE (macOS). During a resize drag or the fullscreen Space
+    // animation the drawable changes every frame and the layer's currentExtent trails it,
+    // so the comparison above held every frame and the swapchain was rebuilt every frame —
+    // ~55 rebuilds per fullscreen switch and hundreds over a drag, each one waiting the
+    // device idle and rebuilding the MetalFX scaler: the hitch and flicker of a switch.
+    // A size-driven rebuild now waits until the drawable has held one size for 150 ms,
+    // and a retry against a trailing currentExtent goes at most every 100 ms; until then
+    // the existing swapchain keeps presenting (the compositor scales it for that moment).
+    // A first creation is never held; an explicit request (VSync, present mode) is held
+    // only while a size retry is pending, for at most the 100 ms spacing, and not lost.
+    bool hold = false;
+    {
+        static uint32_t seenW = 0, seenH = 0;
+        static uint64_t seenSinceNs = 0, lastSizeRebuildNs = 0;
+        const uint64_t nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        if (dw != seenW || dh != seenH)
+        {
+            seenW = dw;
+            seenH = dh;
+            seenSinceNs = nowNs;
+        }
+        const bool retrying = R->swap.mismatchRetries > 0;
+        const bool settled = nowNs - seenSinceNs >= 150'000'000ull;
+        const bool spaced = nowNs - lastSizeRebuildNs >= 100'000'000ull;
+        if (R->swap.swapchain && (sizeChanged || (R->swap.rebuildWanted && retrying)))
+        {
+            hold = !settled || !spaced;
+            if (hold)
+                Count("swap: rebuild held until the window settles (macOS)");
+            else
+                lastSizeRebuildNs = nowNs;
+        }
+    }
+    if (hold)
+        sizeChanged = false;
+#else
+    const bool hold = false;
+#endif
+    if (!R->swap.swapchain || ((sizeChanged || R->swap.rebuildWanted) && !hold))
     {
         if (sizeChanged)
             fprintf(stderr, "[vk] window drawable is now %ux%u, swapchain was %ux%u — "
@@ -15692,6 +16381,134 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
 // submit that contains the blit, and it waits on that submit's semaphore rather than on
 // a fence — which is the whole reason this is cheaper than the readback: nothing on the
 // CPU waits for the GPU to finish the frame before the window can show it.
+#if defined(__APPLE__)
+// Drain the presents the display has reported since the last call and bin their gaps.
+void Pace_Collect()
+{
+    auto& P = R->pace;
+    // THE REFRESH IS RE-READ, not cached for the run: a window dragged to another
+    // display keeps its swapchain when the pixel size happens to match, and Low Power
+    // Mode or ProMotion can change a panel's rate under us. A stale period put the chain
+    // on the wrong grid — on a 144 Hz display a 60 fps cap is not a whole number of
+    // refreshes and pacing must disengage, which it cannot see with 120 Hz cached. Once
+    // every 120 calls (~1-2 s) is cheap: MoltenVK answers from the layer's screen.
+    static uint32_t sinceQuery = 0;
+    if (!P.refreshNs || ++sinceQuery >= 120)
+    {
+        sinceQuery = 0;
+        VkRefreshCycleDurationGOOGLE rc{};
+        if (P.refreshCycle(R->device, R->swap.swapchain, &rc) != VK_SUCCESS ||
+            !rc.refreshDuration)
+        {
+            if (!P.refreshNs)
+                return;
+        }
+        else if (rc.refreshDuration != P.refreshNs)
+        {
+            // Logged only when the rate differs from the last one logged: a swapchain
+            // rebuild clears refreshNs, and a resize drag rebuilds dozens of times.
+            static uint64_t lastLoggedNs = 0;
+            if (rc.refreshDuration != lastLoggedNs)
+            {
+                fprintf(stderr, "[pace] display refresh %.3f ms (%.1f Hz)%s\n",
+                        double(rc.refreshDuration) / 1e6, 1e9 / double(rc.refreshDuration),
+                        lastLoggedNs ? " — changed; pacing re-anchors on the next present"
+                                     : "");
+                lastLoggedNs = rc.refreshDuration;
+            }
+            if (P.refreshNs)
+            {
+                P.lastActualNs = 0;     // the old grid's anchor means nothing now
+                P.nextTargetNs = 0;
+            }
+            P.refreshNs = rc.refreshDuration;
+        }
+    }
+    VkPastPresentationTimingGOOGLE t[16];
+    uint32_t n = 16;
+    if (P.pastTiming(R->device, R->swap.swapchain, &n, t) < 0)
+        return;
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        const uint64_t a = t[i].actualPresentTime;
+        if (!a)
+            continue;
+        // The gap histogram is CZ_VK_PACE_STATS only; the pacing needs just the anchor.
+        if (P.stats && P.lastActualNs && a > P.lastActualNs)
+        {
+            const uint64_t gap =
+                (a - P.lastActualNs + P.refreshNs / 2) / P.refreshNs;   // nearest cycle
+            ++P.hist[gap == 0 ? 0 : std::min<uint64_t>(gap, 6) - 1];
+            ++P.presented;
+        }
+        P.lastActualNs = a;
+    }
+    if (P.presented >= 1200)
+    {
+        const double k = 100.0 / double(P.presented);
+        fprintf(stderr, "[pace] %llu presents, gap in refreshes: 1:%.1f%% 2:%.1f%% "
+                        "3:%.1f%% 4:%.1f%% 5:%.1f%% 6+:%.1f%% | scheduled %llu, "
+                        "rebased %llu\n",
+                (unsigned long long)P.presented, P.hist[0] * k, P.hist[1] * k,
+                P.hist[2] * k, P.hist[3] * k, P.hist[4] * k, P.hist[5] * k,
+                (unsigned long long)P.scheduled, (unsigned long long)P.rebases);
+        P.scheduled = P.rebases = 0;
+        P.presented = 0;
+        for (uint64_t& h : P.hist)
+            h = 0;
+    }
+}
+
+// PRESENT PACING (macOS). The frame cap is a CPU timer (gpu/vd.cpp) that knows nothing
+// about the display, so under FIFO each frame is shown at the first refresh after it
+// finishes — and when frames finish near a refresh boundary they fall either side of it:
+// measured on the crowd route at a 60 fps cap on a 120 Hz display, 59-91% of frames
+// held for exactly 2 refreshes and the rest split almost evenly between 1 and 3 (a red
+// spike on the Metal HUD, then an early frame). Frames in flight 2 vs 3 changed nothing.
+//
+// The fix is to name the refresh each frame is for: VK_GOOGLE_display_timing's
+// desiredPresentTime, which MoltenVK passes to -[CAMetalDrawable presentAtTime:]. The
+// targets form a chain one cap period P (a whole number of refreshes) apart, on the
+// display's own grid (anchored on a measured actualPresentTime), so a frame that is
+// ready early waits for its slot instead of showing early. The chain is REBASED, with
+// hysteresis, only when it stops fitting the frames: a target less than half a period
+// after the frame's submit would be missed (the GPU is still drawing it), and one more
+// than two periods ahead is latency nobody asked for. Engaged only when the cap's
+// frame period is at least two refreshes and within 3% of a whole number of them —
+// uncapped, or capped at the refresh rate, FIFO already paces correctly.
+// Returns the desiredPresentTime for this present, or 0 for "as soon as possible".
+uint64_t Pace_Target()
+{
+    auto& P = R->pace;
+    if (!P.pacing || !P.refreshNs || !P.lastActualNs || Settings_VSync() == false)
+        return 0;
+    const uint64_t frameNs = uint64_t(Vd_VblankPeriodUs()) * 2000;   // two vblanks
+    const uint64_t k = (frameNs + P.refreshNs / 2) / P.refreshNs;
+    if (k < 2)
+        return 0;
+    const uint64_t period = k * P.refreshNs;
+    const uint64_t diff = period > frameNs ? period - frameNs : frameNs - period;
+    if (diff * 100 > frameNs * 3)
+        return 0;
+    const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    uint64_t target = P.nextTargetNs ? P.nextTargetNs + period : 0;
+    if (!target || target < now + period / 2 || target > now + 2 * period)
+    {
+        // Rebase: the first refresh on the display's grid at least 3/4 of a period
+        // from now, which leaves the GPU most of a frame and sits mid-way between the
+        // two thresholds above, so it does not flip straight back.
+        const uint64_t want = now + period * 3 / 4;
+        const uint64_t a = P.lastActualNs;
+        target = want <= a ? a
+                           : a + ((want - a + P.refreshNs - 1) / P.refreshNs) * P.refreshNs;
+        ++P.rebases;
+    }
+    P.nextTargetNs = target;
+    ++P.scheduled;
+    return target;
+}
+#endif
+
 void PresentSwapchain()
 {
     if (R->swap.acquired == UINT32_MAX)
@@ -15702,7 +16519,22 @@ void PresentSwapchain()
     pi.swapchainCount = 1;
     pi.pSwapchains = &R->swap.swapchain;
     pi.pImageIndices = &R->swap.acquired;
+#if defined(__APPLE__)
+    VkPresentTimeGOOGLE pt{ R->pace.nextId, R->pace.on ? Pace_Target() : 0 };
+    VkPresentTimesInfoGOOGLE pti{ VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE };
+    if (R->pace.on)
+    {
+        ++R->pace.nextId;
+        pti.swapchainCount = 1;
+        pti.pTimes = &pt;
+        pi.pNext = &pti;
+    }
+#endif
     const VkResult rc = vkQueuePresentKHR(R->queue, &pi);
+#if defined(__APPLE__)
+    if (R->pace.on)
+        Pace_Collect();
+#endif
     if (rc == VK_SUCCESS)
         R->swap.presents++;
     else if (rc == VK_SUBOPTIMAL_KHR)
@@ -28881,6 +29713,21 @@ void DoResolve(uint8_t* base, const uint32_t* regs)
 // ===================================================================================
 // The public seam
 // ===================================================================================
+void VkRenderer_LiveInternalRes(uint32_t* w, uint32_t* h)
+{
+    *w = g_internalW.load(std::memory_order_relaxed);
+    *h = g_internalH.load(std::memory_order_relaxed);
+}
+
+bool VkRenderer_MetalFxAvailable()
+{
+#if defined(__APPLE__)
+    return R && R->mfx.on;
+#else
+    return false;
+#endif
+}
+
 bool VkRenderer_RtAvailable()
 {
     // THREE REQUIREMENTS as of part 71. The feature has to be OFFERED (it is parked —
@@ -29127,8 +29974,23 @@ bool InitCommon()
     // wins: one frame of overlap already covers a GPU shorter than the CPU, so 3 should
     // read as noise, and if it does not then the model of where the time goes is wrong
     // and that is worth knowing. Both are one binary, which is what makes the A/B legal.
+    //
+    // EXCEPT ON macOS, WHERE THREE IS THE DEFAULT (2026-12-15, M4 Pro). main.cpp lets
+    // MoltenVK encode submits on its own queue, so a frame's submit-to-completion is now
+    // encode (~4 ms) + GPU (~7 ms), longer than cz-draw's ~6.6 ms frame, and with two
+    // slots cz-draw waited on the fence 2.1 ms a frame (it had read 0.00 with the encode
+    // on cz-draw). Windowed crowd route, frames >= 8,000 draws, 3 v 3: fence
+    // 2.10/2.14/2.18 -> 0.25/0.00/0.00 ms, frame median 9.05/10.00/9.94 ->
+    // 8.04/8.08/8.94 ms, p99 ~13-14 -> 11.0/11.0/12.0 ms, GPU and cz-draw unchanged. The
+    // price is one more frame of latency (~8 ms here). CZ_VK_FRAMES_IN_FLIGHT=2 is the
+    // control; other platforms keep two because their encode is not deferred.
+#if defined(__APPLE__)
+    constexpr uint32_t kDefaultFramesInFlight = 3;
+#else
+    constexpr uint32_t kDefaultFramesInFlight = 2;
+#endif
     static const char* fifEnv = Env("CZ_VK_FRAMES_IN_FLIGHT");
-    R->framesInFlight = fifEnv ? uint32_t(strtoul(fifEnv, nullptr, 10)) : 2;
+    R->framesInFlight = fifEnv ? uint32_t(strtoul(fifEnv, nullptr, 10)) : kDefaultFramesInFlight;
     if (R->framesInFlight < 1)
         R->framesInFlight = 1;
     if (R->framesInFlight > kMaxFramesInFlight)
@@ -30901,6 +31763,11 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
         // The letterbox clear, the aspect-fit blit and the F4 overlay — all of it, because
         // "the present" is one region as far as a fix is concerned.
         GpuSeg _g(kGpPresent);
+#if defined(__APPLE__)
+        // CZ_VK_METALFX: hand the frame to the Metal upscale; SubmitFrame then records
+        // the present from its output. False means "not this frame": the blit as ever.
+        if (!MetalFx_Handoff(present, width0, height0))
+#endif
         RecordSwapchainBlit(present, width0, height0);
     }
     else if (R->wantSwapchain)
@@ -33621,6 +34488,12 @@ void ApplyPendingRenderScale()
         // A windowed window follows the applied resolution (part 108). Handed to the
         // window thread, which owns every SDL call; it declines (and says so) when the
         // window is fullscreen, maximised or pinned by a measurement variable.
+        // NOT for a MetalFX preset: there the resolution follows the WINDOW, and
+        // resizing the window to it would make the two chase each other.
+#if defined(__APPLE__)
+        if (g_mfxPresetWH.exchange(0, std::memory_order_acq_rel) !=
+            ((uint64_t(nw) << 32) | nh))
+#endif
         Host_WindowFollowInternalRes(nw, nh);
     }
 }

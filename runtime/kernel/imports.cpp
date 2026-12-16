@@ -5267,9 +5267,18 @@ PPC_FUNC(__imp__XamInputGetState)
         // bits, which the reduced native merge no longer produces from keys —
         // OR in the keyboard equivalents for the PUMP ONLY (the guest pad
         // state is untouched, so nothing reaches the game twice).
+        // ONLY USER 0 PUMPS. The title polls all four users every frame, and the pump's
+        // edge detection keeps ONE previous-buttons word: users 1-3 arrived with 0, so
+        // every cycle cleared it and a key still held read as a NEW press on user 0's
+        // next poll — only the 180 ms cooldown stood between a hold and a repeat. A
+        // display-mode switch on macOS blocks the window thread for ~1 s in the Space
+        // animation, the key-up arrives late, and one Right press stepped the row twice
+        // (WINDOW -> FULLSCREEN -> WINDOW, the operator's "flickers and goes back").
         if (padUser == 0)
+        {
             buttons |= NativeKbm_PanelButtons();
-        PcOptions_Pump(ctx, base, buttons);
+            PcOptions_Pump(ctx, base, buttons);
+        }
     }
 
     ctx.r3.u64 = result;

@@ -3194,6 +3194,19 @@ static void PumpFallGuard(PPCContext& ctx, uint8_t* base)
     static const bool off = getenv("CZ_NO_FALL_GUARD") != nullptr;
     if (off)
         return;
+    // ONLY EVERY 64TH FIRING READS THE CLOCK, unless the guard is pinning a player. This
+    // runs inside sub_825F9CF0, a three-instruction getter with 4,581 callers that the
+    // engine threads execute thousands of times a frame — and the clock read below is a
+    // real syscall-shaped call (`steady_clock::now` -> `clock_gettime`). A crowd sample on
+    // macOS (2026-12-15) put 3.2-3.8% of the guest MAIN THREAD — by then the frame's bound —
+    // inside it. The state machine ticks at ~30 Hz and the lookup at kLookupEveryMs, so a
+    // 1-in-64 sample of thousands of firings a frame still decides far more often than
+    // either needs; the pin, which must beat the physics body on every firing, keeps the
+    // every-call path while `holding`. thread_local, because every engine thread calls
+    // the getter and a shared counter would be a contended line of its own.
+    static thread_local uint32_t firings = 0;
+    if ((++firings & 63u) != 0 && !g_fallGuard[0].holding)
+        return;
     const long long now = DebugElapsedMs();
     // Index 0 is the local player on every machine — the host's fall watch showed 0 = local,
     // 1 = the remote joiner, so on the client index 0 is the client's own (falling) Chuck.

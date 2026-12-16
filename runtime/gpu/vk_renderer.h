@@ -110,6 +110,13 @@ void VkRenderer_RequestInternalRes(uint32_t w, uint32_t h);
 // it to show UNSUPPORTED and refuse to move — a row that pretends is the gamma
 // slider again. Safe to call before init (false then).
 bool VkRenderer_RtAvailable();
+// macOS: true when MetalFX spatial upscaling came up on this device (macOS 13+, a
+// supporting GPU, MoltenVK's Metal interop). The settings panel shows its METALFX
+// UPSCALING row only then. False before init and on every other platform.
+bool VkRenderer_MetalFxAvailable();
+// The internal resolution the renderer is drawing at RIGHT NOW (0,0 before init) —
+// which a MetalFX preset can make differ from the persisted Resolution setting.
+void VkRenderer_LiveInternalRes(uint32_t* w, uint32_t* h);
 // 0 = RT is offered, 1 = the device has no ray query, 2 = it has ray query but the
 // route (b) shader variant cache (assets/shader_spv_rt) is missing or unpatched.
 int VkRenderer_RtUnavailableReason();

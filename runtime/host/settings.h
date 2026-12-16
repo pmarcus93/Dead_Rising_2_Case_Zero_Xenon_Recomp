@@ -42,6 +42,19 @@ void Settings_Load(const std::string& path);
 void Settings_Save();
 
 CzDisplayMode Settings_DisplayMode();
+// How many display modes the row offers. 3 everywhere except macOS, where it is 2:
+// WINDOW and FULLSCREEN, the latter stored as Borderless (SDL's desktop fullscreen —
+// the macOS fullscreen Space). macOS has no exclusive mode to give a third value
+// meaning, and SDL_WINDOW_FULLSCREEN there was broken in three ways (measured
+// 2026-12-16 on an M4 Pro MacBook): each switch blocked the window thread for seconds
+// in the Space animation so queued presses landed out of order, the drawable read the
+// whole 2294x1490 panel while the layer stayed 1438/1232 so the swapchain rebuilt
+// every frame (631 rebuilds in a minute), and the display read in points emptied the
+// Resolution list. A stored Fullscreen loads as Borderless there.
+int Settings_DisplayModeCount();
+// The display mode's name for the panels, in the UI language: on macOS Borderless
+// is called FULLSCREEN, since it is the only fullscreen offered.
+const char* Settings_DisplayModeName(CzDisplayMode m);
 uint32_t      Settings_RenderScale();   // LEGACY view of the internal res: round(H/720).
                                         // Kept for the shadow-tier footer and the parked
                                         // guest-screen arm; new code reads Settings_InternalRes
@@ -96,6 +109,22 @@ void          Settings_SetWorldLodX10(int); // clamped and snapped to the step
 // 0.25..1.00 step 0.25; 1.00 is the title's own, 0.25 the default. Applies LIVE;
 // CZ_SHADOW_BIAS wins over it (gpu/vk_renderer.cpp, ShadowBiasFactorThisFrame).
 int           Settings_ShadowBiasX100();       // 25..100, step 25; default 25
+// METALFX (macOS): upscale the finished frame with MetalFX's spatial scaler instead of
+// the bilinear blit whenever the window is larger than the internal resolution. The
+// panel offers the row only where MetalFX can run (VkRenderer_MetalFxAvailable);
+// applies LIVE; CZ_VK_METALFX=0/1 wins over it. Default off.
+//   0 OFF, 1 ON (renders at the Resolution row's choice),
+//   2 QUALITY / 3 BALANCED / 4 PERFORMANCE — FSR/DLSS-style presets: the internal
+//   resolution follows the window at 1/1.5, 1/1.7 or 1/2 of its height (the Resolution
+//   row's aspect kept, raised until the renderer accepts it: at least 720 high, 1280 wide
+//   and no narrower than 16:10), re-chosen when the window settles at a new size.
+//   The persisted Resolution is left alone, and choosing one by hand returns to ON.
+bool          Settings_MetalFx();        // mode != 0
+int           Settings_MetalFxMode();    // 0..4
+// The mode's name for log lines (English, upper case): OFF, ON, QUALITY, BALANCED,
+// PERFORMANCE. Out-of-range values read OFF. The panel uses UiText for its own labels.
+const char*   Settings_MetalFxModeName(int mode);
+void          Settings_SetMetalFxMode(int mode);
 void          Settings_SetShadowBiasX100(int); // clamped and snapped to the step
 
 int           Settings_RtShadows();     // RT tier (part 64): 0 = none (the raster
@@ -192,5 +221,9 @@ int  Settings_ConsumePendingDisplayMode();
 // window.cpp draws it, the guest-side input pump mutates it.
 bool Settings_OverlayVisible();
 void Settings_SetOverlayVisible(bool on);
-int  Settings_OverlaySelection();          // 0..6 (seven rows: MOUSE CAMERA removed)
+int  Settings_OverlaySelection();          // 0..Settings_OverlayRowCount()-1
+// How many rows the panel has: twelve since SHADOW BIAS, thirteen where METALFX
+// UPSCALING is offered (VkRenderer_MetalFxAvailable). The one answer both the drawing
+// (window.cpp) and the cursor (pc_options.cpp) use, so the two cannot drift apart.
+int  Settings_OverlayRowCount();
 void Settings_SetOverlaySelection(int row);

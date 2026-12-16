@@ -127,8 +127,230 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
 - gameplay on the Mac: input, audio, saves, the crowd's frame time;
 - DXC on macOS (first-sight vertex-shader translation; the cache built on Linux is
   complete for the shipped game, so this is a release item, not a blocker to play);
-- fence park / wait-any on macOS (`os_sync_wait_on_address` or `__ulock_wait`): today
-  they fall back to a paused spin;
+- ~~fence park / wait-any on macOS~~ — **the FENCE PARK is done (2026-12-15)**:
+  `ParkOn`/`WakeOne` in `runtime/cpu/fence_wait.cpp` use `os_sync_wait_on_address_with_timeout`
+  / `os_sync_wake_by_address_any` (macOS 14.4+, `__builtin_available`, older keeps the spin).
+  Measured on an M4 Pro, windowed, crowd route, 3 runs a side alternating, 30 s each
+  (`CZ_FENCE_PARK=0` the control): process CPU **3.82 -> 3.18 cores** (no overlap), frame
+  median 9.0 ms both arms, GPU 6.1-6.3 ms both (it draws), mean and p99 within noise.
+  Parks 6.7/frame: 2.0 woken, 4.6 "timeouts", 0.0 MISSED — a timeout with the fence still
+  unpassed is a wait longer than the 1 ms bound that re-parks, not a lost wake; MISSED is
+  the lost-wake count. Operator eye: no visual change. ~~**wait-any still spins on macOS.**~~
+  **RETRACTED the same day, and so is this list's original "wait-any ... fall back to a paused
+  spin": the wait-any never spun on macOS.** `WaitAnyBlock::WaitForChange` (kernel/imports.cpp)
+  parks on a portable `std::condition_variable`, its pre-park spin `CZ_WAIT_SPIN_US` defaults
+  to 0, and the per-object wake is ON wherever the two-core pump is (the Mac logs it: "two-core
+  pump by default (12 physical cores)"). Only the fence wait lacked a primitive, and that was
+  the futex-shaped compare-and-sleep, which a condvar cannot replace without a lock on every
+  guest store.
+- **SHIPPED (2026-12-15): MoltenVK encodes on its own queue — the largest macOS frame win
+  so far.** MoltenVK converts the frame to Metal inside `vkQueueSubmit`, on cz-draw, and that
+  was ~40% of cz-draw (the crowd's bound). `main.cpp` now sets
+  `MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=0` at startup, before the loader can open MoltenVK;
+  `CZ_MVK_SYNC_SUBMIT=1` is the control and the FIRST bisection for any wrong-texture report
+  (the encode now reads command state after submit returns). Windowed crowd route, frames
+  >= 8,000 draws, 3 v 3, same binary: cz-draw CPU 10.84/9.77/11.88 -> 6.60/6.33/6.75 ms,
+  frame median 11.95/11.96/12.07 -> 9.05/10.00/9.94 ms, frames under 11.5 ms 21-40% ->
+  75-81%, GPU unchanged ~7 ms, total CPU 3.2 -> 3.6 cores. Engagement proven by `sample` with
+  no env var set: 427 of 447 encode samples on `DispatchQueue: MoltenVKQueue`, none on
+  cz-draw. Picture verified by eye. The crowd is now bound by the GPU (~7 ms) and the guest's
+  threads, not cz-draw — so earlier cz-draw-side numbers (the chunk-size A/B) predate this
+  and need re-measuring.
+- **SHIPPED (2026-12-15): three frames in flight on macOS.** The async encode above made a
+  frame's submit-to-completion encode (~4 ms) + GPU (~7 ms), longer than cz-draw's ~6.6 ms,
+  so with two slots cz-draw waited on the fence 2.1 ms a frame (`fenceUs`, which had read
+  0.00 before). `vk_renderer.cpp` defaults `framesInFlight` to 3 on Apple only;
+  `CZ_VK_FRAMES_IN_FLIGHT=2` is the control. Crowd route, frames >= 8,000 draws, 3 v 3 (both
+  arms async): fence 2.10/2.14/2.18 -> 0.25/0.00/0.00 ms, frame median 9.05/10.00/9.94 ->
+  8.04/8.08/8.94 ms, frames under 9.5 ms 42-54% -> 88-97%, p99 ~13-14 -> 11-12 ms, GPU and
+  cz-draw unchanged, CPU 3.6 -> 3.9-4.3 cores. Picture verified by eye. Cost: one frame more
+  latency (~8 ms). The crowd is now bound by the GPU (~7.2 ms) and the guest's threads.
+  **Re-measured 2026-12-16** after present pacing, chunk 2048 and the rebuild hold (2-3-2,
+  windowed crowd route, 1920x1080, MSAA 2x, ZOMBIE DETAIL 2.0, uncapped, frames >= 8,000
+  draws): two slots median 11.01/11.03 ms, p99 15.1/16.1, 45-47% of frames over 11.5 ms,
+  fence 3.0/3.1 ms; three slots 9.06 ms, p99 12.1, 2.2%, fence 0.39 ms (GPU ~9 ms a frame
+  at these settings). Three stays; revisit only after a real GPU-time saving.
+- **SHIPPED (2026-12-15, ALL platforms): the fall guard reads the clock on 1 firing in 64.**
+  With cz-draw off the critical path the crowd's bound is the guest MAIN THREAD (92-94% busy
+  in a `sample`; Draw Thread 55%, cz-draw 63-76%). Its one visible host overhead was
+  `PumpFallGuard` (debug_tunables.cpp), hooked into the three-instruction getter
+  `sub_825F9CF0` (4,581 callers), calling `steady_clock::now` on every firing: 3.76% of the
+  Main Thread. Now every 64th firing (thread_local count) unless the guard is pinning a player.
+  Measured: 3.76% -> 0.84% of the Main Thread (one remaining sample from the hook; the rest
+  are lock/wait bookkeeping); frame time a null within the 1 ms grid (median 8.06/8.07 v
+  8.04/8.08 ms, 2 clean runs v 3). Kept because the targeted work is gone from the bound
+  thread (~0.25 ms/frame). `CZ_NO_FALL_GUARD=1` still turns the guard off entirely.
+  To find the guest threads in a macOS sample (they are unnamed): Main enters through
+  `__imp___xstart`; the Draw Thread's root is `sub_827D3898`; audio's is `sub_82883580`.
+- **SHIPPED (2026-12-16): parallel-record chunks of 2048 on macOS.** Each chunk is its own
+  dynamic-rendering instance; MoltenVK pays a render-pass begin/end per instance. Default
+  `parRecChunk` is 2048 on Apple only; `CZ_VK_RECORD_CHUNK=512` is the control. Crowd route,
+  frames >= 8,000 draws, under the async encode + 3 frames in flight: GPU 7.11-7.36 ->
+  6.78/6.82 ms (the earlier pre-async 3 v 3 read -0.4 ms too), p99 11-13 -> 10.1/11.0 ms,
+  frame median unchanged (the guest Main Thread is the bound). cz-draw's fence rose
+  0-0.25 -> 0.66-0.87 ms with no frame cost; cause unexplained. A third 2048 run was slow
+  END TO END (light frames too, 5.1 cores) — a machine-state outlier, excluded. This is GPU
+  headroom, worth it at higher render scales; 4096 measured the same as 2048.
+- **NULL, NOT BUILT (2026-12-16): parallel-record chunks as SECONDARY command buffers.**
+  The idea: record each chunk into a secondary and run all of a pass's chunks with
+  `vkCmdExecuteCommands` inside one rendering instance, so a chunk boundary stops costing
+  a tile store + reload. MoltenVK 1.4.2 would do its part: `MVKCommandEncoder::encodeSecondary`
+  (`MVKCommandBuffer.mm:470`) walks the secondary's commands into the CURRENT Metal encoder,
+  with no end/begin. Nothing in `DoDraw` writes `R->cmd` while a pass is being captured, so
+  the design was clean. It was priced first, and the price is too small to measure. The
+  upper bound is `CZ_VK_NO_PAR_RECORD=1` (one instance per pass, the same GPU shape the
+  secondaries would give), A/B/A on the crowd route, windowed, 1920x1080, MSAA 2x, ZOMBIE
+  DETAIL 2.0, uncapped, frames >= 8,000 draws, GPU median per 500-draw band:
+
+  | band | default run 1 | NO_PAR_RECORD | default run 2 |
+  |---|---|---|---|
+  | 10,000 | 8.42 ms (995 frames) | 8.62 (6,000) | 9.32 (9,948) |
+  | 10,500 | 8.79 (553) | 8.82 (6,477) | 9.11 (1,241) |
+
+  The two default runs disagree with each other by 0.3-0.9 ms. The control sits between
+  them, and default run 1 is FASTER than it. The best estimate of the saving (control
+  against the mean of the two defaults) is 0.13-0.25 ms, well inside that spread. At
+  chunk 512 the same A/B read 0.66-0.71 ms. Chunk 2048 already removed most of the
+  boundaries: a GPU capture found 4 splits a frame. Wall medians were 8.05 / 8.99 / 9.08 ms
+  (run 1 also spent 12,305 frames parked in the 8,500 band, so the route itself varied).
+  No code was written. The finding that remains: cz-draw's fence is 1.26-1.37 ms with
+  parallel recording on and 0.35 ms with it off, at no frame cost, still unexplained (see
+  the chunk-2048 entry). Revisit only if chunks get smaller again or the internal
+  resolution rises a lot, since the store + reload grows with the attachment size.
+- **SHIPPED (2026-12-16): VSync OFF means IMMEDIATE.** MoltenVK 1.4.2 advertises only FIFO
+  and IMMEDIATE, never MAILBOX, so the swapchain's MAILBOX search found nothing and every
+  macOS run presented FIFO whatever the setting said. On Apple, VSync off with no MAILBOX
+  now picks IMMEDIATE (`CAMetalLayer.displaySyncEnabled = NO`); `CZ_VK_SWAPCHAIN_FIFO=1` keeps
+  FIFO. With it the crowd frame is GPU-bound (gpuUs ~ wallUs ~ 9 ms at 10-11k draws).
+- **SHIPPED (2026-12-16): the window is high-DPI.** Without `SDL_WINDOW_ALLOW_HIGHDPI` the
+  drawable is the window's size in POINTS, so a Retina screen showed the frame at half its
+  pixel density, stretched by the compositor (a default window: 1072x604 -> 2144x1208).
+  `CZ_NO_HIGHDPI=1` is the control. Its consequence, fixed separately: SDL reports display
+  modes and window sizes in points, so the desktop read 1147x745 on a 2294x1490 panel and a
+  saved 2048x1152 was clamped to 720p at every launch; sizes are now scaled by the window's
+  backing ratio.
+- **SHIPPED (2026-12-16): MetalFX spatial upscaling, a settings row on Macs that run it.**
+  `gpu/metalfx_upscaler.{h,mm}` is the only file that talks Metal; it reaches MoltenVK's
+  objects through `VK_EXT_metal_objects`. A frame that upscales is submitted in two parts
+  around a Metal encode on its own `MTLCommandQueue`, ordered by a timeline semaphore
+  exported as an `MTLSharedEvent` (the header states the contract). Row values OFF / ON /
+  QUALITY / BALANCED / PERFORMANCE (`metalfx=0..4`); the presets set the internal resolution
+  to the window's aspect-fit size / 1.5, 1.7, 2.0, chosen once the drawable holds a size
+  for 30 frames, not persisted, and floored on BOTH dimensions by what the renderer
+  accepts (>= 720 high, >= 1280 wide, no narrower than 16:10) — the first build floored only
+  the height, so PERFORMANCE asked a 16:10 window for 1152x720, was refused and silently did
+  nothing. `CZ_VK_METALFX=1/0` overrides the row. Measured at 1280x720 into 2144x1208 on the
+  crowd: 8.18 ms wall / 6.67 ms GPU against the blit's 8.62 / 6.82 — no measurable cost.
+  Metal API validation (`MTL_DEBUG_LAYER=1`) over 45 s of QUALITY: 0 errors.
+  **Leaving a preset keeps the window's size** (2026-12-16, found by `/code-review`): stepping
+  the row from a preset to ON or OFF, or picking a resolution by hand while a preset is on
+  (which steps it to ON), no longer resizes a windowed window to the resolution. The
+  window-follows-resolution rule still applies to any other hand-picked resolution. Seen in
+  play: QUALITY, then 2048x1152 picked by hand: the window kept its size. The operator chose
+  this over following, since ON exists to upscale into a larger window.
+  **Vulkan validation (2026-12-16, `CZ_VK_VALIDATION=1`, Homebrew `vulkan-validationlayers`
+  1.4.363.0 via `VK_LAYER_PATH`) found three real defects, all fixed:** the encode-failed
+  fallback blitted from an input image without TRANSFER_SRC usage (`vkCmdBlitImage-srcImage-00219`
+  and `ImageMemoryBarrier-oldLayout-01212`, 2 -> 0 with the failure forced, both shown to fire
+  with the fix reverted), and the device and texture exports were made from an instance and
+  images not created exportable (`ExportMetalObjectsInfoEXT-pNext-06791` / `-06795`, 2 / 4
+  -> 0). **What remains on an upscaled frame is EXPECTED, not a defect:**
+  `vkQueuePresentKHR-pWaitSemaphores-03268` and `PresentInfoKHR-pImageIndices-01430` (20
+  each). The present waits on submit B, which waits on a timeline value that METAL signals
+  through the exported MTLSharedEvent; the layer sees only Vulkan, so to it that signal is
+  never submitted and the image never reaches PRESENT_SRC. A spec-clean form would need a
+  CPU wait on the Metal command before submitting B, which is the stall this design avoids.
+  The remaining messages (`imageViewFormatSwizzle-04465`, `vkCreateDescriptorSetLayout-support-09582`,
+  `topology-08773`) appear the same with MetalFX failing, and are not from this branch's code.
+  **Memory is freed while MetalFX is not upscaling** (row OFF, or a window no larger than
+  the internal resolution). Each frame slot holds its own input and output image — ~115 MB
+  for three slots at a 3408x1917 output — and the first build only replaced them on a size
+  change, never freed them, while the scaler kept its last two textures alive. A frame that
+  takes the ordinary blit now frees its slot's images (its fence has been waited on) and
+  calls `metalfx::Release()`, safe because a committed command buffer retains what it
+  encoded; three frames after upscaling stops it is all gone, and the next upscaled frame
+  rebuilds it. Each release logs `[metalfx] not in use: frame slot N released X MB`.
+  Verified by switching the row live: every not-upscaling stretch logged three releases
+  (14.3 and 17.7 MB a slot at those sizes) and QUALITY/BALANCED/PERFORMANCE rebuilt and
+  upscaled after. The process footprint cannot show it: each release coincided with a
+  live resolution change that reallocates far more.
+- **REJECTED (2026-12-16): internal resolution below 720.** 960x540 for MetalFX rendered a
+  pink sky even with the shadow pass kept inside the EDRAM image: the renderer's truncating
+  `H/720` converters collapse the title's tiny luminance and downsample surfaces (1x1, 2x1,
+  5x2) to zero rows. The 720 floor stays; going lower needs those surfaces kept at 720 scale.
+- **SHIPPED (2026-12-16): present pacing at a capped frame rate.** The frame cap is a CPU
+  timer that knows nothing about the display, so under FIFO a frame finishing near a
+  refresh boundary showed a refresh early or late (the Metal HUD's red spikes). Each present
+  now carries a `VK_GOOGLE_display_timing` target (MoltenVK: `presentAtTime:`) on a chain one
+  cap period apart, anchored on measured present times and rebased with hysteresis. It
+  engages only with VSync on and a cap that is a whole number (>= 2) of refreshes, so at 60 fps
+  it runs on a 120 Hz panel and stands down on a 144 Hz one. 60 fps cap, 120 Hz: frames held
+  exactly 2 refreshes 59-91% -> 98.8-99.8%. `CZ_VK_PRESENT_PACING=0` is the control,
+  `CZ_VK_PACE_STATS=1` the histogram. **The refresh is re-read** (every 120 presents and on
+  every swapchain rebuild): the first build cached it per run, so a window dragged to the
+  144 Hz external stayed paced on the 120 Hz grid. Verified: the drag logged 144.0 Hz and
+  pacing stood down (scheduled 0). Frames in flight are NOT the cause of the spikes (2 and 3
+  measured the same), but pacing adds up to a period of latency — weigh the two together.
+  **UNEXPLAINED (2026-12-16): the pacing does not always hold at the title screen.** Two
+  75 s windowed runs idling at the title, 1280x720 internal into a 120 Hz window, 60 fps
+  cap, `CZ_VK_PACE_STATS=1`, every present scheduled, few or no rebases. Frames held
+  exactly 2 refreshes, per 1,200-present window: MetalFX off 99.4% / 99.7% / **73.7%**;
+  MetalFX on 53.2% / 68.7% / 75.4%. Every bad window misses symmetrically (13-23% at 1
+  refresh and the same at 3), so frames land either side of the target, not late. The
+  drop shows with MetalFX off too, later in the idle, so MetalFX is not its sole cause,
+  though it may make it worse. Found while checking a cleanup that cannot have changed
+  the pacing; not investigated. Next step: the same pair on the crowd route, then a
+  title-screen run with `CZ_VK_PRESENT_PACING=0` as the control.
+- **SHIPPED (2026-12-16): the stream store mirror is off on macOS.** It twins the 1 GB
+  cross-frame store in device-local memory so a discrete card does not fetch over PCIe; on
+  unified memory it was a second 1 GB copy in the same RAM (footprint 4.6 GB, 3.2 GB of it
+  graphics) and read ~0.2 ms of GPU against. `CZ_VK_STORE_MIRROR=1` restores it.
+- **NOT the leak (2026-12-16): resolution changes.** `CZ_TEST_RES_FLIP=N` cycles the internal
+  resolution every N frames. 120 s at the title: a fixed resolution held 3,568-3,589 MB
+  (malloc flat at 782-783 MB); 66 live changes moved the footprint 3,521-3,635 MB with the
+  size in force and malloc flat. The live apply frees what it replaces; the memory growth
+  seen in long play is elsewhere and still open.
+- **SHIPPED (2026-12-16): the settings panel on a Mac.** Titled MAC SETTINGS (PC SETTINGS
+  elsewhere). The key hint and the footer wrap to the panel (50 characters at 12 px; the
+  footers ran to 66 and were clipped at the border). DISPLAY MODE offers **WINDOW and
+  FULLSCREEN only**, FULLSCREEN being SDL's desktop fullscreen (the macOS fullscreen Space;
+  a saved `display_mode=2` loads as it): exclusive `SDL_WINDOW_FULLSCREEN` had no meaning to
+  add on macOS and was broken three ways — each switch blocked the window thread ~1 s in the
+  Space animation, the drawable read the full 2294x1490 panel (the notch area) while the
+  layer stayed 1438/1232 so the swapchain rebuilt every frame (631 in a minute), and the
+  display read in points emptied the resolution list. Windows and Linux keep three modes.
+- **FIXED (2026-12-16, ALL platforms): one press stepped a panel row twice.** The title
+  polls all four users every frame and users 1-3 reached the panel's pump with 0 buttons,
+  clearing its single previous-buttons word, so a key still held read as a fresh press on
+  user 0's next poll; only a 180 ms cooldown hid it. A macOS display switch stalls the
+  window thread ~1 s, the key-up arrived late, and DISPLAY MODE stepped there and back ("it
+  flickers and goes back"). Only user 0 pumps the panel now, and the cooldown is 50 ms (180
+  swallowed quick taps). `[pcopt] display mode A -> B` logs each step.
+- **Game Mode needs a real `.app` (2026-12-16).** macOS offers Game Mode to an app whose
+  bundle declares `LSApplicationCategoryType = public.app-category.games`, in fullscreen.
+  The release `CaseZeroRecomp.app` declares it. The bare dev binary does not, and an
+  `Info.plist` linked into it (`-sectcreate __TEXT __info_plist`) did NOTHING. A hand-made
+  dev `.app` (the binary copied in, that plist, ad-hoc `codesign`, `lsregister -f`) run with
+  `CZ_ROOT=<repo>` did get it — `CZ_ROOT` because the assets walk (`kMaxWalk = 4`) does not
+  reach the repo from `runtime/build/X.app/Contents/MacOS`, and `cz_defaults.env` is read
+  after the root is resolved. Not automated. Its frame-time effect is unmeasured and
+  expected small (the guest threads already run on P cores); its sure win is Bluetooth
+  controller latency.
+- **NULL, do not re-chase (2026-12-15): false sharing on `g_dfn`.** A crowd CPU sample put
+  3.1% of `cz-draw` on `++g_flatCacheLookups` (`DoDraw`'s shader `Find`), which sat in the same
+  128-byte line (`hw.cachelinesize`) as `g_dfn`, the device-command table the four recording
+  workers read on every `vkCmd*`. `alignas(128)` on `DeviceCommands` — plus an escaped address,
+  because without one the optimizer SPLITS `g_dfn` into thirteen globals and the padding
+  vanishes (nm shows `g_dfn (.0)`..`(.12)`) — measured a null: 3 v 3 alternating windowed crowd
+  runs, frames >= 8,000 draws, median 11.95/11.96/12.07 v 11.92/13.03/11.10 ms, `cz-draw` CPU
+  9.8-11.9 v 10.3-12.2 ms, GPU -0.1 ms. The counter line's 3.1% -> 2.0% moved no more than a
+  line the change cannot touch (the loop-constant copy, 3.9% -> 2.5%), so it is sample noise.
+  Discarded. `cz-draw`'s own per-draw work has no single hot spot: the largest lines (a
+  post-`UploadTexture` load 6.1%, the 32-dword loop-constant copy into a fresh shared block
+  3.9%) are cache misses, not removable work. **The `sample`-to-line method** (it took three
+  tries): `dsymutil cz_runtime -o x.dSYM` (atos gives no lines without it on macOS), then
+  `atos -o x.dSYM/Contents/Resources/DWARF/cz_runtime` on symbol-start + the sample's offset;
+  `nm` lists dozens of `DoDraw`-named helpers, so match the exact signature.
 - packaging (`.app`, bundled MoltenVK/SDL/ffmpeg, ad-hoc `codesign` AFTER strip — C.4);
 - the gates on this platform (C.5);
 - the XenonRecomp arm64 commit is LOCAL ONLY (Linux and the Mac's rsynced copy): a Mac

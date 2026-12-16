@@ -2,6 +2,8 @@
 // env-wins rule its consumers enforce.
 
 #include "settings.h"
+#include "ui_strings.h"
+#include "../gpu/vk_renderer.h"
 #include "window.h"
 
 #include <atomic>
@@ -68,6 +70,7 @@ struct State
     // per-cascade shadow depth bias; 100 is the title's own. 25 everywhere, the Deck
     // included: it changes one multiply per constant copy and costs nothing.
     int shadowBiasX100 = 25;
+    int metalfx = 0;            // macOS: 0 off, 1 on, 2 quality, 3 balanced, 4 performance
     int mouseSens = 5;          // 1..10, the panel's MOUSE SENS row. The mouse
                                 // CAMERA itself is always on now (settings.h).
     int language = 1;           // Xbox console-language ID (1=en 2=ja 4=fr 5=es
@@ -128,13 +131,14 @@ void SaveLocked()
             "shadow_bias_x100=%d\n" // SHADOW BIAS in hundredths: 25..100 step 25, 100 = OG
             "mouse_sens=%d\n"     // 1..10
             "language=%d\n"       // Xbox ID: 1=en 2=ja 4=fr 5=es 6=it 7=ko
-            "skip_intro_logos=%d\n", // 1 = jump straight to the title screen
+            "skip_intro_logos=%d\n" // 1 = jump straight to the title screen
+            "metalfx=%d\n",      // macOS: 0 off, 1 on, 2 quality, 3 balanced, 4 performance
             int(g_state.displayMode), g_state.resW, g_state.resH, g_state.renderScale,
             g_state.vsync ? 1 : 0, g_state.shadowTier, g_state.msaa, g_state.fpsCap,
             g_state.fov, g_state.aspect, g_state.rtShadows, g_state.exposureX10,
             g_state.crowdLodX10, g_state.worldLodX10, g_state.shadowBiasX100,
             g_state.mouseSens,
-            g_state.language, g_state.skipIntroLogos ? 1 : 0);
+            g_state.language, g_state.skipIntroLogos ? 1 : 0, g_state.metalfx);
     fclose(f);
 }
 
@@ -178,7 +182,7 @@ void Settings_Load(const std::string& path)
         const char* key = line;
         const long v = strtol(eq + 1, nullptr, 10);
         if (!strcmp(key, "display_mode") && v >= 0 && v <= 2)
-            g_state.displayMode = CzDisplayMode(v);
+            g_state.displayMode = CzDisplayMode(v < Settings_DisplayModeCount() ? v : 1);
         else if (!strcmp(key, "res_w") && v > 0)
         {
             g_state.resW = uint32_t(v);
@@ -193,6 +197,8 @@ void Settings_Load(const std::string& path)
             legacyScale = uint32_t(v);
         else if (!strcmp(key, "vsync"))
             g_state.vsync = v != 0;
+        else if (!strcmp(key, "metalfx"))
+            g_state.metalfx = (v >= 0 && v <= 4) ? int(v) : 0;
         else if (!strcmp(key, "shadow_tier") && v >= 0 && v <= 2)
             g_state.shadowTier = int(v);
         else if (!strcmp(key, "msaa"))
@@ -486,8 +492,34 @@ void Settings_SetInternalRes(uint32_t w, uint32_t h)
 }
 
 
+int Settings_DisplayModeCount()
+{
+#if defined(__APPLE__)
+    return 2;
+#else
+    return 3;
+#endif
+}
+
+const char* Settings_DisplayModeName(CzDisplayMode m)
+{
+    switch (m)
+    {
+        case CzDisplayMode::Windowed: return UiText(UiStr::Window);
+#if defined(__APPLE__)
+        case CzDisplayMode::Borderless: return UiText(UiStr::Fullscreen);
+#else
+        case CzDisplayMode::Borderless: return UiText(UiStr::Borderless);
+#endif
+        case CzDisplayMode::Fullscreen: return UiText(UiStr::Fullscreen);
+    }
+    return UiText(UiStr::Window);
+}
+
 void Settings_SetDisplayMode(CzDisplayMode m)
 {
+    if (int(m) >= Settings_DisplayModeCount())
+        m = CzDisplayMode::Borderless;   // macOS: see Settings_DisplayModeCount
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_state.displayMode = m;
@@ -515,6 +547,37 @@ void Settings_SetVSync(bool on)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_state.vsync = on;
+    SaveLocked();
+}
+
+bool Settings_MetalFx()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.metalfx != 0;
+}
+
+int Settings_MetalFxMode()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.metalfx;
+}
+
+const char* Settings_MetalFxModeName(int mode)
+{
+    static const char* const kNames[5] = { "OFF", "ON", "QUALITY", "BALANCED",
+                                           "PERFORMANCE" };
+    return kNames[mode < 0 || mode > 4 ? 0 : mode];
+}
+
+int Settings_OverlayRowCount()
+{
+    return VkRenderer_MetalFxAvailable() ? 13 : 12;
+}
+
+void Settings_SetMetalFxMode(int mode)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_state.metalfx = mode < 0 ? 0 : mode > 4 ? 4 : mode;
     SaveLocked();
 }
 

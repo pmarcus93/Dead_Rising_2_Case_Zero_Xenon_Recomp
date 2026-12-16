@@ -152,6 +152,9 @@ void Vd_FillVideoMode(_XVIDEO_MODE* mode);
 // fps=0 means OFF (the 1 ms period whose 2 ms ceiling never binds). Refused loudly
 // when CZ_FPS_CAP/CZ_VBLANK_MS pins the period for a measurement.
 void Vd_SetFpsCapLive(int fps);
+// The live guest vblank period in microseconds (the title presents every SECOND
+// vblank, so a frame is twice this). The renderer's present pacing reads it.
+int Vd_VblankPeriodUs();
 
 // True once the guest has registered an interrupt callback and the pump is live.
 bool Vd_PumpRunning();

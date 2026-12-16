@@ -319,6 +319,25 @@ std::atomic<uint32_t> g_displayW{ 0 }, g_displayH{ 0 };
 std::mutex g_displayModesMutex;
 std::vector<std::pair<uint32_t, uint32_t>> g_displayModes;
 
+// Drawable pixels per window point: 2 for a high-DPI window on a Retina display, 1
+// everywhere else (and on every platform but macOS, where the window is never created
+// high-DPI). SDL sizes windows and reports display modes in POINTS there, while the
+// internal resolution is in PIXELS, so every comparison between the two goes through it.
+int WindowPixelScale()
+{
+#if defined(__APPLE__)
+    if (g_window && g_wantVulkanSwapchain)
+    {
+        int ww = 0, wh = 0, dw = 0, dh = 0;
+        SDL_GetWindowSize(g_window, &ww, &wh);
+        SDL_Vulkan_GetDrawableSize(g_window, &dw, &dh);
+        if (ww > 0 && dw >= ww)
+            return (dw + ww / 2) / ww;
+    }
+#endif
+    return 1;
+}
+
 void PublishDisplaySize()
 {
     if (!g_window)
@@ -328,6 +347,15 @@ void PublishDisplaySize()
     if (index < 0 || SDL_GetDesktopDisplayMode(index, &mode) != 0 || mode.w <= 0 ||
         mode.h <= 0)
         return;
+    // macOS REPORTS DISPLAY MODES IN POINTS, and the internal resolution is in PIXELS.
+    // On a Retina laptop the desktop read 1147x745 where the screen is 2294x1490, so a
+    // saved 2048x1152 was "larger than the display" and every launch was clamped to
+    // 1280x720, and the panel's list stopped at the point size. Scale by the window's
+    // own backing ratio (drawable pixels / window points; 1 everywhere but a high-DPI
+    // window). Read off OUR window, so it is the density of the display it sits on.
+    const int pixScale = WindowPixelScale();
+    mode.w *= pixScale;
+    mode.h *= pixScale;
     const uint32_t ow = g_displayW.exchange(uint32_t(mode.w), std::memory_order_acq_rel);
     const uint32_t oh = g_displayH.exchange(uint32_t(mode.h), std::memory_order_acq_rel);
     if (ow != uint32_t(mode.w) || oh != uint32_t(mode.h))
@@ -349,7 +377,7 @@ void PublishDisplaySize()
             SDL_DisplayMode m{};
             if (SDL_GetDisplayMode(index, i, &m) != 0 || m.w <= 0 || m.h <= 0)
                 continue;
-            const uint32_t w = uint32_t(m.w), h = uint32_t(m.h);
+            const uint32_t w = uint32_t(m.w * pixScale), h = uint32_t(m.h * pixScale);
             if (!Settings_ValidInternalRes(w, h))
                 continue;
             if (w > uint32_t(mode.w) || h > uint32_t(mode.h))
@@ -411,7 +439,9 @@ void ApplyWindowFollowRes(uint32_t w, uint32_t h, const char* why)
                 w, h, why);
         return;
     }
-    int tw = int(w), th = int(h);
+    // In points: a window of w/2 x h/2 points IS w x h pixels on a Retina display.
+    const int pixScale = WindowPixelScale();
+    int tw = int(w) / pixScale, th = int(h) / pixScale;
     const int display = SDL_GetWindowDisplayIndex(g_window);
     SDL_Rect usable{};
     if (SDL_GetDisplayUsableBounds(display < 0 ? 0 : display, &usable) == 0 &&
@@ -704,22 +734,10 @@ const char* Glyph(char c)
 template <typename Rect>
 void EmitSettingsOverlay(int w, int h, Rect&& rect)
 {
-    const int panelW = 640, panelH = 580;   // 580: twelve rows since SHADOW BIAS
-                                            // (2026-10-10); 540 at eleven (WORLD
-                                            // DETAIL, 2026-10-08); 500 at ten rows (ZOMBIE
-                                            // DETAIL, the same day); was 460 at eight rows — MSAA joined in part
-                                            // 108; the MOUSE CAMERA toggle is retired
-                                            // (always on); MOUSE SENS stays (part 64
-                                            // had merged the RT tiers INTO the shadow
-                                            // row)
-    const int panelX = (w - panelW) / 2, panelY = (h - panelH) / 2 - 30;
-    if (panelW <= 0 || panelH <= 0)
-        return;
-    rect(panelX, panelY, panelW, panelH, 20, 22, 26, 235);
-    rect(panelX, panelY, panelW, 2, 200, 170, 60, 255);
-    rect(panelX, panelY + panelH - 2, panelW, 2, 200, 170, 60, 255);
-    rect(panelX, panelY, 2, panelH, 200, 170, 60, 255);
-    rect(panelX + panelW - 2, panelY, 2, panelH, 200, 170, 60, 255);
+    // METALFX UPSCALING is a thirteenth row only where MetalFX can run (macOS 13+ on a
+    // supporting GPU); everywhere else the panel is the twelve rows it always was.
+    const int nRows = Settings_OverlayRowCount();
+    const int panelW = 640;
 
     auto text = [&](int tx, int ty, const std::string& str, int scale,
                     uint8_t r, uint8_t g, uint8_t b) {
@@ -735,35 +753,121 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
         }
     };
 
+    // The footer is decided BEFORE the panel is sized, because the panel is sized
+    // around it: the footer leads with the pending-apply hint when one exists — the one
+    // moment the player needs telling what X does — and the resolution note otherwise
+    // says LIVE, because it is (part 91: applied at the frame boundary on the X press).
+    // The Shadow row is LIVE as of part 60 (the renderer re-reads the tier each frame),
+    // but the tier scales are floored at the title's own 1280x720 base — so at render
+    // scale 1 every tier is 1x and the row is honestly inert, which the footer says
+    // rather than letting a dead row pretend (the gamma-slider rule). A dead rung must
+    // say WHY it is dead: a device without ray query cannot be fixed by the user, a
+    // missing shader variant cache is one build command away.
+    uint32_t resW = 0, resH = 0, pendW = 0, pendH = 0;
+    Settings_InternalRes(resW, resH);
+    Settings_PendingInternalRes(pendW, pendH);
+    const bool resPending = pendW && (pendW != resW || pendH != resH);
+    const int msaaSet = Settings_Msaa();
+    const int msaaRun = VkRenderer_MsaaSamples();
+    const bool msaaPending = msaaRun && (msaaSet ? msaaSet : 1) != msaaRun;
+    const uint32_t scale = Settings_RenderScale();
+    const int rtWhy = VkRenderer_RtUnavailableReason();
+    const char* footer =
+        resPending    ? UiText(UiStr::FooterApplyResolution)
+        : msaaPending ? UiText(UiStr::FooterMsaaNextLaunch)
+        : rtWhy == 3  ? UiText(UiStr::FooterRtOff)
+        : rtWhy == 1  ? UiText(UiStr::FooterNoRayQuery)
+        : rtWhy == 2  ? UiText(UiStr::FooterNoRtCache)
+        : (scale > 1  ? UiText(UiStr::FooterShadowLive)
+                      : UiText(UiStr::FooterShadowInert));
+    // WRAPPED to the panel, never clipped: at 12 px a glyph the panel holds 50
+    // characters, while the footers run to 66 and the key hint to 58 (the operator's
+    // reports: the footer was cut at "RT SHADOWS ARE OFF IN", the hint at "ESC").
+    // A string is split into clauses on `sep`; with `pack` as many whole clauses as fit
+    // share a line (the hint's "   "-separated key pairs), otherwise each clause starts
+    // a line of its own (the footer's " - " notes). A clause still too long for a line
+    // breaks between words.
+    const size_t maxChars = size_t(panelW - 40) / 12;
+    auto wrap = [maxChars](const std::string& s, const char* sep, bool pack) {
+        std::vector<std::string> lines;
+        const size_t sepLen = strlen(sep);
+        std::string line;
+        auto flush = [&] { if (!line.empty()) lines.push_back(line); line.clear(); };
+        size_t start = 0;
+        for (;;)
+        {
+            const size_t at = s.find(sep, start);
+            const std::string clause =
+                s.substr(start, at == std::string::npos ? std::string::npos : at - start);
+            if (pack && !line.empty() && line.size() + sepLen + clause.size() <= maxChars)
+                line += sep + clause;
+            else
+            {
+                flush();
+                size_t p = 0;
+                while (p < clause.size())
+                {
+                    const size_t sp = clause.find(' ', p);
+                    const std::string word = clause.substr(
+                        p, sp == std::string::npos ? std::string::npos : sp - p);
+                    if (!line.empty() && line.size() + 1 + word.size() > maxChars)
+                        flush();
+                    line += (line.empty() ? "" : " ") + word;
+                    if (sp == std::string::npos)
+                        break;
+                    p = sp + 1;
+                }
+                if (!pack)
+                    flush();
+            }
+            if (at == std::string::npos)
+                break;
+            start = at + sepLen;
+        }
+        flush();
+        return lines;
+    };
+    const std::vector<std::string> footerLines = wrap(footer, " - ", false);
+    // The hint follows the ACTIVE input path: with the native keyboard on, the panel
+    // is driven by arrows/Enter/Esc/X (NativeKbm_PanelButtons) and the words say so —
+    // "B CLOSE" on a keyboard screen was the operator's report.
+    const std::vector<std::string> hintLines =
+        wrap(NativeKbm_Active() ? UiText(UiStr::PanelHintKeyboard)
+                                : UiText(UiStr::PanelHintPad),
+             "   ", true);
+    // The hint starts 46 px down, 20 px a line; the rows start 20 px under its last
+    // line (86 px with one line, as before) at a 40 px pitch. The selected row's
+    // highlight ends 24 px below its text, so the footer starts a clear 16 px under the
+    // last highlight, 20 px a line, with 16 px of panel under the last one.
+    const int rowsTop = 46 + int(hintLines.size()) * 20 + 20;
+    const int footerTop = rowsTop + nRows * 40;
+    const int panelH = footerTop + int(footerLines.size()) * 20 - 6 + 16;
+    const int panelX = (w - panelW) / 2;
+    int panelY = (h - panelH) / 2 - 30;
+    if (panelY < 8)
+        panelY = 8;   // a tall panel on the 720-high overlay canvas: keep the top visible
+    if (panelW <= 0 || panelH <= 0)
+        return;
+    rect(panelX, panelY, panelW, panelH, 20, 22, 26, 235);
+    rect(panelX, panelY, panelW, 2, 200, 170, 60, 255);
+    rect(panelX, panelY + panelH - 2, panelW, 2, 200, 170, 60, 255);
+    rect(panelX, panelY, 2, panelH, 200, 170, 60, 255);
+    rect(panelX + panelW - 2, panelY, 2, panelH, 200, 170, 60, 255);
+
     text(panelX + 20, panelY + 16, UiText(UiStr::PcSettings), 3, 245, 235, 200);
-    // The hint line follows the ACTIVE input path: with the native keyboard on,
-    // the panel is driven by arrows/Enter/Esc/X (NativeKbm_PanelButtons) and the
-    // words say so — "B CLOSE" on a keyboard screen was the operator's report.
-    text(panelX + 20, panelY + 46,
-         NativeKbm_Active() ? UiText(UiStr::PanelHintKeyboard)
-                            : UiText(UiStr::PanelHintPad),
-         2, 160, 160, 170);
+    for (size_t i = 0; i < hintLines.size(); ++i)
+        text(panelX + 20, panelY + 46 + int(i) * 20, hintLines[i], 2, 160, 160, 170);
 
     // Labels and value names in the game's subtitle language (ui_strings.h).
-    const char* kModeNames[] = { UiText(UiStr::Window), UiText(UiStr::Borderless),
-                                 UiText(UiStr::Fullscreen) };
     const char* kOnOff[] = { UiText(UiStr::Off), UiText(UiStr::On) };
-    const uint32_t scale = Settings_RenderScale();
     // The Resolution row shows the PENDING value when one exists (stepped but not
     // yet applied — part 91's apply-button flow), starred so "shown" and "running"
     // cannot be confused; otherwise the persisted internal resolution.
     char resName[26];
-    bool resPending = false;
-    {
-        uint32_t rw = 0, rh = 0, pw = 0, ph = 0;
-        Settings_InternalRes(rw, rh);
-        Settings_PendingInternalRes(pw, ph);
-        resPending = pw && (pw != rw || ph != rh);
-        if (resPending)
-            snprintf(resName, sizeof resName, "%u X %u *", pw, ph);
-        else
-            snprintf(resName, sizeof resName, "%u X %u", rw, rh);
-    }
+    if (resPending)
+        snprintf(resName, sizeof resName, "%u X %u *", pendW, pendH);
+    else
+        snprintf(resName, sizeof resName, "%u X %u", resW, resH);
     // The frame cap's display name. Values come from the validated set in
     // settings.cpp, so the fallback only fires on a hand-edited file mid-run.
     char capName[16];
@@ -803,9 +907,6 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     // MSAA (part 108): the persisted setting, starred while it differs from the
     // sample count THIS run renders with — it applies at the next launch, and the
     // star is what keeps "shown" and "running" apart, as the resolution row's does.
-    const int msaaSet = Settings_Msaa();
-    const int msaaRun = VkRenderer_MsaaSamples();
-    const bool msaaPending = msaaRun && (msaaSet ? msaaSet : 1) != msaaRun;
     char msaaName[8];
     snprintf(msaaName, sizeof msaaName, "%s%s",
              msaaSet == 0 ? UiText(UiStr::Off) : msaaSet == 2 ? "2X" : "4X",
@@ -826,9 +927,24 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     // title's own.
     char biasName[8];
     snprintf(biasName, sizeof biasName, "%.2f", double(Settings_ShadowBiasX100()) * 0.01);
-    const char* rows[12][2] = {
+    // The METALFX row's five values; the presets drive the resolution themselves.
+    const int mfxMode = Settings_MetalFxMode();
+    const char* const kMfx[5] = { kOnOff[0], kOnOff[1], UiText(UiStr::MfxQuality),
+                                  UiText(UiStr::MfxBalanced),
+                                  UiText(UiStr::MfxPerformance) };
+    const char* mfxName = kMfx[mfxMode < 0 || mfxMode > 4 ? 0 : mfxMode];
+    // Under a preset the Resolution row shows what is RENDERING (the preset's choice,
+    // marked MFX), not the persisted value it will return to.
+    if (nRows == 13 && mfxMode >= 2 && !resPending)
+    {
+        uint32_t lw = 0, lh = 0;
+        VkRenderer_LiveInternalRes(&lw, &lh);
+        if (lw && lh)
+            snprintf(resName, sizeof resName, "%u X %u MFX", lw, lh);
+    }
+    const char* rows[13][2] = {
         { UiText(UiStr::Resolution), resName },
-        { UiText(UiStr::DisplayMode), kModeNames[int(Settings_DisplayMode()) % 3] },
+        { UiText(UiStr::DisplayMode), Settings_DisplayModeName(Settings_DisplayMode()) },
         { UiText(UiStr::VSync), kOnOff[Settings_VSync() ? 1 : 0] },
         { UiText(UiStr::Shadow), kShadowRow[shadowRow % 6] },
         { UiText(UiStr::Msaa), msaaName },
@@ -839,11 +955,12 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
         { UiText(UiStr::ZombieDetail), crowdName },
         { UiText(UiStr::WorldDetail), worldName },
         { UiText(UiStr::ShadowBias), biasName },
+        { UiText(UiStr::MetalFx), mfxName },
     };
     const int sel = Settings_OverlaySelection();
-    for (int i = 0; i < 12; ++i)
+    for (int i = 0; i < nRows; ++i)
     {
-        const int y = panelY + 86 + i * 40;
+        const int y = panelY + rowsTop + i * 40;
         if (i == sel)
             rect(panelX + 12, y - 6, panelW - 24, 30, 70, 55, 20, 255);
         text(panelX + 28, y, rows[i][0], 2, i == sel ? 255 : 200,
@@ -852,26 +969,10 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
         text(panelX + panelW - 28 - int(value.size()) * 12, y, value, 2,
              i == sel ? 255 : 190, i == sel ? 240 : 210, i == sel ? 120 : 210);
     }
-    // The Shadow row is LIVE as of part 60 (the renderer re-reads the tier each
-    // frame), but the tier scales are floored at the title's own 1280x720 base — so
-    // at render scale 1 every tier is 1x and the row is honestly inert, which the
-    // footer says rather than letting a dead row pretend (the gamma-slider rule).
-    // A dead rung must say WHY it is dead, and the two reasons need different words:
-    // a device without ray query cannot be fixed by the user, a missing shader variant
-    // cache is one build command away (tools/patch_rt_shadow_hlsl.py).
-    const int rtWhy = VkRenderer_RtUnavailableReason();
-    // The footer leads with the pending-apply hint when one exists — the one moment
-    // the player needs telling what X does — and the resolution note otherwise says
-    // LIVE, because it is (part 91: applied at the frame boundary on the X press).
-    text(panelX + 20, panelY + panelH - 30,
-         resPending  ? UiText(UiStr::FooterApplyResolution)
-         : msaaPending ? UiText(UiStr::FooterMsaaNextLaunch)
-         : rtWhy == 3  ? UiText(UiStr::FooterRtOff)
-         : rtWhy == 1  ? UiText(UiStr::FooterNoRayQuery)
-         : rtWhy == 2  ? UiText(UiStr::FooterNoRtCache)
-         : (scale > 1  ? UiText(UiStr::FooterShadowLive)
-                       : UiText(UiStr::FooterShadowInert)),
-         2, resPending ? 255 : 150, resPending ? 220 : 140, resPending ? 120 : 120);
+    // The footer, chosen and wrapped above, one 20 px line at a time.
+    for (size_t i = 0; i < footerLines.size(); ++i)
+        text(panelX + 20, panelY + footerTop + int(i) * 20, footerLines[i], 2,
+             resPending ? 255 : 150, resPending ? 220 : 140, 120);
 }
 
 template <typename Rect>
@@ -2052,8 +2153,6 @@ bool Host_RunLauncher()
                                        UiText(UiStr::High) };
         const char* kMsaaNames[] = { UiText(UiStr::Off), "2X", "4X" };
         const int msaaIdx = Settings_Msaa() == 0 ? 0 : Settings_Msaa() == 2 ? 1 : 2;
-        const char* kDispNames[] = { UiText(UiStr::Window), UiText(UiStr::Borderless),
-                                     UiText(UiStr::Fullscreen) };
         const char* kOnOff[] = { UiText(UiStr::Off), UiText(UiStr::On) };
         // The six Xbox language IDs whose banks the disc carries, in the order
         // MEASURED in part 99 (CZ_LANGUAGE=N + CZ_FILE_TRACE: each ID opens
@@ -2070,7 +2169,7 @@ bool Host_RunLauncher()
         struct Row { const char* label; std::string value; };
         const Row rows[] = {
             { UiText(UiStr::Play), installed ? "" : UiText(UiStr::NotInstalledYet) },
-            { UiText(UiStr::DisplayMode), kDispNames[int(Settings_DisplayMode()) % 3] },
+            { UiText(UiStr::DisplayMode), Settings_DisplayModeName(Settings_DisplayMode()) },
             { UiText(UiStr::Resolution), resBuf },
             { UiText(UiStr::VSync), kOnOff[Settings_VSync() ? 1 : 0] },
             { UiText(UiStr::Shadows), kShadowNames[Settings_ShadowTier() % 3] },
@@ -2304,8 +2403,11 @@ bool Host_RunLauncher()
                 switch (sel)
                 {
                 case 1:
+                {
+                    const int n = Settings_DisplayModeCount();
                     Settings_SetDisplayMode(
-                        CzDisplayMode((int(Settings_DisplayMode()) + dir + 3) % 3));
+                        CzDisplayMode((int(Settings_DisplayMode()) + dir + n) % n));
+                }
                     break;
                 case 2:
                 {
@@ -2475,6 +2577,24 @@ bool Host_WindowInit()
     // and one at 100%, so a logical size means two different pixel counts depending on
     // where the window lands.
     int startW = kDefaultWidth, startH = kDefaultHeight;
+    // The internal resolution a windowed launch opens at, in PIXELS (0 when it does not):
+    // kept so macOS can redo the sizing in points once the window can say its pixel scale.
+    uint32_t openResW = 0, openResH = 0;
+    // Clamp a window size to display 0's usable bounds, aspect kept. The bounds are in
+    // the units SDL sizes windows in (points on macOS), so pass the size in those units.
+    auto fitUsable = [](int& tw, int& th) {
+        SDL_Rect usable{};
+        if (SDL_GetDisplayUsableBounds(0, &usable) == 0 && usable.w > 0 && usable.h > 0)
+        {
+            const int maxW = usable.w, maxH = std::max(64, usable.h - 48);
+            if (tw > maxW || th > maxH)
+            {
+                const double s = std::min(double(maxW) / tw, double(maxH) / th);
+                tw = std::max(64, int(tw * s) & ~1);
+                th = std::max(64, int(th * s) & ~1);
+            }
+        }
+    };
     // A WINDOWED window opens at the persisted internal resolution (part 108) — the
     // same rule the live apply follows — clamped to display 0's usable bounds with the
     // aspect kept, so a resolution larger than the desktop opens as the largest window
@@ -2488,19 +2608,11 @@ bool Host_WindowInit()
         if (rw && rh)
         {
             int tw = int(rw), th = int(rh);
-            SDL_Rect usable{};
-            if (SDL_GetDisplayUsableBounds(0, &usable) == 0 && usable.w > 0 && usable.h > 0)
-            {
-                const int maxW = usable.w, maxH = std::max(64, usable.h - 48);
-                if (tw > maxW || th > maxH)
-                {
-                    const double s = std::min(double(maxW) / tw, double(maxH) / th);
-                    tw = std::max(64, int(tw * s) & ~1);
-                    th = std::max(64, int(th * s) & ~1);
-                }
-            }
+            fitUsable(tw, th);
             startW = tw;
             startH = th;
+            openResW = rw;
+            openResH = rh;
             fprintf(stderr, "[host] windowed: opening at %dx%d for internal resolution "
                             "%ux%u%s\n", startW, startH, rw, rh,
                     (startW != int(rw) || startH != int(rh)) ? " (clamped to the display's usable bounds)" : "");
@@ -2534,7 +2646,19 @@ bool Host_WindowInit()
         // with SDL_WINDOW_FULLSCREEN would mode-switch the display to the window's
         // 1280x720 creation size, which is never what "Fullscreen" means today.
     }
+    // macOS RETINA: without ALLOW_HIGHDPI the drawable is the window's size in POINTS, so
+    // on a 2x display the game presented at half the screen's pixels and the compositor
+    // stretched it back up — the frame was soft however high the internal resolution
+    // was set. With it, SDL_Vulkan_GetDrawableSize (which the swapchain already follows)
+    // reports real pixels. macOS only: on Windows and Wayland the flag carries other
+    // DPI semantics this port has not been tested under. CZ_NO_HIGHDPI=1 is the control.
+    Uint32 hiDpiFlag = 0;
+#if defined(__APPLE__)
+    if (!getenv("CZ_NO_HIGHDPI"))
+        hiDpiFlag = SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
     const Uint32 windowFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | modeFlag |
+                               hiDpiFlag |
                                (g_wantVulkanSwapchain ? SDL_WINDOW_VULKAN : 0u) |
                                (getenv("CZ_WINDOW_MAXIMIZED") ? SDL_WINDOW_MAXIMIZED : 0u);
     g_window = SDL_CreateWindow("Dead Rising 2: Case Zero", SDL_WINDOWPOS_CENTERED,
@@ -2573,6 +2697,33 @@ bool Host_WindowInit()
             g_metalLayer = SDL_Metal_GetLayer(view);
         if (!g_metalLayer)
             fprintf(stderr, "[host] SDL_Metal_CreateView failed: %s\n", SDL_GetError());
+    }
+    // A RETINA WINDOW IS SIZED IN POINTS. The size above is the internal resolution in
+    // pixels, and SDL reads it as points, so on a 2x display a saved 1280x720 opened at
+    // 2560x1440 pixels (or clamped to the whole screen) and every frame was upscaled —
+    // not the "window follows the resolution" rule (part 108) that the live apply keeps
+    // (ApplyWindowFollowRes divides by the scale). The scale is only known once the
+    // window exists, so the window is resized here, before its first frame. Skipped when
+    // CZ_WINDOW_SIZE / CZ_WINDOW_MAXIMIZED pinned it (openResW stays 0 then).
+    if (openResW && openResH && !getenv("CZ_WINDOW_SIZE"))
+    {
+        const int pix = WindowPixelScale();
+        if (pix > 1)
+        {
+            int tw = int(openResW) / pix, th = int(openResH) / pix;
+            fitUsable(tw, th);
+            if (tw != startW || th != startH)
+            {
+                SDL_SetWindowSize(g_window, tw, th);
+                SDL_SetWindowPosition(g_window, SDL_WINDOWPOS_CENTERED,
+                                      SDL_WINDOWPOS_CENTERED);
+                fprintf(stderr, "[host] windowed: %dx%d points at %dx pixel scale for "
+                                "internal resolution %ux%u\n",
+                        tw, th, pix, openResW, openResH);
+                startW = tw;
+                startH = th;
+            }
+        }
     }
 #endif
 
