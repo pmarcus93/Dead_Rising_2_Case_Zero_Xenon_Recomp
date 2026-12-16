@@ -186,6 +186,83 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   0-0.25 -> 0.66-0.87 ms with no frame cost; cause unexplained. A third 2048 run was slow
   END TO END (light frames too, 5.1 cores) — a machine-state outlier, excluded. This is GPU
   headroom, worth it at higher render scales; 4096 measured the same as 2048.
+- **SHIPPED (2026-12-16): VSync OFF means IMMEDIATE.** MoltenVK 1.4.2 advertises only FIFO
+  and IMMEDIATE, never MAILBOX, so the swapchain's MAILBOX search found nothing and every
+  macOS run presented FIFO whatever the setting said. On Apple, VSync off with no MAILBOX
+  now picks IMMEDIATE (`CAMetalLayer.displaySyncEnabled = NO`); `CZ_VK_SWAPCHAIN_FIFO=1` keeps
+  FIFO. With it the crowd frame is GPU-bound (gpuUs ~ wallUs ~ 9 ms at 10-11k draws).
+- **SHIPPED (2026-12-16): the window is high-DPI.** Without `SDL_WINDOW_ALLOW_HIGHDPI` the
+  drawable is the window's size in POINTS, so a Retina screen showed the frame at half its
+  pixel density, stretched by the compositor (a default window: 1072x604 -> 2144x1208).
+  `CZ_NO_HIGHDPI=1` is the control. Its consequence, fixed separately: SDL reports display
+  modes and window sizes in points, so the desktop read 1147x745 on a 2294x1490 panel and a
+  saved 2048x1152 was clamped to 720p at every launch; sizes are now scaled by the window's
+  backing ratio.
+- **SHIPPED (2026-12-16): MetalFX spatial upscaling, a settings row on Macs that run it.**
+  `gpu/metalfx_upscaler.{h,mm}` is the only file that talks Metal; it reaches MoltenVK's
+  objects through `VK_EXT_metal_objects`. A frame that upscales is submitted in two parts
+  around a Metal encode on its own `MTLCommandQueue`, ordered by a timeline semaphore
+  exported as an `MTLSharedEvent` (the header states the contract). Row values OFF / ON /
+  QUALITY / BALANCED / PERFORMANCE (`metalfx=0..4`); the presets set the internal resolution
+  to the window's aspect-fit size / 1.5, 1.7, 2.0, chosen once the drawable holds a size
+  for 30 frames, not persisted, and floored on BOTH dimensions by what the renderer
+  accepts (>= 720 high, >= 1280 wide, no narrower than 16:10) — the first build floored only
+  the height, so PERFORMANCE asked a 16:10 window for 1152x720, was refused and silently did
+  nothing. `CZ_VK_METALFX=1/0` overrides the row. Measured at 1280x720 into 2144x1208 on the
+  crowd: 8.18 ms wall / 6.67 ms GPU against the blit's 8.62 / 6.82 — no measurable cost.
+  Metal API validation (`MTL_DEBUG_LAYER=1`) over 45 s of QUALITY: 0 errors.
+- **REJECTED (2026-12-16): internal resolution below 720.** 960x540 for MetalFX rendered a
+  pink sky even with the shadow pass kept inside the EDRAM image: the renderer's truncating
+  `H/720` converters collapse the title's tiny luminance and downsample surfaces (1x1, 2x1,
+  5x2) to zero rows. The 720 floor stays; going lower needs those surfaces kept at 720 scale.
+- **SHIPPED (2026-12-16): present pacing at a capped frame rate.** The frame cap is a CPU
+  timer that knows nothing about the display, so under FIFO a frame finishing near a
+  refresh boundary showed a refresh early or late (the Metal HUD's red spikes). Each present
+  now carries a `VK_GOOGLE_display_timing` target (MoltenVK: `presentAtTime:`) on a chain one
+  cap period apart, anchored on measured present times and rebased with hysteresis. It
+  engages only with VSync on and a cap that is a whole number (>= 2) of refreshes, so at 60 fps
+  it runs on a 120 Hz panel and stands down on a 144 Hz one. 60 fps cap, 120 Hz: frames held
+  exactly 2 refreshes 59-91% -> 98.8-99.8%. `CZ_VK_PRESENT_PACING=0` is the control,
+  `CZ_VK_PACE_STATS=1` the histogram. **The refresh is re-read** (every 120 presents and on
+  every swapchain rebuild): the first build cached it per run, so a window dragged to the
+  144 Hz external stayed paced on the 120 Hz grid. Verified: the drag logged 144.0 Hz and
+  pacing stood down (scheduled 0). Frames in flight are NOT the cause of the spikes (2 and 3
+  measured the same), but pacing adds up to a period of latency — weigh the two together.
+- **SHIPPED (2026-12-16): the stream store mirror is off on macOS.** It twins the 1 GB
+  cross-frame store in device-local memory so a discrete card does not fetch over PCIe; on
+  unified memory it was a second 1 GB copy in the same RAM (footprint 4.6 GB, 3.2 GB of it
+  graphics) and read ~0.2 ms of GPU against. `CZ_VK_STORE_MIRROR=1` restores it.
+- **NOT the leak (2026-12-16): resolution changes.** `CZ_TEST_RES_FLIP=N` cycles the internal
+  resolution every N frames. 120 s at the title: a fixed resolution held 3,568-3,589 MB
+  (malloc flat at 782-783 MB); 66 live changes moved the footprint 3,521-3,635 MB with the
+  size in force and malloc flat. The live apply frees what it replaces; the memory growth
+  seen in long play is elsewhere and still open.
+- **SHIPPED (2026-12-16): the settings panel on a Mac.** Titled MAC SETTINGS (PC SETTINGS
+  elsewhere). The key hint and the footer wrap to the panel (50 characters at 12 px; the
+  footers ran to 66 and were clipped at the border). DISPLAY MODE offers **WINDOW and
+  FULLSCREEN only**, FULLSCREEN being SDL's desktop fullscreen (the macOS fullscreen Space;
+  a saved `display_mode=2` loads as it): exclusive `SDL_WINDOW_FULLSCREEN` had no meaning to
+  add on macOS and was broken three ways — each switch blocked the window thread ~1 s in the
+  Space animation, the drawable read the full 2294x1490 panel (the notch area) while the
+  layer stayed 1438/1232 so the swapchain rebuilt every frame (631 in a minute), and the
+  display read in points emptied the resolution list. Windows and Linux keep three modes.
+- **FIXED (2026-12-16, ALL platforms): one press stepped a panel row twice.** The title
+  polls all four users every frame and users 1-3 reached the panel's pump with 0 buttons,
+  clearing its single previous-buttons word, so a key still held read as a fresh press on
+  user 0's next poll; only a 180 ms cooldown hid it. A macOS display switch stalls the
+  window thread ~1 s, the key-up arrived late, and DISPLAY MODE stepped there and back ("it
+  flickers and goes back"). Only user 0 pumps the panel now, and the cooldown is 50 ms (180
+  swallowed quick taps). `[pcopt] display mode A -> B` logs each step.
+- **Game Mode needs a real `.app` (2026-12-16).** macOS offers Game Mode to an app whose
+  bundle declares `LSApplicationCategoryType = public.app-category.games`, in fullscreen.
+  The release `CaseZeroRecomp.app` declares it. The bare dev binary does not, and an
+  `Info.plist` linked into it (`-sectcreate __TEXT __info_plist`) did NOTHING. A hand-made
+  dev `.app` (the binary copied in, that plist, ad-hoc `codesign`, `lsregister -f`) run with
+  `CZ_ROOT=<repo>` did get it — `CZ_ROOT` because the assets walk (`kMaxWalk = 4`) does not
+  reach the repo from `runtime/build/X.app/Contents/MacOS`, and `cz_defaults.env` is read
+  after the root is resolved. Not automated. Its frame-time effect is unmeasured and
+  expected small (the guest threads already run on P cores); its sure win is Bluetooth
+  controller latency.
 - **NULL, do not re-chase (2026-12-15): false sharing on `g_dfn`.** A crowd CPU sample put
   3.1% of `cz-draw` on `++g_flatCacheLookups` (`DoDraw`'s shader `Find`), which sat in the same
   128-byte line (`hw.cachelinesize`) as `g_dfn`, the device-command table the four recording
