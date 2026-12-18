@@ -963,7 +963,8 @@ python3 tools/find_jumptables.py assets/game/default_image.bin \
 ```
 
 Repair function bounds after any switch-table change, then re-run the recompiler and
-confirm the log has zero `jump outside function` lines:
+confirm the log has zero `jump outside function` lines and zero `ERROR:` lines (a function
+falling through into no function; XenonRecomp patch 0016, open item 0zm):
 ```
 python3 tools/fix_switch_function_bounds.py --apply
 ```

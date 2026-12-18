@@ -57,7 +57,7 @@ functions, all unreachable**:
 | `sub_827D5BF4` | duplicate of `loc_827D5BF4` inside the display-list interpreter `sub_827D5B18` |
 | `sub_8280FDE8`, `sub_8280FDFC` | duplicates inside memcpy's `sub_8280FDD8`, entered mid-loop with ctr live |
 | `sub_82810280`, `sub_8281028C` | duplicates inside memset's `sub_82810270`, same shape |
-| `sub_82810300` | memset's last two tail stores (a .pdata entry reached only by fall-through) |
+| ~~`sub_82810300`~~ | memset's last two tail stores. **Removed 2026-12-18:** memset is now widened over them (open item 0zm), so this address is no longer a function |
 | `sub_82991EA0` | a setjmp-shaped context save (mfcr of all eight fields into a buffer) |
 
 None is named by a direct call in the generated code (other than by another entry on
