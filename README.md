@@ -24,6 +24,9 @@ Apple Silicon Macs:
   work per frame, and recompiler changes cut the game's own CPU time.
 - **MetalFX upscaling**, which renders at the resolution you choose and upscales
   it to the window, and sharp rendering on Retina and other high-DPI screens.
+- **Smoother display settings.** The resolution list offers the familiar sizes
+  (720p, 1080p, 1440p and up) that fit your screen, and frame pacing stays even
+  after you change the frame cap in the menu.
 - **More reliable on macOS.** A freeze on Apple Silicon is fixed, and the app
   always uses its own bundled Vulkan driver, so other drivers installed through
   Homebrew can no longer stop it from starting.
@@ -166,10 +169,6 @@ game folder at any time without losing progress.
   v1.0.2 is built on an older base (floor 2.35) and also ships as an AppImage.
 - **Steam Deck**: use the dedicated Steam Deck download. The Windows build under
   Proton is the fallback, not the path to try first.
-- **macOS (v1.1.3, Apple Silicon only) is an early build**: tested on one M1, where it
-  plays; it can freeze when left idle for ~15 minutes and runs at ~40 fps there. Run
-  `xattr -dr com.apple.quarantine <the unzipped folder>` once before the first launch
-  (the build is not notarised).
 
 ## Debug menu (optional)
 
