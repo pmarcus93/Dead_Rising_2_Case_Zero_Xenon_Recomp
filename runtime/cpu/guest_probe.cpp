@@ -203,6 +203,13 @@ uint32_t g_watchDesc = 0;
 //                        is the truncated-function / bad-bounds signature (gotcha 3)
 void Watch(const char* who, const char* when, PPCContext& ctx, uint8_t* base)
 {
+#ifdef PPC_CONFIG_NON_VOLATILE_AS_LOCAL
+    // r31 is a C++ local in the recompiled code (non_volatile_as_local): a hook cannot
+    // see it. Rebuild ppc/ with the option off to use this instrument.
+    (void)ctx; (void)base;
+    fprintf(stderr, "[watch] %-14s %-5s (r31 not visible: non_volatile_as_local)\n", who, when);
+    return;
+#else
     // Say so when there is no descriptor yet rather than printing a zero: a zero here
     // reads exactly like the corruption being hunted, and the first version of this
     // line duly reported "*** ZEROED ***" for every call that happened before the
@@ -216,6 +223,7 @@ void Watch(const char* who, const char* when, PPCContext& ctx, uint8_t* base)
     const uint32_t word = PPC_LOAD_U32(g_watchDesc + 4);
     fprintf(stderr, "[watch] %-14s %-5s r31=%08X  [desc+4]=%08X%s\n", who, when,
             ctx.r31.u32, word, word == 0 ? "   *** ZEROED ***" : "");
+#endif
 }
 
 } // namespace

@@ -368,18 +368,45 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
     }
 
     // PPCContext declares the registers as named members (r3 first, for the host
-    // ABI), not an array, so list them.
+    // ABI), not an array, so list them. Under XenonRecomp's non_argument_as_local /
+    // non_volatile_as_local some of them are C++ locals of the faulting function and
+    // are not in the context at all: those print as "(local)", never as a value.
+#ifdef PPC_CONFIG_NON_ARGUMENT_AS_LOCAL
+#define CZ_NA(r) 0u
+#else
+#define CZ_NA(r) ctx->r.u32
+#endif
+#ifdef PPC_CONFIG_NON_VOLATILE_AS_LOCAL
+#define CZ_NV(r) 0u
+#else
+#define CZ_NV(r) ctx->r.u32
+#endif
     const uint32_t gpr[32] = {
-        ctx->r0.u32,  ctx->r1.u32,  ctx->r2.u32,  ctx->r3.u32,  ctx->r4.u32,  ctx->r5.u32,
-        ctx->r6.u32,  ctx->r7.u32,  ctx->r8.u32,  ctx->r9.u32,  ctx->r10.u32, ctx->r11.u32,
-        ctx->r12.u32, ctx->r13.u32, ctx->r14.u32, ctx->r15.u32, ctx->r16.u32, ctx->r17.u32,
-        ctx->r18.u32, ctx->r19.u32, ctx->r20.u32, ctx->r21.u32, ctx->r22.u32, ctx->r23.u32,
-        ctx->r24.u32, ctx->r25.u32, ctx->r26.u32, ctx->r27.u32, ctx->r28.u32, ctx->r29.u32,
-        ctx->r30.u32, ctx->r31.u32,
+        CZ_NA(r0),    ctx->r1.u32,  CZ_NA(r2),    ctx->r3.u32,  ctx->r4.u32,  ctx->r5.u32,
+        ctx->r6.u32,  ctx->r7.u32,  ctx->r8.u32,  ctx->r9.u32,  ctx->r10.u32, CZ_NA(r11),
+        CZ_NA(r12),   ctx->r13.u32, CZ_NV(r14),   CZ_NV(r15),   CZ_NV(r16),   CZ_NV(r17),
+        CZ_NV(r18),   CZ_NV(r19),   CZ_NV(r20),   CZ_NV(r21),   CZ_NV(r22),   CZ_NV(r23),
+        CZ_NV(r24),   CZ_NV(r25),   CZ_NV(r26),   CZ_NV(r27),   CZ_NV(r28),   CZ_NV(r29),
+        CZ_NV(r30),   CZ_NV(r31),
     };
-    for (int i = 0; i < 32; i += 4)
-        n = Append(b, int(sizeof b), n, "r%-2d %08X  r%-2d %08X  r%-2d %08X  r%-2d %08X\n", i,
-                      gpr[i], i + 1, gpr[i + 1], i + 2, gpr[i + 2], i + 3, gpr[i + 3]);
+#undef CZ_NA
+#undef CZ_NV
+    auto isLocal = [](int i) {
+#ifdef PPC_CONFIG_NON_ARGUMENT_AS_LOCAL
+        if (i == 0 || i == 2 || i == 11 || i == 12) return true;
+#endif
+#ifdef PPC_CONFIG_NON_VOLATILE_AS_LOCAL
+        if (i >= 14) return true;
+#endif
+        return false;
+    };
+    for (int i = 0; i < 32; i++)
+    {
+        if (isLocal(i))
+            n = Append(b, int(sizeof b), n, "r%-2d (local)  %s", i, (i % 4 == 3) ? "\n" : " ");
+        else
+            n = Append(b, int(sizeof b), n, "r%-2d %08X  %s", i, gpr[i], (i % 4 == 3) ? "\n" : " ");
+    }
 
     // Emit what we have before touching guest memory: losing the register dump to a
     // bad `this` pointer is exactly the case worth surviving.
@@ -405,7 +432,9 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
     };
     dumpObject("[r3] ", ctx->r3.u32);
     dumpObject("[r4] ", ctx->r4.u32);
+#ifndef PPC_CONFIG_NON_ARGUMENT_AS_LOCAL
     dumpObject("[r11]", ctx->r11.u32);
+#endif
 
     n = Append(b, int(sizeof b), n, "=== end guest fault ===\n");
     Emit(b, n);
