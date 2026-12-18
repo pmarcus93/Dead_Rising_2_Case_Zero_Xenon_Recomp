@@ -11,8 +11,9 @@ NOT the cause is what stops the next session re-buying it.
 
 Next, in order:
 
-0zm. **87 RECOMPILED FUNCTIONS FALL OFF THEIR END, memset AMONG THEM (found 2026-12-18,
-    not fixed).** A function whose last emitted statement is not a return, goto or tail
+0zm. ~~**87 RECOMPILED FUNCTIONS FALL OFF THEIR END, memset AMONG THEM (found 2026-12-18,
+    not fixed).**~~ **FIXED 2026-12-18, three causes, all closed (resolution at the end of
+    this item).** A function whose last emitted statement is not a return, goto or tail
     call just returns, and XenonRecomp emits no fall-through into the next function. The
     clearest case is memset `sub_82810270`: its generated body ends at `0x828102FC`
     (`bdzlr`) where the guest code falls through into two more byte stores at
@@ -24,6 +25,33 @@ Next, in order:
     the reachable ones over their fall-through (a bound override, as `--widen` does),
     and make the census a standing gate. Found while gating the register locals
     (`docs/register-locals.md`).
+
+    **Resolution.** The recompiler itself now detects the case (XenonRecomp patch 0016):
+    after the last decoded instruction of a function that is not `b`/`blr`/`bctr` or an
+    unconditional trap, it emits a tail call into the function that starts at the next
+    address (logging `Fall-through:`), or logs `ERROR:` and emits nothing if no function
+    starts there. The first run printed 82 ERRORs and 13 Fall-throughs, and the 87 split
+    three ways:
+    * **81 were our own config.** Every one was an entry from
+      `coverage_to_function_overrides.py`, exactly 4 bytes short: Xenia's coverage record
+      carries the address of a function's LAST instruction, and the tool computed
+      `size = end - start`, dropping that instruction, almost always the `blr`. A
+      function that falls through to its own return is harmless at runtime only by luck
+      of what follows. The tool now adds 4, and the 81 entries are corrected by the same
+      4 (the coverage traces are not on the Mac that made this fix, so the tool was not
+      re-run; it would emit the same sizes).
+    * **1 was a false report:** `sub_828614A8` is a lone `twi 31,r0,22` (an abort stub),
+      which never returns. The recompiler now treats that trap as a terminator.
+    * **13 were real fall-throughs into a .pdata-started function**, memset's among them,
+      and are now tail calls. memset's could not stay a tail call: its last two byte
+      stores read memset's live `ctr`, which is a local since step 1. memset is widened
+      over them by hand (`0x82810270`, size `0xA0`), and the hazard tool now fails when an
+      accepted-unreachable function turns out to have a caller (`ACCEPTED BUT CALLED`),
+      which is how `sub_82810300` was caught on the unwidened build.
+    Standing gate: the recompiler log has zero `ERROR:` lines (checked beside zero
+    `jump outside function`), and the hazard gate is clean with `local_sync` re-solved
+    (one entry, `sub_8279E218`, gained r22-r28/r30 because its fall-through now calls a
+    listed function).
 
 0zl. **SHADOWS OF THIN OVERHANGS ON THEIR OWN WALL APPEAR ONLY UP CLOSE — FIXED 2026-10-10,
     OPERATOR-VERIFIED, NEW SETTING SHADOW BIAS (default 0.25, 1.00 = the title's own).**
