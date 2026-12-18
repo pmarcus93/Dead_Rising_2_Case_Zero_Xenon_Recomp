@@ -400,6 +400,22 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   validation (Homebrew layer via `VK_LAYER_PATH`): no new messages, only the three
   pre-existing types listed above. `CZ_VK_FRAMES_IN_FLIGHT=1` runs without deadlock.
   Logs: `remeasure-1218/log_i1{base,new}{1,2,3}.txt`.
+- **NULL, NOT COMMITTED (2026-12-18): a page filter in front of the resolve-snapshot lookup**
+  (`docs/perf-plan-macos-cz-draw.md` item 2). A per-4 KB-page count of `R->snapshots` keys,
+  kept by the map's emplace / erase / clear, let a fetch skip both `find`s when its page
+  holds no snapshot. It engaged and was exact: 93.1% of lookups skipped at the crowd (75.2M),
+  the 5.59M passed equal to the 5.59M fetches a snapshot served, the check arm
+  (`CZ_VK_SNAP_FILTER_CHECK=1`) read 0 over a crowd run and all three campaign runs, and
+  skipping the INCREMENT made it fire on every snapshot-served fetch (1,300,757; the plan's
+  "skip the decrement" cannot fire, a lost decrement only makes the filter pass more).
+  Picture: 0 mismatches over 1,371 frames. **A/B/A at 10,000 draws: `cz-draw` 7.79 -> 7.75
+  (−0.04), under the 0.1 ms kill**; wall 9.26 -> 9.00. **Caveat:** the machine was loaded
+  (load average ~15, a Virtualization.framework VM at ~120% CPU); the control arm read ~0.7
+  ms slower on `cz-draw` and ~1.1 ms on the wall than item 1's campaign an hour earlier, and
+  filter run 3 held only 3 windows above 8,000 draws. Recorded as NULL on that data by the
+  user's choice; a re-run on an idle machine could still move it. The patch is kept at
+  `~/DR2CZ-troubleshooting/remeasure-1218/item2_snap_filter.patch`; logs
+  `log_i2{base,new}{1,2,3}.txt`, `log_i2check.txt`.
 - packaging (`.app`, bundled MoltenVK/SDL/ffmpeg, ad-hoc `codesign` AFTER strip — C.4);
 - the gates on this platform (C.5);
 - the XenonRecomp arm64 commit is LOCAL ONLY (Linux and the Mac's rsynced copy): a Mac
