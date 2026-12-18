@@ -21,6 +21,7 @@
 #include <xbox.h>
 
 #include "../cpu/chain_stats.h"
+#include "../cpu/refresh_rate_sync.h"
 #include "../cpu/guest_thread.h"
 #include "../cpu/thread_budget.h"
 #include "../kernel/guestcall.h"
@@ -216,10 +217,12 @@ int g_fpsCapValue = -1;
 //
 // THE ONE COST OF A LIVE CHANGE, stated rather than buried: the guest caches the
 // refresh rate we report (Vd_FillVideoMode -> dev+21764) at display bring-up and
-// never re-reads it. A menu change therefore leaves that cached Hz stale until the
-// next launch; the stale direction that matters (told a LOW rate, given a HIGH one)
-// can make the title's swap scheduler add a spurious due-tick occasionally (see the
-// RefreshRate note in Vd_FillVideoMode). A boot-time file value has no such skew —
+// never re-reads it. Left stale, the direction that matters (told a LOW rate, given a
+// HIGH one) makes the title's swap scheduler add a spurious due-tick occasionally (see
+// the RefreshRate note in Vd_FillVideoMode); measured 2026-12-18, a 30 -> 60 change on
+// a 120 Hz screen took frames held for exactly 2 refreshes from 97-99% to 67-76%. So
+// Vd_SetFpsCapLive now rewrites the cached value (cpu/refresh_rate_sync.cpp;
+// CZ_NO_REFRESH_SYNC=1 is the control). A boot-time file value never had the skew —
 // the filler reads the live period.
 std::atomic<int> g_vblankPeriodUs{ 0 };   // 0 = not yet initialized
 bool g_vblankPeriodLocked = false;        // an env var chose it; the menu is refused
@@ -1139,9 +1142,9 @@ void Vd_SetFpsCapLive(int fps)
         snprintf(capName, sizeof capName, "%d fps", fps);
     else
         snprintf(capName, sizeof capName, "OFF");
-    fprintf(stderr, "[vd] frame cap now %s — vblank period %d us (cap %d us; the "
-                    "guest's cached refresh rate updates at the next launch)\n",
+    fprintf(stderr, "[vd] frame cap now %s — vblank period %d us (cap %d us)\n",
             capName, us, 2 * us);
+    RefreshRate_SyncGuest(1000000.0f / float(us));
 }
 
 PumpStats PumpStats_Read()

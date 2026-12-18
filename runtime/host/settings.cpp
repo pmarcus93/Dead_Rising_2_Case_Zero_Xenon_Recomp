@@ -70,7 +70,7 @@ struct State
     // per-cascade shadow depth bias; 100 is the title's own. 25 everywhere, the Deck
     // included: it changes one multiply per constant copy and costs nothing.
     int shadowBiasX100 = 25;
-    int metalfx = 0;            // macOS: 0 off, 1 on, 2 quality, 3 balanced, 4 performance
+    int metalfx = 0;            // macOS: 0 off, 1 on
     int mouseSens = 5;          // 1..10, the panel's MOUSE SENS row. The mouse
                                 // CAMERA itself is always on now (settings.h).
     int language = 1;           // Xbox console-language ID (1=en 2=ja 4=fr 5=es
@@ -132,7 +132,7 @@ void SaveLocked()
             "mouse_sens=%d\n"     // 1..10
             "language=%d\n"       // Xbox ID: 1=en 2=ja 4=fr 5=es 6=it 7=ko
             "skip_intro_logos=%d\n" // 1 = jump straight to the title screen
-            "metalfx=%d\n",      // macOS: 0 off, 1 on, 2 quality, 3 balanced, 4 performance
+            "metalfx=%d\n",      // macOS: 0 off, 1 on
             int(g_state.displayMode), g_state.resW, g_state.resH, g_state.renderScale,
             g_state.vsync ? 1 : 0, g_state.shadowTier, g_state.msaa, g_state.fpsCap,
             g_state.fov, g_state.aspect, g_state.rtShadows, g_state.exposureX10,
@@ -206,7 +206,9 @@ void Settings_Load(const std::string& path)
         else if (!strcmp(key, "vsync"))
             g_state.vsync = v != 0;
         else if (!strcmp(key, "metalfx"))
-            g_state.metalfx = (v >= 0 && v <= 4) ? int(v) : 0;
+            // 2..4 were the QUALITY / BALANCED / PERFORMANCE presets, removed
+            // 2026-12-18: a saved preset loads as ON, at the saved Resolution.
+            g_state.metalfx = (v >= 1 && v <= 4) ? 1 : 0;
         else if (!strcmp(key, "shadow_tier") && v >= 0 && v <= 2)
             g_state.shadowTier = int(v);
         else if (!strcmp(key, "msaa"))
@@ -474,6 +476,14 @@ void Settings_SetLanguage(int id)
 // frame in each direction, the same ceiling the integer path had. The floor on the
 // aspect is 16:10 since part 108 (the Steam Deck's 1280x800; narrow mode in
 // gpu/vk_renderer.cpp) — 4:3 and 5:4 would put the UI in a 75-80% band and stay refused.
+const uint32_t kStandardRes[][2] = {
+    { 1280, 720 },  { 1280, 800 },  { 1600, 900 },  { 1440, 900 },
+    { 1680, 1050 }, { 1920, 1080 }, { 2560, 1080 }, { 1920, 1200 },
+    { 2560, 1440 }, { 3440, 1440 }, { 2560, 1600 }, { 3840, 1600 },
+    { 3200, 1800 }, { 3840, 2160 },
+};
+const int kStandardResCount = int(sizeof(kStandardRes) / sizeof(kStandardRes[0]));
+
 bool Settings_ValidInternalRes(uint32_t w, uint32_t h)
 {
     return h >= 720 && h <= 2880 && (w & 1) == 0 && w >= 1280 && w <= 6880 &&
@@ -572,9 +582,7 @@ int Settings_MetalFxMode()
 
 const char* Settings_MetalFxModeName(int mode)
 {
-    static const char* const kNames[5] = { "OFF", "ON", "QUALITY", "BALANCED",
-                                           "PERFORMANCE" };
-    return kNames[mode < 0 || mode > 4 ? 0 : mode];
+    return mode > 0 ? "ON" : "OFF";
 }
 
 int Settings_OverlayRowCount()
@@ -585,7 +593,7 @@ int Settings_OverlayRowCount()
 void Settings_SetMetalFxMode(int mode)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_state.metalfx = mode < 0 ? 0 : mode > 4 ? 4 : mode;
+    g_state.metalfx = mode <= 0 ? 0 : 1;
     SaveLocked();
 }
 
