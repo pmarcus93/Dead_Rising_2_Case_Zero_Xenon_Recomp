@@ -555,6 +555,9 @@ if(APPLE)
     target_sources(cz_runtime PRIVATE gpu/metalfx_upscaler.mm)
     target_link_libraries(cz_runtime PRIVATE
         "-framework Foundation" "-framework Metal" "-framework MetalFX")
+    # The .app's icon from the player's own box art (host/mac_app_icon.h says why).
+    target_sources(cz_runtime PRIVATE host/mac_app_icon.mm)
+    target_link_libraries(cz_runtime PRIVATE "-framework AppKit" "-framework ImageIO")
 endif()
 
 # ffmpeg (libavcodec) — the XMA2 decoder for guest audio, phase A/V. REQUIRED, for
