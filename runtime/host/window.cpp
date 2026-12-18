@@ -3403,10 +3403,20 @@ void Host_WindowRun()
         // never touches the mouse feeds zero deltas either way. State-change
         // only: SDL_SetRelativeMouseMode is not free.
         {
-            const bool wantRel =
+            bool wantRel =
                 g_keyboardFocus &&
                 !g_debugOverlayVisible.load(std::memory_order_acquire) &&
                 !Settings_OverlayVisible() && !CwOverlay_Open();
+#if defined(__APPLE__)
+            // NOT WHILE A BUTTON IS HELD. A click on the title bar gives the window focus
+            // and starts a window drag in the same press. Entering relative mode then
+            // warps the (hidden) pointer to the window's centre, the window server's drag
+            // follows the warp, and the window jumped down by about half its height the
+            // moment the title bar was clicked. Capture waits for the release instead.
+            if (wantRel && !g_relativeMouse &&
+                SDL_GetGlobalMouseState(nullptr, nullptr) != 0)
+                wantRel = false;
+#endif
             if (wantRel != g_relativeMouse)
             {
                 SDL_SetRelativeMouseMode(wantRel ? SDL_TRUE : SDL_FALSE);
