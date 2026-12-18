@@ -31656,7 +31656,7 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
                             "[split] per frame: ops %.0f draws %.0f stores %.0f irq %.1f "
                             "logdw %.0f (%.0f runs + %.0f merged) | wspace %llu dempty %llu irqwait %.2f ms/frame "
                             "(%.0f us each) | didle %.2f ms/frame | waits unmet %.1f/frame "
-                            "of which on OUR store %.1f, run-ahead %.1f\n",
+                            "of which on OUR store %.1f, run-ahead %.1f | tail pub %.0f/frame\n",
                             double(st.ops - last.ops) / double(frames),
                             double(st.draws - last.draws) / double(frames),
                             double(st.stores - last.stores) / double(frames),
@@ -31674,7 +31674,8 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
                             double(st.dIdleNs - last.dIdleNs) * 1e-6 / double(frames),
                             double(st.waitsUnmet - last.waitsUnmet) / double(frames),
                             double(st.waitsOnOurStore - last.waitsOnOurStore) / double(frames),
-                            double(st.waitsByPending - last.waitsByPending) / double(frames));
+                            double(st.waitsByPending - last.waitsByPending) / double(frames),
+                            double(st.tailPublishes - last.tailPublishes) / double(frames));
                     fprintf(stderr,
                             "[split]   D idle after: draw %.2f store %.2f irq %.2f swap %.2f "
                             "other %.2f ms/frame | unmet by word: %08X %.1f  %08X %.1f  "

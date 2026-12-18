@@ -416,6 +416,26 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   user's choice; a re-run on an idle machine could still move it. The patch is kept at
   `~/DR2CZ-troubleshooting/remeasure-1218/item2_snap_filter.patch`; logs
   `log_i2{base,new}{1,2,3}.txt`, `log_i2check.txt`.
+- **SHIPPED, SIZE NOT ESTABLISHED (2026-12-18): `cz-draw` publishes its replay progress
+  less often** (`docs/perf-plan-macos-cz-draw.md` item 3). `Consume` did a release store of
+  `g_tail` after every non-run record, so the line moved between `cz-draw` and `cz-pump` on
+  every draw. Now a draw record publishes only when 4,096 dwords have passed since the last
+  publish; stores (the run-ahead table asks whether D has LANDED a store), interrupts,
+  swaps, shader binds and the end of every `Consume` still publish at once.
+  `CZ_SPLIT_PUBLISH_EVERY=1` is the control arm; the `[split]` line now prints `tail pub
+  N/frame`. Counters at ~10,500 draws: publishes 26,133 -> ~14,000 a frame, `wspace` 0 in
+  every run, run-ahead 10.8-11.1 in both arms, waits on our store 22.6-47.8 (control) and
+  31.3-37.6 (new), i.e. inside the control's own spread. Picture: 0 mismatches over 1,154
+  frames. **The campaign is not admissible for the size.** It was stopped after four runs
+  (the second new run cut short) on a loaded machine (a Virtualization.framework VM at
+  ~100% CPU, load average 5 -> 28 during the campaign). `an.py` at 10,000 draws read
+  `cz-draw` 8.58 -> 7.53 and wall 13.24 -> 9.81, but control run 1 held only 7 windows above
+  8,000 draws and the control wall carries ±1.1 ms; a −1.05 ms `cz-draw` change is several
+  times this item's whole profiled share (2.6%, ~0.18 ms), so it is load, not the item.
+  Kept because it passes the kill on paper, its correctness counters are clean and it has a
+  control arm; **owed: an idle-machine A/B/A**, with item 2's re-run. Not run here: the PM4
+  oracles and the A5 kernel-call gate (no Xenia captures on this machine). Logs:
+  `log_i3{base,new}{1,2}.txt`.
 - packaging (`.app`, bundled MoltenVK/SDL/ffmpeg, ad-hoc `codesign` AFTER strip — C.4);
 - the gates on this platform (C.5);
 - the XenonRecomp arm64 commit is LOCAL ONLY (Linux and the Mac's rsynced copy): a Mac

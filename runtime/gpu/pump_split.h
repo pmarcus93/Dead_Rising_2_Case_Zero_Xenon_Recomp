@@ -124,6 +124,7 @@ struct Stats
     uint64_t waitsUnmet;     // W: WAIT_REG_MEM evaluations that failed...
     uint64_t waitsOnOurStore;// ...of which the word is one D has a store pending to
     uint64_t waitsByPending; // ...and of THOSE, the ones the pending value satisfies (run-ahead)
+    uint64_t tailPublishes;  // D: g_tail release stores (deferred after draws; see Consume)
     uint64_t dIdleByKindNs[5];  // idle after: other, draw, store, irq, swap
     uint32_t waitVa[4];         // the first four polled words seen unmet, and how often
     uint64_t waitVaCount[4];
