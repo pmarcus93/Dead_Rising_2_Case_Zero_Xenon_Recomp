@@ -1688,6 +1688,22 @@ uint32_t g_progLastDraw = 0;
 // read from the player's unpacked game (host/png_icon.h says why it is read and never
 // shipped). Applied to every window this module creates; a missing or refused file leaves
 // SDL's default in place. SDL copies the pixels, so the surface is freed at once.
+// THE SMALL WINDOWS' DRAWING SCALE. The launcher and the first-run progress window lay
+// themselves out in window POINTS (720x492, 640x200) and are created ALLOW_HIGHDPI, so on
+// a 2x display (every Retina Mac, and an external monitor in a HiDPI mode) their renderer
+// draws into twice as many pixels as that and everything came out at half size in the
+// top-left quarter, the rest of the window empty. Scale the renderer by pixels per point
+// so the layout fills the window and the bitmap font draws at full size, still sharp.
+static void MatchRendererToPoints(SDL_Window* win, SDL_Renderer* ren)
+{
+    int ww = 0, wh = 0, pw = 0, ph = 0;
+    SDL_GetWindowSize(win, &ww, &wh);
+    if (SDL_GetRendererOutputSize(ren, &pw, &ph) != 0 || ww <= 0 || wh <= 0)
+        return;
+    if (pw != ww || ph != wh)
+        SDL_RenderSetScale(ren, float(pw) / float(ww), float(ph) / float(wh));
+}
+
 static void ApplyGameIcon(SDL_Window* win)
 {
     if (!win) return;
@@ -1891,6 +1907,8 @@ bool Host_ProgressBegin(const char* title)
         return false;
     ApplyGameIcon(g_progWindow);
     g_progRenderer = SDL_CreateRenderer(g_progWindow, -1, 0);
+    if (g_progRenderer)
+        MatchRendererToPoints(g_progWindow, g_progRenderer);
     if (!g_progRenderer)
     {
         SDL_DestroyWindow(g_progWindow);
@@ -2070,6 +2088,7 @@ bool Host_RunLauncher()
         SDL_DestroyWindow(win);
         return true;
     }
+    MatchRendererToPoints(win, ren);
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
 
     // THE PAD DRIVES THIS SCREEN TOO (part 108). Until now the launcher read six keys
@@ -2146,6 +2165,7 @@ bool Host_RunLauncher()
     // The dropped-package install writes its progress into THIS window; declared
     // before the loop so the drop handler below can call it.
     auto drawProgress = [&](const std::string& line, float f) {
+        MatchRendererToPoints(win, ren);  // follows a move between 1x and 2x displays
         SDL_SetRenderDrawColor(ren, 20, 22, 26, 255);
         SDL_RenderClear(ren);
         LauncherText(ren, 24, 24, UiText(UiStr::Installing), 3, 245, 235, 200);
@@ -2222,6 +2242,7 @@ bool Host_RunLauncher()
         constexpr int kRows = int(sizeof(rows) / sizeof(rows[0]));
 
         // ---- draw ----
+        MatchRendererToPoints(win, ren);  // follows a move between 1x and 2x displays
         SDL_SetRenderDrawColor(ren, 20, 22, 26, 255);
         SDL_RenderClear(ren);
         LauncherText(ren, 24, 20, "DEAD RISING 2 - CASE ZERO", 3, 245, 235, 200);
