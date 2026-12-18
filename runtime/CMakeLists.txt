@@ -353,6 +353,7 @@ add_executable(cz_runtime
     cpu/native_kbm.cpp               # part 92: native KB/M via the title's own input layer
     cpu/camera_fov.cpp               # part 62: the fov-property watch (culling fix)
     cpu/shadow_distance.cpp          # part 93: the shadow-distance slider (cascade scale)
+    cpu/refresh_rate_sync.cpp        # 2026-12-18: the guest's cached refresh rate follows a live cap change
     cpu/zombie_parts_trace.cpp       # 2026-10-07: close-range zombie part groups (CZ_ZOMBIE_PARTS_TRACE)
     cpu/coop_bike_save.cpp           # 2026-10-07: the CoopOnly bike spawn stays out of the save stream (0zg)
     cpu/crowd_lod.cpp                # 2026-10-08: ZOMBIE DETAIL — the crowd LOD scale, default 2.0
