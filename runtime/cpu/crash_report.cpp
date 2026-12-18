@@ -198,6 +198,9 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
                                                       : "the write-combined/uncached views";
         n = Append(b, int(sizeof b), n, "faulting GUEST address %08X  (%s)\n", guest, where);
     }
+#ifndef PPC_CONFIG_CTR_AS_LOCAL
+    // Under ctr_as_local the recompiled code keeps ctr in a C++ local, so the reporter
+    // cannot see it and this null-indirect-call test is not available.
     else if (g_ppcContext && g_ppcContext->ctr.u32 == 0)
     {
         // Do NOT say "host-side bug" here. When ctr is zero the process jumps to host
@@ -211,6 +214,7 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
                       "the faulting address is outside the guest space, but ctr is 0 — "
                       "read it as a null indirect call, not as a host bug\n");
     }
+#endif
     else
     {
         n = Append(b, int(sizeof b), n,
@@ -293,6 +297,13 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
         Bye();
     }
 
+#ifdef PPC_CONFIG_CTR_AS_LOCAL
+    // ctr_as_local: the recompiled code keeps ctr in a C++ local, so neither its value
+    // nor the null-indirect-call tests below are available. Say so rather than print
+    // a zero that reads as "null function pointer".
+    n = Append(b, int(sizeof b), n, "lr=%08X ctr=(local, not visible) r1(sp)=%08X r13(pcr)=%08X\n",
+                  uint32_t(ctx->lr), ctx->r1.u32, ctx->r13.u32);
+#else
     const uint32_t ctr = ctx->ctr.u32;
     n = Append(b, int(sizeof b), n, "lr=%08X ctr=%08X r1(sp)=%08X r13(pcr)=%08X\n",
                   uint32_t(ctx->lr), ctr, ctx->r1.u32, ctx->r13.u32);
@@ -339,6 +350,7 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
                       ctr, uint32_t(PPC_IMAGE_BASE),
                       uint32_t(PPC_IMAGE_BASE + PPC_IMAGE_SIZE));
     }
+#endif // PPC_CONFIG_CTR_AS_LOCAL
 
     // A fault ON 0xC0000002 or just past it is the signature of an unimplemented
     // import being asked for a pointer rather than an NTSTATUS — gotcha 42, written
@@ -559,7 +571,12 @@ extern "C" void CzDumpGuestBacktrace(const char* label)
 
     char b[2048];
     int n = Append(b, int(sizeof b), 0, "[stall] %s: tid=%08X lr=%08X ctr=%08X r1=%08X r3=%08X\n",
-                     label, GuestThread::GetCurrentThreadId(), uint32_t(ctx->lr), ctx->ctr.u32,
+                     label, GuestThread::GetCurrentThreadId(), uint32_t(ctx->lr),
+#ifndef PPC_CONFIG_CTR_AS_LOCAL
+                     ctx->ctr.u32,
+#else
+                     0u, // ctr is a local in the recompiled code (ctr_as_local)
+#endif
                      ctx->r1.u32, ctx->r3.u32);
     n += FormatGuestBacktrace(b + n, int(sizeof b) - n, ctx, "[stall]");
     Emit(b, n);

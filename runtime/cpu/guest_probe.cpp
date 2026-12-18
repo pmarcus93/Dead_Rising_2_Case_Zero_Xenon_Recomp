@@ -557,8 +557,10 @@ extern "C" void CzMaybeCrashTest(PPCContext& ctx, uint8_t* base)
                     "a null ctr to prove the crash reporter names it. This crash is "
                     "ON PURPOSE.\n");
     fflush(stderr);
-    ctx.ctr.u64 = 0;
-    PPC_CALL_INDIRECT_FUNC(ctx.ctr.u32);
+#ifndef PPC_CONFIG_CTR_AS_LOCAL
+    ctx.ctr.u64 = 0; // what the crash reporter's null-call test reads
+#endif
+    PPC_CALL_INDIRECT_FUNC(0u);
 }
 
 // ---------------------------------------------------------------------------

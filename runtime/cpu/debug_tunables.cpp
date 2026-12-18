@@ -532,8 +532,7 @@ static bool SetAutoChuckState(PPCContext& ctx, uint8_t* base, uint32_t state,
         PPC_STORE_U8(0x82A586DB, 1);
         ctx.r3.u64 = autoChuck;
         const uint32_t method = PPC_LOAD_U32(PPC_LOAD_U32(autoChuck) + 0x14);
-        ctx.ctr.u64 = method;
-        PPC_CALL_INDIRECT_FUNC(ctx.ctr.u32);
+        PPC_CALL_INDIRECT_FUNC(method);
     }
     PPC_STORE_U32(autoChuck + 0x70, state);
     PPC_STORE_U8(autoChuck + 0x5E5C, 0);
@@ -1246,8 +1245,10 @@ static std::atomic<long long> g_playerPosAtMs{-1};
 
 static void CallGuestAt(PPCContext& ctx, uint8_t* base, uint32_t addr)
 {
-    ctx.ctr.u64 = addr;
-    PPC_CALL_INDIRECT_FUNC(ctx.ctr.u32);
+    // Straight through the dispatch table. This used to stage the target in ctx.ctr
+    // as a guest bctrl would; under ctr_as_local that field does not exist, and no
+    // callee may read ctr on entry anyway (tools/find_local_register_hazards.py).
+    PPC_CALL_INDIRECT_FUNC(addr);
 }
 
 // The five steps both commands share:
@@ -2137,8 +2138,7 @@ void DebugTunables_PumpDebugMenu(PPCContext& ctx, uint8_t* base)
             fprintf(stderr, "[debug] menu action '%s' -> callback %08X\n",
                     label, callback);
             ctx.r3.u64 = 1;
-            ctx.ctr.u64 = callback;
-            PPC_CALL_INDIRECT_FUNC(ctx.ctr.u32);
+            PPC_CALL_INDIRECT_FUNC(callback);
         }
     }
     else if (vtable == 0x820701C4)
