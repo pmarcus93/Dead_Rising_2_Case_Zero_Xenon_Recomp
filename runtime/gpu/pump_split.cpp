@@ -235,8 +235,9 @@ void RunInterrupt()
 // How far D may run past its last `g_tail` publish on DRAW records alone (macOS plan item
 // 3, 2026-12-18). The release store after every record bounced `g_tail`'s line between the
 // two cores on every draw (2.6% of `cz-draw`). Only two readers care, and neither needs a
-// draw published: W's space check (the ring is 8M dwords, so 4,096 of lag is 1/2048 of it
-// and `wSpaceWaits` stays 0) and the run-ahead table, which asks "has D LANDED this
+// draw published: W's space check (the ring is 8M dwords by default and 512K at the
+// CZ_PUMP_SPLIT_MB=2 minimum, so 4,096 of lag is at most 1/128 of it and `wSpaceWaits`
+// stays 0) and the run-ahead table, which asks "has D LANDED this
 // store?" — so every STORE is still published the moment it lands, as are interrupts,
 // swaps, shader binds and the end of every Consume (the stream running dry).
 // CZ_SPLIT_PUBLISH_EVERY=1 is the control arm: publish after every record, as before.

@@ -5348,6 +5348,7 @@ struct FrameSlot
 // The frame command buffer's reset off cz-draw; defined with the parallel-record state.
 void CbReset_Post(uint32_t slot);
 bool CbReset_SharedPool();
+
 // Two is the whole design: the CPU records one frame while the GPU executes one. Deeper
 // pipelining buys nothing here and costs a whole arena each — the GPU is 16.5 ms against
 // the CPU's 27.7, so one frame of overlap already hides all of it (§6ar).
@@ -14581,7 +14582,19 @@ void CbReset_Worker()
         if (!g_cbState[slot].compare_exchange_strong(expect, kCbBusy,
                                                      std::memory_order_acq_rel))
             continue;   // cz-draw reached BeginFrame first and reset it inline
-        vkWaitForFences(R->device, 1, &R->frames[slot].fence, VK_TRUE, UINT64_MAX);
+        // A failed wait (device lost) must not reset a buffer the GPU may still hold:
+        // hand the slot back as Posted, so BeginFrame claims it and resets it after its
+        // own fence wait at the swap, exactly as before this thread existed.
+        if (vkWaitForFences(R->device, 1, &R->frames[slot].fence, VK_TRUE, UINT64_MAX) !=
+            VK_SUCCESS)
+        {
+            {
+                std::lock_guard<std::mutex> lk(g_cbMx);
+                g_cbState[slot].store(kCbPosted, std::memory_order_release);
+            }
+            g_cbDoneCv.notify_all();
+            continue;
+        }
         CbReset_Do(slot);
         {
             std::lock_guard<std::mutex> lk(g_cbMx);
@@ -14615,31 +14628,43 @@ void CbReset_Post(uint32_t slot)
 // slot's buffers are reset and nobody else touches them until its next post.
 void CbReset_Prepare(uint32_t slot)
 {
-    uint32_t s = g_cbState[slot].load(std::memory_order_acquire);
-    if (s == kCbDone)
+    bool waited = false;
+    for (;;)
     {
-        Count("frame command buffer: reset ahead on cz-cbreset");
-    }
-    else if (s == kCbPosted &&
-             g_cbState[slot].compare_exchange_strong(s, kCbIdle, std::memory_order_acq_rel))
-    {
-        CbReset_Do(slot);
-        Count("frame command buffer: reset inline (helper had not claimed it)");
-    }
-    else if (s == kCbBusy || s == kCbDone)
-    {
-        // Busy, or it became Busy/Done between the load and the CAS above.
-        std::unique_lock<std::mutex> lk(g_cbMx);
-        g_cbDoneCv.wait(lk, [slot] {
-            return g_cbState[slot].load(std::memory_order_acquire) == kCbDone;
-        });
-        Count("frame command buffer: waited for cz-cbreset to finish");
-    }
-    else
-    {
+        uint32_t st = g_cbState[slot].load(std::memory_order_acquire);
+        if (st == kCbDone)
+        {
+            Count(waited ? "frame command buffer: waited for cz-cbreset to finish"
+                         : "frame command buffer: reset ahead on cz-cbreset");
+            break;
+        }
+        if (st == kCbPosted)
+        {
+            // Not claimed by the helper (or handed back after a failed fence wait):
+            // take it and reset inline. A lost CAS means the helper just took it.
+            if (!g_cbState[slot].compare_exchange_strong(st, kCbIdle,
+                                                         std::memory_order_acq_rel))
+                continue;
+            CbReset_Do(slot);
+            Count("frame command buffer: reset inline (helper had not claimed it)");
+            break;
+        }
+        if (st == kCbBusy)
+        {
+            // cz-draw already saw this fence signal at the swap, so this is only the
+            // reset itself.
+            std::unique_lock<std::mutex> lk(g_cbMx);
+            g_cbDoneCv.wait(lk, [slot] {
+                return g_cbState[slot].load(std::memory_order_acquire) != kCbBusy;
+            });
+            waited = true;
+            continue;
+        }
+        // Idle: nothing was posted for this slot.
         CbReset_Do(slot);
         Count(CbReset_Async() ? "frame command buffer: reset inline (nothing posted)"
                               : "frame command buffer: reset inline (control arm)");
+        break;
     }
     g_cbState[slot].store(kCbIdle, std::memory_order_relaxed);
 }
