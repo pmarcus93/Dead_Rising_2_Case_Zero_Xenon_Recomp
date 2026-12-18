@@ -564,6 +564,29 @@ int main(int argc, char** argv)
     else
         fprintf(stderr, "[host] MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=%s from the environment\n",
                 getenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"));
+
+    // A BUNDLE USES ONLY ITS OWN DRIVER (2026-12-18). The Vulkan loader also reads the
+    // system ICD directories, and Homebrew's `mesa` installs KosmicKrisp's manifest into
+    // /opt/homebrew/share/vulkan/icd.d. The renderer takes the first device the loader
+    // lists, so on such a Mac the .app picked KosmicKrisp, whose vkCreateDevice refuses
+    // VK_KHR_portability_subset (enabled unconditionally here), and the window stayed
+    // blank; Homebrew's own MoltenVK was loaded beside the bundled one as well (objc's
+    // "implemented in both" warning). The bundle ships the MoltenVK it was tested with, so
+    // point the loader at that manifest alone. Only when the manifest exists (a dev build
+    // has none) and neither driver variable is already set, which stays the override.
+    {
+        const std::filesystem::path icd =
+            HostPaths::ShippedDir() / "vulkan" / "icd.d" / "MoltenVK_icd.json";
+        std::error_code ec;
+        if (getenv("VK_DRIVER_FILES") || getenv("VK_ICD_FILENAMES"))
+            fprintf(stderr, "[host] Vulkan driver list from the environment\n");
+        else if (std::filesystem::exists(icd, ec))
+        {
+            setenv("VK_DRIVER_FILES", icd.c_str(), /*overwrite=*/0);
+            fprintf(stderr, "[host] Vulkan driver: the bundled MoltenVK only (%s; set "
+                            "VK_DRIVER_FILES to override)\n", icd.c_str());
+        }
+    }
 #endif
 
     const std::string xexDefault = HostPaths::GameXex().string();
