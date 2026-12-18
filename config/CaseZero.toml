@@ -147,6 +147,11 @@ functions = [
     { address = 0x828086E8, size = 0x7C },
     { address = 0x8280FDE8, size = 0x98 },
     { address = 0x8280FDFC, size = 0x84 },
+    { address = 0x82810270, size = 0xA0 },  # memset, widened over its tail stores (manual,
+                                            # 2026-12-18): .pdata gives the last two byte
+                                            # stores their own entry (0x82810300), but they
+                                            # use memset's live ctr, which a tail call cannot
+                                            # hand over once ctr is a local. open-items 0zm.
     { address = 0x82810280, size = 0x90 },
     { address = 0x8281028C, size = 0x84 },
     { address = 0x82818EE8, size = 0x89C },

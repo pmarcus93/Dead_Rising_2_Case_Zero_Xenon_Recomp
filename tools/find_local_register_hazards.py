@@ -1026,6 +1026,19 @@ def main():
     if so_writers and tracked & GROUPS["xer"]:
         total += 1
     if accepted:
+        # An accepted function must stay UNREACHABLE: one that a non-accepted function
+        # calls (a fall-through tail call counts) gets its caller's registers, and its
+        # acceptance is void. This is how memset's tail stopped being unreachable.
+        for p in files:
+            with open(p) as fh:
+                text = fh.read()
+            for m in re.finditer(r"PPC_FUNC_IMPL\(__imp__(\w+)\) \{(.*?)\n\}", text, re.S):
+                caller, body = m.group(1), m.group(2)
+                if caller in accepted:
+                    continue
+                for c in set(re.findall(r"\b(sub_[0-9A-F]{8})\(ctx, base\);", body)) & set(accepted):
+                    print(f"  ACCEPTED BUT CALLED: {c} is called by {caller}; its acceptance is void")
+                    total += 1
         wires = open(TRIPWIRE_PATH).read() if os.path.exists(TRIPWIRE_PATH) else ""
         print(f"\naccepted (config/local_register_accepted.txt): "
               f"{sum(accepted_hits.values())} sites in {len(accepted_hits)} of {len(accepted)} listed functions")
