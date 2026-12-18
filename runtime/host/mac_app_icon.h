@@ -29,4 +29,10 @@ namespace MacAppIcon
 // first-run gate has passed (so the box art exists and the first launch's Gatekeeper
 // check has already run against the untouched bundle).
 void EnsureFromGameData(const std::filesystem::path& gameDir);
+
+// True when the running .app has a Finder custom icon (ours or the player's). On macOS
+// SDL_SetWindowIcon replaces the DOCK icon for the whole app, so window.cpp skips its
+// 64x64 dashboard tile when this is true and the Dock shows the bundle's icon instead.
+// False outside a bundle, where the tile is still the best icon available.
+bool BundleHasCustomIcon();
 }

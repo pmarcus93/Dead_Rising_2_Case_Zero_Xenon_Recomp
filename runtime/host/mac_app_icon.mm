@@ -87,6 +87,17 @@ CGImageRef BuildIcon(CGImageRef art)
 
 namespace MacAppIcon
 {
+bool BundleHasCustomIcon()
+{
+    @autoreleasepool
+    {
+        NSString* bundle = [[NSBundle mainBundle] bundlePath];
+        return [[bundle pathExtension] isEqualToString:@"app"] &&
+               [[NSFileManager defaultManager]
+                   fileExistsAtPath:[bundle stringByAppendingPathComponent:@"Icon\r"]];
+    }
+}
+
 void EnsureFromGameData(const std::filesystem::path& gameDir)
 {
     @autoreleasepool
@@ -130,6 +141,10 @@ void EnsureFromGameData(const std::filesystem::path& gameDir)
         NSImage* img = [[NSImage alloc] initWithCGImage:icon size:NSMakeSize(512, 512)];
         CGImageRelease(icon);
         const BOOL ok = [[NSWorkspace sharedWorkspace] setIcon:img forFile:bundle options:0];
+        // The launcher window opened before the icon existed, so on this first run the
+        // Dock already holds window.cpp's 64x64 tile; nil hands it back to the bundle icon.
+        if (ok)
+            [NSApp setApplicationIconImage:nil];
         if (ok)
             fprintf(stderr, "[appicon] set the app icon from the centred %zux%zu square of "
                             "%s (CZ_NO_APP_ICON=1 is the off switch)\n",
