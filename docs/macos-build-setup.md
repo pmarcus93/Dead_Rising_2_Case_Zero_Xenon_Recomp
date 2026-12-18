@@ -351,6 +351,91 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   tries): `dsymutil cz_runtime -o x.dSYM` (atos gives no lines without it on macOS), then
   `atos -o x.dSYM/Contents/Resources/DWARF/cz_runtime` on symbol-start + the sample's offset;
   `nm` lists dozens of `DoDraw`-named helpers, so match the exact signature.
+- **MEASURED (2026-12-18, master `a5df13f`, after register locals): the crowd frame is a
+  serial chain, and `cz-draw` is still the stage to cut.** Windowed, Metal HUD, crowd route
+  with a 60 s soak, 1920x1080, MSAA / VSync / MetalFX off, ZOMBIE and WORLD DETAIL 2.0 (via
+  `CZ_SETTINGS_FILE`), uncapped, plus a 20 s `sample` of the process once draws reached 8,000.
+  Read at 10,000 draws:
+
+  | stage | ms/frame | idle |
+  |---|---|---|
+  | wall (mean) | 7.9-8.0 | |
+  | GPU | 5.6 | fence wait ~0 |
+  | `cz-draw` | 7.1 CPU | ~25% in a condition-variable wait for `cz-pump` |
+  | `cz-pump` | ~3 busy | 62% napping on an empty ring |
+  | guest Main Thread | 4.7 | 42% in `NtWaitForSingleObjectEx` |
+  | guest Draw Thread | 2.9 | 58% parked on the fence (`os_sync_wait_on_address`) |
+
+  No thread is saturated. The Draw Thread's fence word is written by `cz-draw` (a deferred
+  store, released after the draws before it are recorded), `cz-draw` waits on the walk, and
+  the walk waits on the ring the Draw Thread fills: each stage waits on the one before it, so
+  every stage shows idle time and the frame is the length of the chain. **Sensitivity, A/B/A:
+  `CZ_VK_NO_TEXMEMO=1` added +0.39 ms to `cz-draw` and +0.34 ms to the wall (7.91 / 8.03 ->
+  8.31, per-window linear fit at 10,000 draws)**, so `cz-draw` work converts ~1:1 to frame
+  time despite its idle share. One run an arm; a band mean over 10,000-10,600 draws in the
+  frame trace does not resolve the difference (band composition differs between runs).
+  `cz-draw` self time: `DoDraw` 22%, the texture bind path `UploadTextureUncached` 9.4% (all
+  cache hits: 0 uploads a frame at the crowd), `UploadStream` 5%, memmove 3.8%,
+  `CopyConstWindow` 2.2%, MoltenVK about 1% a symbol. The 9 ms GPU frame of the 2026-12-16
+  capture was MSAA 2x; with MSAA off the GPU is not the bound. Next: per-draw lookup keys
+  computed on `cz-pump` and carried in the `DrawRec` (`perf-plan-part122.md` §7 item 1).
+  Scripts and logs: `~/DR2CZ-troubleshooting/remeasure-1218/`.
+- **SHIPPED (2026-12-18): the frame command buffer's reset, off `cz-draw`**
+  (`docs/perf-plan-macos-cz-draw.md` item 1). MoltenVK's `vkResetCommandBuffer` walks the
+  ~10k recorded commands back to their type pools; it ran in `BeginFrame` on `cz-draw`
+  (4.5% of that thread). Each frame slot now has its own command pool, and after a slot's
+  submit the slot is posted to a `cz-cbreset` thread, which waits for its fence and resets
+  the frame buffer plus that slot's parallel-record pools. A per-slot atomic decides by CAS
+  which thread resets (`CbReset_Post` / `CbReset_Prepare` in `vk_renderer.cpp`).
+  `CZ_VK_NO_ASYNC_CB_RESET=1` is the control arm (inline reset, per-slot pools kept);
+  `CZ_VK_SHARED_FRAME_POOL=1` also restores the single pool. **A/B/A, one binary, three runs
+  an arm alternated, `an.py` at 10,000 draws: `cz-draw` 7.30 -> 7.05 ms (−0.24, −3.3%), wall
+  mean 8.22 -> 8.11 (−0.12)**; guest Main +0.21 and Draw +0.09, both inside the run-to-run
+  spread (base Main per run 5.45 / 5.57 / 4.88). Base run 2 contributed only 3 windows at
+  >= 8,000 draws, so the base fit leans on runs 1 and 3. The wall moved half the predicted
+  −0.2 to −0.3. Counters at the crowd: ~2/3 of frames found the slot already reset, ~1/3
+  found the helper mid-reset and waited for it (the fence signals late enough that the reset
+  only partly overlaps), inline resets 3 a run (the first frames, before any submit).
+  Picture: 0 pixel-hash mismatches over 1,368 matched frames of a title boot. Vulkan
+  validation (Homebrew layer via `VK_LAYER_PATH`): no new messages, only the three
+  pre-existing types listed above. `CZ_VK_FRAMES_IN_FLIGHT=1` runs without deadlock.
+  Logs: `remeasure-1218/log_i1{base,new}{1,2,3}.txt`.
+- **NULL, NOT COMMITTED (2026-12-18): a page filter in front of the resolve-snapshot lookup**
+  (`docs/perf-plan-macos-cz-draw.md` item 2). A per-4 KB-page count of `R->snapshots` keys,
+  kept by the map's emplace / erase / clear, let a fetch skip both `find`s when its page
+  holds no snapshot. It engaged and was exact: 93.1% of lookups skipped at the crowd (75.2M),
+  the 5.59M passed equal to the 5.59M fetches a snapshot served, the check arm
+  (`CZ_VK_SNAP_FILTER_CHECK=1`) read 0 over a crowd run and all three campaign runs, and
+  skipping the INCREMENT made it fire on every snapshot-served fetch (1,300,757; the plan's
+  "skip the decrement" cannot fire, a lost decrement only makes the filter pass more).
+  Picture: 0 mismatches over 1,371 frames. **A/B/A at 10,000 draws: `cz-draw` 7.79 -> 7.75
+  (−0.04), under the 0.1 ms kill**; wall 9.26 -> 9.00. **Caveat:** the machine was loaded
+  (load average ~15, a Virtualization.framework VM at ~120% CPU); the control arm read ~0.7
+  ms slower on `cz-draw` and ~1.1 ms on the wall than item 1's campaign an hour earlier, and
+  filter run 3 held only 3 windows above 8,000 draws. Recorded as NULL on that data by the
+  user's choice; a re-run on an idle machine could still move it. The patch is kept at
+  `~/DR2CZ-troubleshooting/remeasure-1218/item2_snap_filter.patch`; logs
+  `log_i2{base,new}{1,2,3}.txt`, `log_i2check.txt`.
+- **SHIPPED, SIZE NOT ESTABLISHED (2026-12-18): `cz-draw` publishes its replay progress
+  less often** (`docs/perf-plan-macos-cz-draw.md` item 3). `Consume` did a release store of
+  `g_tail` after every non-run record, so the line moved between `cz-draw` and `cz-pump` on
+  every draw. Now a draw record publishes only when 4,096 dwords have passed since the last
+  publish; stores (the run-ahead table asks whether D has LANDED a store), interrupts,
+  swaps, shader binds and the end of every `Consume` still publish at once.
+  `CZ_SPLIT_PUBLISH_EVERY=1` is the control arm; the `[split]` line now prints `tail pub
+  N/frame`. Counters at ~10,500 draws: publishes 26,133 -> ~14,000 a frame, `wspace` 0 in
+  every run, run-ahead 10.8-11.1 in both arms, waits on our store 22.6-47.8 (control) and
+  31.3-37.6 (new), i.e. inside the control's own spread. Picture: 0 mismatches over 1,154
+  frames. **The campaign is not admissible for the size.** It was stopped after four runs
+  (the second new run cut short) on a loaded machine (a Virtualization.framework VM at
+  ~100% CPU, load average 5 -> 28 during the campaign). `an.py` at 10,000 draws read
+  `cz-draw` 8.58 -> 7.53 and wall 13.24 -> 9.81, but control run 1 held only 7 windows above
+  8,000 draws and the control wall carries ±1.1 ms; a −1.05 ms `cz-draw` change is several
+  times this item's whole profiled share (2.6%, ~0.18 ms), so it is load, not the item.
+  Kept because it passes the kill on paper, its correctness counters are clean and it has a
+  control arm; **owed: an idle-machine A/B/A**, with item 2's re-run. Not run here: the PM4
+  oracles and the A5 kernel-call gate (no Xenia captures on this machine). Logs:
+  `log_i3{base,new}{1,2}.txt`.
 - packaging (`.app`, bundled MoltenVK/SDL/ffmpeg, ad-hoc `codesign` AFTER strip — C.4);
 - the gates on this platform (C.5);
 - the XenonRecomp arm64 commit is LOCAL ONLY (Linux and the Mac's rsynced copy): a Mac
