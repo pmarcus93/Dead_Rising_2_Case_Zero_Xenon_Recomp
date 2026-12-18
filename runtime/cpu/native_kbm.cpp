@@ -110,6 +110,7 @@ extern "C" PPC_FUNC(__imp__sub_828053C8);
 extern "C" PPC_FUNC(__imp__sub_82805510);
 extern "C" PPC_FUNC(__imp__sub_828070E0);
 extern "C" PPC_FUNC(__imp__sub_82804AF8);
+extern "C" PPC_FUNC(__imp__sub_8246F9A8);
 
 namespace
 {
@@ -351,6 +352,10 @@ const char* GuestStr(uint8_t* base, uint32_t addr)
 // override fires 0 times even across 784k-resolve gameplay (0x8246F9A4 just before it
 // is a null word; both entries are dead). Two earlier shape-matched candidates
 // (sub_82471EA0, sub_8246F9A8-as-entry, sub_824676C0) were all dead for this reason.
+// RETRACTED 2026-12-18 for the current function bounds: a strong PPC_FUNC(sub_8246F9A8)
+// fires 16,384 times on the crowd route, once per two camera queries, and its r6
+// equals the caller-r31 capture on 32,768 of 32,768 queries. The entry is what the
+// capture now uses (t_camEntryR6 below); the bounds have changed since part 93.
 //
 // THE WORKING BYPASS. The camera keeps its object in r31 (non-volatile) and calls the
 // command query sub_82805510 FROM INSIDE ITSELF — and sub_82805510 DOES hook and fire.
@@ -362,6 +367,18 @@ const char* GuestStr(uint8_t* base, uint32_t addr)
 // as the base for its own clamped stick delta each frame, so our addition persists.
 // Offsets +0x40/+0x44 and r31=camera are read off 0x8246F9A8's own stfs stores.
 std::atomic<uint32_t> g_camObj{ 0 };
+
+// 2026-12-18, for XenonRecomp's non_volatile_as_local: the r31 capture above reads
+// the CALLER's r31 out of the shared context, and under that option the caller keeps
+// r31 in a C++ local that the context never sees. The camera function sets
+// `mr r31,r6` in its prologue, so the object is its fourth ARGUMENT, and r6 stays in
+// the context under every option. The entry hook below records r6 per thread; the
+// query hook reads it back. While r31 is still in the context, the query hook also
+// compares the two and counts (CZ_KBM_CAM_TRACE prints the tally), which is the check
+// that the entry hook fires at all: an earlier session recorded it firing 0 times.
+thread_local uint32_t t_camEntryR6 = 0;
+std::atomic<uint32_t> g_camEntryCalls{ 0 };
+std::atomic<uint32_t> g_camAgree{ 0 }, g_camDisagree{ 0 };
 
 
 bool GuestCall(PPCContext& ctx, uint8_t* base, uint32_t fnAddr, const char* what)
@@ -908,19 +925,42 @@ PPC_FUNC(sub_82805510)
     if ((ctx.r3.u32 == 216 || ctx.r3.u32 == 217) &&
         (uint32_t(ctx.lr) == 0x8246FA6C || uint32_t(ctx.lr) == 0x8246FA84))
     {
-        g_camObj.store(ctx.r31.u32, std::memory_order_relaxed);
-        if (getenv("CZ_KBM_CAM_TRACE"))
+        const uint32_t cam = t_camEntryR6;
+        g_camObj.store(cam, std::memory_order_relaxed);
+        static const bool trace = getenv("CZ_KBM_CAM_TRACE") != nullptr;
+#ifndef PPC_CONFIG_NON_VOLATILE_AS_LOCAL
+        if (trace)
+        {
+            const uint32_t n = (cam == ctx.r31.u32 ? g_camAgree : g_camDisagree)
+                                   .fetch_add(1, std::memory_order_relaxed) + 1;
+            if ((n & (n - 1)) == 0)   // powers of two
+                fprintf(stderr, "[camlook] entry-r6 vs caller-r31: %u agree, %u disagree "
+                        "(entry calls %u; last r6=%08X r31=%08X)\n",
+                        g_camAgree.load(), g_camDisagree.load(), g_camEntryCalls.load(),
+                        cam, ctx.r31.u32);
+        }
+#endif
+        if (trace)
         {
             static uint32_t last = 0;
-            if (ctx.r31.u32 != last)
+            if (cam != last)
             {
-                last = ctx.r31.u32;
+                last = cam;
                 fprintf(stderr, "[camlook] captured camera object %08X (from lr=%08X)\n",
-                        ctx.r31.u32, uint32_t(ctx.lr));
+                        cam, uint32_t(ctx.lr));
             }
         }
     }
     __imp__sub_82805510(ctx, base);
+}
+
+// The live camera update. Records its fourth argument (the camera object, `mr r31,r6`
+// in its prologue) for the query hook above; see t_camEntryR6.
+PPC_FUNC(sub_8246F9A8)
+{
+    t_camEntryR6 = ctx.r6.u32;
+    g_camEntryCalls.fetch_add(1, std::memory_order_relaxed);
+    __imp__sub_8246F9A8(ctx, base);
 }
 
 // The per-frame source PUBLISH (memcpy of the raw array into the EFFECTIVE

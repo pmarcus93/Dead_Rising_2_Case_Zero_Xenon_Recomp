@@ -62,6 +62,11 @@ CZ_RING_TRACE=1    the ring words once a second, incl. the MMIO dword we do NOT 
                    ratios: 0.9997 / 1.000 / 0.523 with walks==kicks==drains is the
                    healthy shape, `distinct=2` with `arms` frozen is a replay. It is
                    what retired the "~300x amplification" (gotchas 161-162)
+CZ_SETTINGS_FILE=path  read AND write this settings file instead of the player's
+                   cz_settings.txt (2026-12-18). For A/B runs that need fixed VSync /
+                   MSAA / detail: the earlier macOS runs edited the player's file and
+                   restored it after, and a run that dies in between leaves them on
+                   bench settings. Printed once at startup
 CZ_FPS_CAP=N       **THE FRAME RATE CAP. THE DEFAULT IS 60 fps AS OF PART 49**, on the
                    operator's instruction after they played the whole map on it;
                    `CZ_FPS_CAP=30` is the same-binary control arm and restores the
