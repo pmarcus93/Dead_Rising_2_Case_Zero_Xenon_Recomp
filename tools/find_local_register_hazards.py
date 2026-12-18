@@ -58,7 +58,21 @@ the positive control from the image itself (the r12-based ladders must be flagge
 under non_argument). A check that has never fired has not been shown able to fire
 (gotcha 30).
 
+NON_ARGUMENT + NON_VOLATILE (step 2) ARE GATED DIFFERENTLY. Their hazards are real
+(__finally blocks take their parent's frame in r12, split halves continue with the
+other half's registers), so "zero hazards" is not reachable. Instead our XenonRecomp
+patch syncs the boundary of the functions that need it, and this tool SOLVES that list
+(see "The sync solver" below): `--emit-sync` writes config/local_sync.toml, and the
+default run fails if the committed list differs from a fresh solve or if any read
+cannot be synced (a value left by an indirect call). Kernel imports are benign.
+
+Run every check on an OPTIONS-OFF ppc/, which tools/gen_ppc_options_off.sh produces.
+
 USAGE
+    tools/gen_ppc_options_off.sh /tmp/cz_ppc_off
+    python3 tools/find_local_register_hazards.py --ppc /tmp/cz_ppc_off   # the gate
+    python3 tools/find_local_register_hazards.py --ppc /tmp/cz_ppc_off --emit-sync
+    python3 tools/find_local_register_hazards.py --ppc /tmp/cz_ppc_off --emit-sync /tmp/x.toml --why sub_X
     python3 tools/find_local_register_hazards.py                  # options enabled in config
     python3 tools/find_local_register_hazards.py --groups cr,ctr,xer,reserved,msr
     python3 tools/find_local_register_hazards.py --groups all --examples 20
@@ -136,6 +150,48 @@ SAVE_V = re.compile(r"simde_mm_store_si128\(\(simde__m128i\*\)\(base \+ \(\(ctx\
                     r"simde_mm_shuffle_epi8\(simde_mm_load_si128\(\(simde__m128i\*\)ctx\.(v\d+)\.u8\)")
 
 
+# Vector stack saves come in several encodings (stvx128, and stvlx128/stvrx128 that the
+# recompiler expands into a byte loop over `ea`), so they are recognised from the
+# INSTRUCTION, which every statement of it carries as its comment: a vector store whose
+# address is r1 + rK or r12 + rK is a save of the caller's register.
+VSAVE_INSN = re.compile(r"^stv\w*x(?:128)? (v\d+),(?:r1|r12),r\d+$")
+
+
+ELEM_W = re.compile(r"^ctx\.(v\d+)\.(u32|s32|f32|u16|s16|u8|s8)\[(\d+)\] = (.*)$")
+ELEM_BYTES = {"u32": 4, "s32": 4, "f32": 4, "u16": 2, "s16": 2, "u8": 1, "s8": 1}
+
+
+def whole_vector_writes(stmts, comments):
+    """{stmt index: unit} for element writes that, together with the other statements
+    of the SAME instruction, write every element of the register (vslw128 and friends
+    are emitted one element per statement). Each such write is a full definition: it
+    does not read the register's old value, unless its right-hand side does."""
+    out = {}
+    k, n = 0, len(stmts)
+    while k < n:
+        j = k
+        while j + 1 < n and comments[j + 1] == comments[k] and comments[k]:
+            j += 1
+        cover = defaultdict(set)
+        for i in range(k, j + 1):
+            m = ELEM_W.match(stmts[i])
+            if m:
+                cover[(m.group(1), m.group(2))].add(int(m.group(3)))
+        for (reg, typ), idx in cover.items():
+            if len(idx) * ELEM_BYTES[typ] == 16:
+                for i in range(k, j + 1):
+                    m = ELEM_W.match(stmts[i])
+                    if m and m.group(1) == reg and f"ctx.{reg}." not in m.group(4):
+                        out[i] = BIT[reg]
+        k = j + 1
+    return out
+
+
+def save_units(comment):
+    m = VSAVE_INSN.match(comment or "")
+    return BIT[m.group(1)] if m and m.group(1) in NONVOL_UNITS else 0
+
+
 def ref_units(reg, sub):
     """The units one `ctx.<reg>[.<sub>]` reference touches."""
     if reg.startswith("cr"):
@@ -193,6 +249,9 @@ def classify(stmt):
 
 def _classify(stmt):
     s = stmt.strip()
+    # `subfe rD,rA,rA` computes ~rA + rA + CA = all ones + CA: rA's value cannot matter
+    s = re.sub(r"~ctx\.(r\d+)\.(u32|u64) \+ ctx\.\1\.\2", "ALLONES", s)
+    s = re.sub(r"ALLONES < ~ctx\.r\d+\.(?:u32|u64)", "false", s)   # its carry: never
     reads = writes = 0
 
     m = re.match(r"ctx\.(cr[0-7])\.(compare|setFromMask)\b", s)
@@ -228,7 +287,10 @@ def _classify(stmt):
             if lm:
                 units = mask(ref_units(lm.group(1), lm.group(2)))
                 writes |= units
-                partial = bool(lm.group(3)) or (lm.group(1).startswith("v") and lm.group(2) not in ("u8",))
+                # `ctx.v63 = vTemp;` assigns the whole register; `ctx.v63.u32[2] = ...` is
+                # one element (whole_vector_writes handles a complete set of those)
+                partial = bool(lm.group(3)) or (lm.group(1).startswith("v")
+                                                and lm.group(2) not in (None, "u8"))
                 if op != "=" or partial:
                     reads |= units
                 for r in REF.finditer(rhs):
@@ -335,6 +397,9 @@ def analyse(fn, tracked):
     if n == 0:
         return [], []
     cls = [classify(s) for s in fn.stmts]
+    for i, b in whole_vector_writes(fn.stmts, fn.comments).items():
+        r, w, c, sv = cls[i]
+        cls[i] = (r & ~b, w, c, sv)
     undef_in = [0] * n   # H1: may be unwritten since entry
     stale_in = [0] * n   # H2: may be untouched since a call
     seen = [False] * n
@@ -359,12 +424,263 @@ def analyse(fn, tracked):
         if not seen[k]:
             continue
         r = cls[k][0] & tracked
-        r1 = r & ~cls[k][3]   # a stack save of a non-volatile is not a use (see SAVE_GF)
+        r1 = r & ~cls[k][3] & ~save_units(fn.comments[k])   # a stack save is not a use
         if r1 & undef_in[k]:
             h1.append((k, r1 & undef_in[k]))
         if r & stale_in[k]:
             h2.append((k, r & stale_in[k]))
     return h1, h2
+
+
+# ---------------------------------------------------------------------------------
+# The sync solver, for non_argument_as_local + non_volatile_as_local.
+#
+# Some functions really do take a value in a register the ABI says they cannot
+# (a __finally block gets its parent's frame in r12 and reads the parent's r30/r31;
+# a split function's second half continues with the first half's registers). For
+# those, XenonRecomp's local_sync list (our patch) makes the BOUNDARY exact: a caller
+# stores its locals for the callee's `regs` into ctx.spill before the call, the
+# callee starts those locals from ctx.spill, writes its `out` registers back to
+# ctx.spill on every exit, and the caller reloads `out` after the call. Everything
+# else keeps the fast locals.
+#
+# The list is solved, not written by hand. Starting from nothing, repeat until stable:
+#   * a function that reads a unit before writing it (H1) gets that unit in `regs`;
+#   * a read of a volatile unit after a call to C, not rewritten since (H2), puts the
+#     unit in C's `out` (C's own write must reach the caller);
+#   * a function with a unit in `out` must not let a callee be the last writer of it
+#     without syncing: the exit check is H2 applied at every exit, attributed the
+#     same way;
+#   * a call to a listed function reads its `regs` (H1 in the caller) and makes its
+#     `out` exact (not stale) after the call.
+# An H2 read whose stale value comes from an INDIRECT call cannot be synced and is a
+# hazard; one from a kernel import is benign (host code never writes guest r0, r2,
+# r11, r12, f0 or v32-v63) and is counted.
+# ---------------------------------------------------------------------------------
+SYNC_PATH = os.path.join(REPO, "config", "local_sync.toml")
+SYNC_TRACKED = None   # set in solve_sync
+DIRECT = re.compile(r"\b(sub_[0-9A-F]{8})\(ctx, base\);")
+
+
+class SFunc:
+    __slots__ = ("name", "cls", "succ", "pred", "callee", "exit", "insn")
+
+
+def compact(fn):
+    sf = SFunc()
+    sf.name = fn.name
+    n = len(fn.stmts)
+    sf.cls, sf.callee, sf.exit = [], [], []
+    whole = whole_vector_writes(fn.stmts, fn.comments)
+    for k, st in enumerate(fn.stmts):
+        r, w, call, saves = classify(st)
+        r &= ~whole.get(k, 0)
+        callee = None
+        if call:
+            m = DIRECT.search(st)
+            if m:
+                callee = m.group(1)
+            elif "PPC_CALL_INDIRECT_FUNC" in st:
+                callee = "*indirect"
+            elif re.search(r"\b__(save|rest)\w*\(ctx, base\)", st):
+                callee = None          # elided under non_volatile_as_local
+                call = False
+            elif "__imp__" in st:
+                callee = "*import"
+            else:
+                callee = "*unknown"
+        saves |= save_units(fn.comments[k])
+        sf.cls.append((r & SYNC_TRACKED, w & SYNC_TRACKED, r & ~saves & SYNC_TRACKED))
+        sf.callee.append(callee)
+        sf.exit.append(("return;" in st) or (not fn.succ[k] and "unreachable" not in st))
+    sf.insn = fn.comments
+    sf.succ = fn.succ
+    sf.pred = [[] for _ in range(n)]
+    for k, ss in enumerate(fn.succ):
+        for j in ss:
+            sf.pred[j].append(k)
+    return sf
+
+
+def sync_analyse(sf, sync):
+    """One function under the current sync table. Returns (new_regs, h2_reads, exit_reads)
+    where h2_reads/exit_reads are lists of (stmt, units, inclusive) to attribute."""
+    vol = VOLATILE & SYNC_TRACKED
+    n = len(sf.cls)
+    if n == 0:
+        return 0, [], []
+    own = sync.get(sf.name)
+    own_regs, own_out = own if own else (0, 0)
+
+    def effect(k):
+        r, w, r1 = sf.cls[k]
+        c = sf.callee[k]
+        if c is None:
+            return r1, w, 0, 0
+        if c in sync:
+            cr, co = sync[c]
+            # the call reads the callee's regs; its out comes back exact (not stale)
+            return r1 | cr, w, vol & ~co, co
+        return r1, w, vol, 0
+
+    undef_in = [0] * n
+    stale_in = [0] * n
+    seen = [False] * n
+    undef_in[0] = SYNC_TRACKED & ~own_regs
+    seen[0] = True
+    work = [0]
+    eff = [effect(k) for k in range(n)]
+    while work:
+        k = work.pop()
+        _, w, clob, fresh = eff[k]
+        u = undef_in[k] & ~w
+        st = (stale_in[k] & ~w & ~fresh) | clob
+        for j in sf.succ[k]:
+            nu = undef_in[j] | u
+            ns = stale_in[j] | st
+            if not seen[j] or nu != undef_in[j] or ns != stale_in[j]:
+                undef_in[j], stale_in[j], seen[j] = nu, ns, True
+                work.append(j)
+    need = 0
+    h2, ex = [], []
+    for k in range(n):
+        if not seen[k]:
+            continue
+        r1, w, clob, fresh = eff[k]
+        need |= r1 & undef_in[k]
+        rr = sf.cls[k][0] & vol
+        if sf.callee[k] in sync:
+            rr |= sync[sf.callee[k]][0] & vol
+        if rr & stale_in[k]:
+            h2.append((k, rr & stale_in[k], False))
+        if own_out and sf.exit[k]:
+            post = (stale_in[k] & ~w & ~fresh) | clob
+            if post & own_out:
+                ex.append((k, post & own_out, True))
+    return need & ~own_regs, h2, ex
+
+
+def attribute(sf, sync, k, units, inclusive):
+    """The callees whose call left `units` stale at statement k. {callee: units}"""
+    out = defaultdict(int)
+    seen = set()
+    work = [(k, units)] if inclusive else [(p, units) for p in sf.pred[k]]
+    while work:
+        j, u = work.pop()
+        if (j, u) in seen or not u:
+            continue
+        seen.add((j, u))
+        r, w, _ = sf.cls[j]
+        c = sf.callee[j]
+        if c is not None:
+            fresh = sync[c][1] if c in sync else 0
+            hit = u & ~fresh
+            if hit:
+                out[c] |= hit
+            u = 0   # a call ends the walk: it is either the culprit or (synced) exact
+        else:
+            u &= ~w
+        if u:
+            work.extend((p, u) for p in sf.pred[j])
+    return out
+
+
+def solve_sync(files, log=print):
+    global SYNC_TRACKED
+    SYNC_TRACKED = GROUPS["nonarg"] | GROUPS["nonvol"]
+    funcs = {}
+    callers = defaultdict(set)
+    for p in files:
+        for fn in parse_functions(p):
+            if fn.name.startswith(("__save", "__rest")):
+                continue
+            sf = compact(fn)
+            funcs[sf.name] = sf
+            for c in sf.callee:
+                if c and not c.startswith("*"):
+                    callers[c].add(sf.name)
+    log(f"sync solver: {len(funcs)} functions")
+    sync = {}            # name -> [regs, out]
+    why = {}             # (name, "regs"|"out") -> the first reason, for --why
+    bad = defaultdict(int)   # unresolvable: (function, kind) -> units
+    benign = 0
+    dirty = set(funcs)
+    rounds = 0
+    while dirty:
+        rounds += 1
+        changed = set()
+        bad.clear()
+        benign = 0
+        for name in sorted(dirty):
+            sf = funcs[name]
+            need, h2, ex = sync_analyse(sf, sync)
+            if need:
+                e = sync.setdefault(name, [0, 0])
+                e[0] |= need
+                changed.add(name)
+                why.setdefault((name, "regs"), f"reads {units_str(need)} before writing it")
+            for k, units, inc in h2 + ex:
+                for c, u in attribute(sf, sync, k, units, inc).items():
+                    if c == "*import":
+                        benign += 1
+                    elif c.startswith("*"):
+                        bad[(name, c)] |= u
+                    elif c in funcs:
+                        e = sync.setdefault(c, [0, 0])
+                        if u & ~e[1]:
+                            e[1] |= u
+                            changed.add(c)
+                            why.setdefault((c, "out"), f"{name} {'returns with' if inc else 'reads'} "
+                                           f"{units_str(u)} left by it (stmt {k}: {sf_line(funcs, name, k)})")
+        # everything whose view of the table changed: the changed functions and their callers
+        dirty = set()
+        for c in changed:
+            dirty.add(c)
+            dirty |= callers.get(c, set())
+        log(f"  round {rounds}: {len(changed)} changed, {len(sync)} listed")
+    solve_sync.why = why
+    return sync, dict(bad), benign, funcs
+
+
+def sf_line(funcs, name, k):
+    return getattr(funcs[name], "insn", [""] * (k + 1))[k]
+
+
+def write_sync(path, sync):
+    with open(path, "w") as fh:
+        fh.write("# GENERATED by tools/find_local_register_hazards.py --emit-sync from a ppc/\n"
+                 "# generated with the register options OFF. Do not edit: regenerate.\n"
+                 "#\n"
+                 "# XenonRecomp's local_sync list (our patch, docs/register-locals.md): for each\n"
+                 "# function, the guest registers whose value must cross its call boundary even\n"
+                 "# though non_argument/non_volatile_as_local keep them in C++ locals. `regs` are\n"
+                 "# stored by the caller and loaded by the callee; `out` are written back by the\n"
+                 "# callee and reloaded by the caller.\n\n")
+        for name in sorted(sync):
+            regs, out = sync[name]
+            fh.write(f'[[local_sync]]\naddress = 0x{name[4:]}\n'
+                     f'regs = [{", ".join(chr(34) + u + chr(34) for u in UNITS if (regs | out) & BIT[u])}]\n'
+                     f'out = [{", ".join(chr(34) + u + chr(34) for u in UNITS if out & BIT[u])}]\n\n')
+
+
+def read_sync(path):
+    sync = {}
+    if not os.path.exists(path):
+        return None
+    cur = None
+    for line in open(path):
+        m = re.match(r"address = 0x([0-9A-F]+)", line)
+        if m:
+            cur = "sub_" + m.group(1)
+            sync[cur] = [0, 0]
+        m = re.match(r"(regs|out) = \[(.*)\]", line)
+        if m and cur:
+            v = mask(x.strip().strip('"') for x in m.group(2).split(",") if x.strip())
+            sync[cur][0 if m.group(1) == "regs" else 1] = v
+    # the file stores regs as regs|out; normalise to the solver's form
+    for k, (r, o) in sync.items():
+        sync[k] = [r & ~o, o]
+    return sync
 
 
 def msr_check(fn):
@@ -430,13 +746,14 @@ def enabled_groups_from_config():
     return groups
 
 
-def self_test():
+def self_test(ppc):
     """Known-answer functions. Each must produce exactly the stated hazards."""
     def fn_from(src):
         f = Func()
         f.name, f.file = "t", "t"
-        f.stmts = [l.strip() for l in src.strip().split("\n") if l.strip() and not l.strip().startswith("//")]
-        f.comments = [""] * len(f.stmts)
+        rows = [l.strip() for l in src.strip().split("\n") if l.strip() and not l.strip().startswith("//")]
+        f.stmts = [r.split("  //@ ")[0] for r in rows]
+        f.comments = [r.split("  //@ ")[1] if "  //@ " in r else "" for r in rows]
         build_cfg(f)
         return f
     cases = [
@@ -490,6 +807,31 @@ def self_test():
             simde_mm_store_ps(ctx.v31.f32, simde_mm_mul_ps(simde_mm_load_ps(ctx.v1.f32), simde_mm_load_ps(ctx.v2.f32)));
             simde_mm_store_ps(ctx.v3.f32, simde_mm_load_ps(ctx.v31.f32));
             return;""", 0, 0),
+        ("stvlx128 stack save of v64 is not a use", "nonvol", """
+            ea = ctx.r1.u32 + ctx.r6.u32;  //@ stvlx128 v64,r1,r6
+            for (size_t i = 0; i < (16 - (ea & 0xF)); i++)  //@ stvlx128 v64,r1,r6
+            PPC_STORE_U8(ea + i, ctx.v64.u8[15 - i]);  //@ stvlx128 v64,r1,r6
+            return;""", 0, 0),
+        ("stvlx128 of v64 to the heap is a use", "nonvol", """
+            ea = ctx.r3.u32 + ctx.r6.u32;  //@ stvlx128 v64,r3,r6
+            PPC_STORE_U8(ea, ctx.v64.u8[15]);  //@ stvlx128 v64,r3,r6
+            return;""", 1, 0),
+        ("vslw128 element-wise full write is not a read", "nonarg", """
+            simde_mm_store_si128((simde__m128i*)ctx.v60.u8, simde_mm_set1_epi32(int(0xFFFFFFFF)));
+            ctx.v57.u32[0] = ctx.v60.u32[0] << (ctx.v60.u8[0] & 0x1F);  //@ vslw128 v57,v60,v60
+            ctx.v57.u32[1] = ctx.v60.u32[1] << (ctx.v60.u8[4] & 0x1F);  //@ vslw128 v57,v60,v60
+            ctx.v57.u32[2] = ctx.v60.u32[2] << (ctx.v60.u8[8] & 0x1F);  //@ vslw128 v57,v60,v60
+            ctx.v57.u32[3] = ctx.v60.u32[3] << (ctx.v60.u8[12] & 0x1F);  //@ vslw128 v57,v60,v60
+            simde_mm_store_ps(ctx.v3.f32, simde_mm_load_ps(ctx.v57.f32));
+            return;""", 0, 0),
+        ("whole-struct vector assignment is a full write", "nonarg", """
+            ctx.v63 = vTemp;
+            simde_mm_store_ps(ctx.v3.f32, simde_mm_load_ps(ctx.v63.f32));
+            return;""", 0, 0),
+        ("one element written is still a read", "nonarg", """
+            ctx.v57.u32[0] = ctx.v3.u32[0];  //@ vinsert v57
+            simde_mm_store_ps(ctx.v3.f32, simde_mm_load_ps(ctx.v57.f32));
+            return;""", 1, 0),
         ("caller's r31 stored to the heap", "nonvol", """
             PPC_STORE_U32(ctx.r3.u32 + 8, ctx.r31.u32);
             return;""", 1, 0),
@@ -509,7 +851,7 @@ def self_test():
         bad += not ok
         print(f"  {'ok  ' if ok else 'FAIL'} {name}: H1 {len(h1)} (want {e1}), H2 {len(h2)} (want {e2})")
     # the image's own positive control
-    files = sorted(glob.glob(os.path.join(REPO, "ppc", "ppc_recomp.*.cpp")))
+    files = sorted(glob.glob(os.path.join(ppc, "ppc_recomp.*.cpp")))
     flagged = 0
     found = 0
     for p in files:
@@ -525,7 +867,8 @@ def self_test():
                     flagged += 1
     ok = found > 0 and flagged == found
     bad += not ok
-    print(f"  {'ok  ' if ok else 'FAIL'} image control: {flagged} of {found} r12-based ladders flagged under nonarg")
+    print(f"  {'ok  ' if ok else 'FAIL'} image control: {flagged} of {found} r12-based ladders flagged under nonarg"
+          + ("" if ok else f" (needs an OPTIONS-OFF ppc/: --ppc, tools/gen_ppc_options_off.sh; read {ppc})"))
     return bad == 0
 
 
@@ -538,25 +881,77 @@ def main():
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--list", metavar="FILE",
                     help="write one line per flagged function: name kind units")
+    ap.add_argument("--emit-sync", metavar="FILE", nargs="?", const=SYNC_PATH,
+                    help="solve the local_sync list and write it (default config/local_sync.toml)")
+    ap.add_argument("--why", metavar="FUNC", action="append", default=[],
+                    help="with --emit-sync: print why FUNC is listed, following out-chains")
     ap.add_argument("--no-accept", action="store_true",
                     help="ignore config/local_register_accepted.txt (show everything)")
     args = ap.parse_args()
 
     if args.self_test:
         print("self-test:")
-        sys.exit(0 if self_test() else 1)
+        sys.exit(0 if self_test(args.ppc) else 1)
+
+    files = sorted(glob.glob(os.path.join(args.ppc, "ppc_recomp.*.cpp")),
+                   key=lambda p: int(re.search(r"\.(\d+)\.cpp$", p).group(1)))
+    if args.emit_sync:
+        sync, bad, benign, _ = solve_sync(files)
+        write_sync(args.emit_sync, {k: v for k, v in sync.items()})
+        for fname in args.why:
+            seen = set()
+            while fname and fname not in seen:
+                seen.add(fname)
+                nxt = None
+                for kind in ("regs", "out"):
+                    r = solve_sync.why.get((fname, kind))
+                    if r:
+                        print(f"  why {fname} {kind}: {r}")
+                        if kind == "out":
+                            nxt = r.split()[0]
+                fname = nxt
+        print(f"wrote {len(sync)} entries to {args.emit_sync}; kernel-import H2 reads (benign): {benign}")
+        for (name, c), u in sorted(bad.items()):
+            print(f"  UNRESOLVABLE: {name} reads {units_str(u)} left by an {c[1:]} call")
+        sys.exit(1 if bad else 0)
 
     groups = (args.groups.split(",") if args.groups else enabled_groups_from_config())
     if "all" in groups:
         groups = list(GROUPS) + ["msr"]
+    print(f"groups: {','.join(groups) or '(none)'}")
+    sync_failures = 0
+    if "nonarg" in groups or "nonvol" in groups:
+        # These two are gated by the solved local_sync list, not by "no hazards": the
+        # hazards are real and the list is what makes them exact. The gate is that the
+        # committed list equals a fresh solve, and that nothing is unresolvable.
+        if not {"nonarg", "nonvol"} <= set(groups):
+            sys.exit("nonarg and nonvol must be checked together (see the module docstring)")
+        sync, bad, benign, _ = solve_sync(files, log=lambda *a: None)
+        committed = read_sync(SYNC_PATH)
+        print(f"local_sync: solved {len(sync)} functions; committed {SYNC_PATH}: "
+              f"{'MISSING' if committed is None else len(committed)}")
+        if committed is None:
+            sync_failures += 1
+        else:
+            solved = {k: [v[0] & ~v[1], v[1]] for k, v in sync.items()}
+            for name in sorted(set(solved) | set(committed)):
+                a, b = solved.get(name), committed.get(name)
+                if a != b:
+                    sync_failures += 1
+                    if sync_failures <= args.examples:
+                        print(f"  STALE {name}: solved {a and (units_str(a[0]), units_str(a[1]))} "
+                              f"committed {b and (units_str(b[0]), units_str(b[1]))}")
+            if sync_failures:
+                print(f"  {sync_failures} entries differ: regenerate with --emit-sync and review the diff")
+        for (name, c), u in sorted(bad.items()):
+            print(f"  UNRESOLVABLE: {name} reads {units_str(u)} left by an {c[1:]} call")
+            sync_failures += 1
+        groups = [g for g in groups if g not in ("nonarg", "nonvol")]
     tracked = 0
     for g in groups:
         if g != "msr":
             tracked |= GROUPS[g]
-    print(f"groups: {','.join(groups) or '(none)'}")
 
-    files = sorted(glob.glob(os.path.join(args.ppc, "ppc_recomp.*.cpp")),
-                   key=lambda p: int(re.search(r"\.(\d+)\.cpp$", p).group(1)))
     if not files:
         sys.exit(f"no ppc/ppc_recomp.*.cpp under {args.ppc}")
 
@@ -643,6 +1038,7 @@ def main():
         with open(args.list, "w") as fh:
             for (name, kind), m in sorted(listing.items()):
                 fh.write(f"{name} {kind} {units_str(m)}\n")
+    total += sync_failures
     print(f"\n{'CLEAN' if total == 0 else 'HAZARDS'}: {total}")
     sys.exit(0 if total == 0 else 1)
 
