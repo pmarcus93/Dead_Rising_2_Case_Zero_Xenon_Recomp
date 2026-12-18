@@ -114,7 +114,8 @@ BCTR = 0x4E800420
 
 
 def read_coverage(path):
-    """Return {start: end} for every function in a Xenia coverage trace.
+    """Return {start: last} for every function in a Xenia coverage trace, where
+    `last` is the address of its final instruction (inclusive; see main()).
 
     The file is a preallocated buffer (32 MiB here) zero-padded past the real
     data, so we trim the zero tail first. Records are little-endian; a valid one
@@ -355,7 +356,12 @@ def main():
         if in_ladder(start):
             skipped_ladder += 1
             continue
-        size = end - start
+        # Xenia's record carries the address of the function's LAST instruction
+        # (inclusive), not one past it. `end - start` dropped that instruction, which
+        # is almost always the blr/b/bctr, so every function this tool added and no
+        # later tool widened fell off its end into the next function's code (81 of
+        # them, memset's tail among them: docs/open-items.md 0zm). +4 includes it.
+        size = end - start + 4
         # A function must be a sane, word-aligned, in-image extent. Anything
         # else means Xenia's bounds and ours disagree about what this even is.
         if size <= 0 or size % 4 or size > 0x20000 or word(start) is None:
