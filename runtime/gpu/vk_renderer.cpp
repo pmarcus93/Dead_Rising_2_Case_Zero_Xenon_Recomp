@@ -16512,12 +16512,20 @@ void Pace_Collect()
         }
         P.lastActualNs = a;
     }
-    if (P.presented >= 1200)
+    // ONE WINDOW PER FRAME CAP: a window that straddles a cap change mixes two
+    // distributions and reads as bad pacing whatever either was. A change closes the
+    // window early (marked partial) and the next one starts clean; each line names the
+    // cap it measured.
+    static int windowCapUs = 0;
+    const int capUs = Vd_VblankPeriodUs();
+    const bool capChanged = windowCapUs && capUs != windowCapUs;
+    if (P.presented >= 1200 || (capChanged && P.presented))
     {
         const double k = 100.0 / double(P.presented);
-        fprintf(stderr, "[pace] %llu presents, gap in refreshes: 1:%.1f%% 2:%.1f%% "
-                        "3:%.1f%% 4:%.1f%% 5:%.1f%% 6+:%.1f%% | scheduled %llu, "
+        fprintf(stderr, "[pace] cap %.0f fps%s: %llu presents, gap in refreshes: 1:%.1f%% "
+                        "2:%.1f%% 3:%.1f%% 4:%.1f%% 5:%.1f%% 6+:%.1f%% | scheduled %llu, "
                         "rebased %llu\n",
+                500000.0 / double(windowCapUs), capChanged ? " (partial, cap changed)" : "",
                 (unsigned long long)P.presented, P.hist[0] * k, P.hist[1] * k,
                 P.hist[2] * k, P.hist[3] * k, P.hist[4] * k, P.hist[5] * k,
                 (unsigned long long)P.scheduled, (unsigned long long)P.rebases);
@@ -16526,6 +16534,7 @@ void Pace_Collect()
         for (uint64_t& h : P.hist)
             h = 0;
     }
+    windowCapUs = capUs;
 }
 
 // PRESENT PACING (macOS). The frame cap is a CPU timer (gpu/vd.cpp) that knows nothing
