@@ -189,18 +189,24 @@ switch_table_file_path = "CaseZero_switch_tables.toml"
 #
 #   skip_lr               OFF: 63 reads of ctx.lr in our hooks (co-op, camera, rumble)
 #                         identify callers by it.
-#   non_argument_as_local OFF until non_volatile_as_local: __savefpr/__savevmx take
-#                         their address in r12, and only non_volatile elides them.
-#   non_volatile_as_local OFF until native_kbm's camera capture stops reading the
-#                         caller's r31 from ctx.
+#   non_argument_as_local and non_volatile_as_local go TOGETHER: __savefpr/__savevmx
+#                         take their address in r12, and only non_volatile elides them.
+#                         The functions that really do take a register from their
+#                         caller (__finally blocks get the parent's frame in r12 and
+#                         read its r30/r31; split-function halves; vector helpers
+#                         that keep v57-v63 across a call) are in local_sync_file_path,
+#                         SOLVED by `find_local_register_hazards.py --emit-sync` on an
+#                         options-off ppc/: the boundary is exact for those, locals
+#                         everywhere else (our XenonRecomp patch; docs/register-locals.md).
 skip_lr = false
 skip_msr = true
 ctr_as_local = true
 xer_as_local = true
 reserved_as_local = true
 cr_as_local = true
-non_argument_as_local = false
-non_volatile_as_local = false
+non_argument_as_local = true
+non_volatile_as_local = true
+local_sync_file_path = "local_sync.toml"
 
 # Register save/restore helpers, found by `tools/find_save_restore.py` (byte-pattern
 # scan of the loaded image, 2026-08-04). Sizes verified against XenonRecomp's own
