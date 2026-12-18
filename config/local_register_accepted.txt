@@ -1,0 +1,26 @@
+# Functions tools/find_local_register_hazards.py flags, ACCEPTED as unreachable.
+#
+# Each line: <function> <groups the acceptance covers> <reason>. A hazard in a listed
+# function for a listed group is reported as accepted instead of failing the gate.
+# Every function here MUST carry a tripwire in runtime/cpu/local_register_tripwires.cpp
+# (the tool checks), so "unreachable" is a claim a run can refute out loud instead of a
+# silent wrong value.
+#
+# How each was judged (2026-12-18, on a ppc/ generated with every *_as_local OFF):
+#   * no direct caller in the generated code other than another entry on this list;
+#   * no 32-bit data word in the loaded image equal to its address;
+#   * no lis/addi (or lis/ori) pair in .text that builds its address;
+#   * for a DUPLICATE, its address is also a plain label inside the real function
+#     named in the reason, so the code still runs there, as a goto, with that
+#     function's own locals.
+# The data-word search fires on known entries (the display-list interpreter
+# 827D5B18, the Draw Thread root 827D3898); the lis/addi search fires on the audio
+# thread root 82883580.
+
+sub_821C75C8  cr,ctr,xer,reserved  duplicate of loc_821C75C8 inside sub_821C7538 (config override, coverage-recovered)
+sub_827D5BF4  cr,ctr,xer,reserved  duplicate of loc_827D5BF4 inside sub_827D5B18, the display-list interpreter (config override)
+sub_8280FDE8  cr,ctr,xer,reserved  duplicate of the memcpy byte-head loop inside sub_8280FDD8; entered mid-loop with ctr live
+sub_8280FDFC  cr,ctr,xer,reserved  duplicate of loc_8280FDFC inside sub_8280FDD8 (memcpy)
+sub_82810280  cr,ctr,xer,reserved  duplicate of the memset byte-head loop inside sub_82810270; entered mid-loop with ctr live
+sub_8281028C  cr,ctr,xer,reserved  duplicate of loc_8281028C inside sub_82810270 (memset)
+sub_82991EA0  cr,ctr,xer,reserved  setjmp-shaped context save (mfcr of every CR field into a buffer); nothing in the image references it

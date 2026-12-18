@@ -16,6 +16,9 @@
 #if !defined(_WIN32)
 #include <pthread.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#endif
 #else
 #include <windows.h>
 #endif
@@ -276,7 +279,7 @@ void GuestThread::PinHostByName(const char* name)
 
 double GuestThread::CpuSecondsOf(const char* name)
 {
-#if defined(__linux__) || defined(_WIN32)
+#if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
     std::thread::native_handle_type h;
     {
         std::lock_guard lk(g_hostThreadMutex);
@@ -303,6 +306,18 @@ double GuestThread::CpuSecondsOf(const char* name)
     if (clock_gettime(cid, &ts) != 0)
         return -1.0;
     return double(ts.tv_sec) + 1e-9 * double(ts.tv_nsec);
+#elif defined(__APPLE__)
+    // macOS has no pthread_getcpuclockid; the Mach thread's basic info carries its
+    // user and system time (microsecond resolution, ample over a 5 s [fps] window).
+    // Without this the guest main/draw columns read -1 on a Mac, which is the column
+    // a guest-side change (the recompiler's register locals) is measured by.
+    const mach_port_t mt = pthread_mach_thread_np(h);
+    thread_basic_info_data_t info{};
+    mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+    if (thread_info(mt, THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info), &count) != KERN_SUCCESS)
+        return -1.0;
+    return double(info.user_time.seconds + info.system_time.seconds)
+         + 1e-6 * double(info.user_time.microseconds + info.system_time.microseconds);
 #else
     (void)name;
     return -1.0;

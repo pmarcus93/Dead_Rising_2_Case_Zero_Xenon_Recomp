@@ -198,6 +198,9 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
                                                       : "the write-combined/uncached views";
         n = Append(b, int(sizeof b), n, "faulting GUEST address %08X  (%s)\n", guest, where);
     }
+#ifndef PPC_CONFIG_CTR_AS_LOCAL
+    // Under ctr_as_local the recompiled code keeps ctr in a C++ local, so the reporter
+    // cannot see it and this null-indirect-call test is not available.
     else if (g_ppcContext && g_ppcContext->ctr.u32 == 0)
     {
         // Do NOT say "host-side bug" here. When ctr is zero the process jumps to host
@@ -211,6 +214,7 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
                       "the faulting address is outside the guest space, but ctr is 0 — "
                       "read it as a null indirect call, not as a host bug\n");
     }
+#endif
     else
     {
         n = Append(b, int(sizeof b), n,
@@ -293,6 +297,13 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
         Bye();
     }
 
+#ifdef PPC_CONFIG_CTR_AS_LOCAL
+    // ctr_as_local: the recompiled code keeps ctr in a C++ local, so neither its value
+    // nor the null-indirect-call tests below are available. Say so rather than print
+    // a zero that reads as "null function pointer".
+    n = Append(b, int(sizeof b), n, "lr=%08X ctr=(local, not visible) r1(sp)=%08X r13(pcr)=%08X\n",
+                  uint32_t(ctx->lr), ctx->r1.u32, ctx->r13.u32);
+#else
     const uint32_t ctr = ctx->ctr.u32;
     n = Append(b, int(sizeof b), n, "lr=%08X ctr=%08X r1(sp)=%08X r13(pcr)=%08X\n",
                   uint32_t(ctx->lr), ctr, ctx->r1.u32, ctx->r13.u32);
@@ -339,6 +350,7 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
                       ctr, uint32_t(PPC_IMAGE_BASE),
                       uint32_t(PPC_IMAGE_BASE + PPC_IMAGE_SIZE));
     }
+#endif // PPC_CONFIG_CTR_AS_LOCAL
 
     // A fault ON 0xC0000002 or just past it is the signature of an unimplemented
     // import being asked for a pointer rather than an NTSTATUS — gotcha 42, written
@@ -356,18 +368,45 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
     }
 
     // PPCContext declares the registers as named members (r3 first, for the host
-    // ABI), not an array, so list them.
+    // ABI), not an array, so list them. Under XenonRecomp's non_argument_as_local /
+    // non_volatile_as_local some of them are C++ locals of the faulting function and
+    // are not in the context at all: those print as "(local)", never as a value.
+#ifdef PPC_CONFIG_NON_ARGUMENT_AS_LOCAL
+#define CZ_NA(r) 0u
+#else
+#define CZ_NA(r) ctx->r.u32
+#endif
+#ifdef PPC_CONFIG_NON_VOLATILE_AS_LOCAL
+#define CZ_NV(r) 0u
+#else
+#define CZ_NV(r) ctx->r.u32
+#endif
     const uint32_t gpr[32] = {
-        ctx->r0.u32,  ctx->r1.u32,  ctx->r2.u32,  ctx->r3.u32,  ctx->r4.u32,  ctx->r5.u32,
-        ctx->r6.u32,  ctx->r7.u32,  ctx->r8.u32,  ctx->r9.u32,  ctx->r10.u32, ctx->r11.u32,
-        ctx->r12.u32, ctx->r13.u32, ctx->r14.u32, ctx->r15.u32, ctx->r16.u32, ctx->r17.u32,
-        ctx->r18.u32, ctx->r19.u32, ctx->r20.u32, ctx->r21.u32, ctx->r22.u32, ctx->r23.u32,
-        ctx->r24.u32, ctx->r25.u32, ctx->r26.u32, ctx->r27.u32, ctx->r28.u32, ctx->r29.u32,
-        ctx->r30.u32, ctx->r31.u32,
+        CZ_NA(r0),    ctx->r1.u32,  CZ_NA(r2),    ctx->r3.u32,  ctx->r4.u32,  ctx->r5.u32,
+        ctx->r6.u32,  ctx->r7.u32,  ctx->r8.u32,  ctx->r9.u32,  ctx->r10.u32, CZ_NA(r11),
+        CZ_NA(r12),   ctx->r13.u32, CZ_NV(r14),   CZ_NV(r15),   CZ_NV(r16),   CZ_NV(r17),
+        CZ_NV(r18),   CZ_NV(r19),   CZ_NV(r20),   CZ_NV(r21),   CZ_NV(r22),   CZ_NV(r23),
+        CZ_NV(r24),   CZ_NV(r25),   CZ_NV(r26),   CZ_NV(r27),   CZ_NV(r28),   CZ_NV(r29),
+        CZ_NV(r30),   CZ_NV(r31),
     };
-    for (int i = 0; i < 32; i += 4)
-        n = Append(b, int(sizeof b), n, "r%-2d %08X  r%-2d %08X  r%-2d %08X  r%-2d %08X\n", i,
-                      gpr[i], i + 1, gpr[i + 1], i + 2, gpr[i + 2], i + 3, gpr[i + 3]);
+#undef CZ_NA
+#undef CZ_NV
+    auto isLocal = [](int i) {
+#ifdef PPC_CONFIG_NON_ARGUMENT_AS_LOCAL
+        if (i == 0 || i == 2 || i == 11 || i == 12) return true;
+#endif
+#ifdef PPC_CONFIG_NON_VOLATILE_AS_LOCAL
+        if (i >= 14) return true;
+#endif
+        return false;
+    };
+    for (int i = 0; i < 32; i++)
+    {
+        if (isLocal(i))
+            n = Append(b, int(sizeof b), n, "r%-2d (local)  %s", i, (i % 4 == 3) ? "\n" : " ");
+        else
+            n = Append(b, int(sizeof b), n, "r%-2d %08X  %s", i, gpr[i], (i % 4 == 3) ? "\n" : " ");
+    }
 
     // Emit what we have before touching guest memory: losing the register dump to a
     // bad `this` pointer is exactly the case worth surviving.
@@ -393,7 +432,9 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
     };
     dumpObject("[r3] ", ctx->r3.u32);
     dumpObject("[r4] ", ctx->r4.u32);
+#ifndef PPC_CONFIG_NON_ARGUMENT_AS_LOCAL
     dumpObject("[r11]", ctx->r11.u32);
+#endif
 
     n = Append(b, int(sizeof b), n, "=== end guest fault ===\n");
     Emit(b, n);
@@ -559,7 +600,12 @@ extern "C" void CzDumpGuestBacktrace(const char* label)
 
     char b[2048];
     int n = Append(b, int(sizeof b), 0, "[stall] %s: tid=%08X lr=%08X ctr=%08X r1=%08X r3=%08X\n",
-                     label, GuestThread::GetCurrentThreadId(), uint32_t(ctx->lr), ctx->ctr.u32,
+                     label, GuestThread::GetCurrentThreadId(), uint32_t(ctx->lr),
+#ifndef PPC_CONFIG_CTR_AS_LOCAL
+                     ctx->ctr.u32,
+#else
+                     0u, // ctr is a local in the recompiled code (ctr_as_local)
+#endif
                      ctx->r1.u32, ctx->r3.u32);
     n += FormatGuestBacktrace(b + n, int(sizeof b) - n, ctx, "[stall]");
     Emit(b, n);
