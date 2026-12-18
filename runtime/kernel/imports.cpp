@@ -40,6 +40,7 @@
 // frequency) follow Xenia and the public Xbox 360 kernel docs. Where a value came
 // off our own ground truth the A1 line is quoted in the comment.
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -51,6 +52,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #if !defined(_WIN32)
 #include <pthread.h>
@@ -2986,25 +2988,37 @@ static uint32_t XexLoadImage_x(const char* name, uint32_t flags, uint32_t minVer
     return STATUS_NOT_FOUND;
 }
 
-// One stub body serves every minted thunk; the ordinal is recovered from the entry
-// address so the log names what the guest actually called.
-static void MintedExportStub(PPCContext& ctx, uint8_t* base)
+// Each mint slot gets its OWN stub, so the stub knows its ordinal from the slot it was
+// bound to. It used to be one stub for every slot that read `ctx.ctr` for the address
+// the guest branched to. With XenonRecomp's ctr_as_local the caller's ctr is a C++
+// local and `ctx.ctr` is whatever was last stored there, so the log named the wrong
+// ordinal (tools/find_local_register_hazards.py, the runtime census beside it).
+constexpr uint32_t kMintStubs = 64;
+static std::array<std::atomic<uint32_t>, kMintStubs> g_mintSlotOrdinal{};
+
+static void MintedExportCalled(uint32_t slot, PPCContext& ctx)
 {
-    (void)base;
-    uint32_t ordinal = 0;
-    {
-        std::lock_guard lk(g_mintedMutex);
-        // ctr still holds the address the guest branched to.
-        auto it = g_mintedOrdinals.find(ctx.ctr.u32);
-        if (it != g_mintedOrdinals.end())
-            ordinal = it->second;
-    }
+    const uint32_t ordinal = g_mintSlotOrdinal[slot].load(std::memory_order_relaxed);
     static std::atomic<int> n{ 0 };
     if (n.fetch_add(1) < 32)
         KLOG("xam export ordinal 0x%X called (lr=%08X) — unimplemented, returning failure\n",
              ordinal, uint32_t(ctx.lr));
     ctx.r3.u64 = STATUS_NOT_IMPLEMENTED;
 }
+
+template<uint32_t Slot>
+static void MintedExportStub(PPCContext& ctx, uint8_t* base)
+{
+    (void)base;
+    MintedExportCalled(Slot, ctx);
+}
+
+template<uint32_t... Slots>
+static constexpr std::array<PPCFunc*, sizeof...(Slots)> MakeMintStubs(std::integer_sequence<uint32_t, Slots...>)
+{
+    return { &MintedExportStub<Slots>... };
+}
+static constexpr auto kMintStubTable = MakeMintStubs(std::make_integer_sequence<uint32_t, kMintStubs>{});
 
 static uint32_t XexGetProcedureAddress_x(uint32_t module, uint32_t ordinal, be<uint32_t>* out)
 {
@@ -3050,7 +3064,17 @@ static uint32_t XexGetProcedureAddress_x(uint32_t module, uint32_t ordinal, be<u
             addr = a;
     if (!addr)
     {
-        addr = g_mintBase + static_cast<uint32_t>(g_mintedOrdinals.size()) * 4;
+        const uint32_t slot = static_cast<uint32_t>(g_mintedOrdinals.size());
+        addr = g_mintBase + slot * 4;
+        if (slot >= kMintStubs)
+        {
+            KLOG("XexGetProcedureAddress: all %u mint stubs are bound — ordinal 0x%X "
+                 "refused (raise kMintStubs)\n",
+                 kMintStubs, ordinal);
+            if (out)
+                *out = 0;
+            return STATUS_NOT_FOUND;
+        }
         if (!g_mintBase || addr >= g_mintEnd)
         {
             KLOG("XexGetProcedureAddress: out of mint slots at %08X (region %08X..%08X)\n",
@@ -3078,7 +3102,8 @@ static uint32_t XexGetProcedureAddress_x(uint32_t module, uint32_t ordinal, be<u
         PPCFunc* impl = ContentMintedExportForOrdinal(ordinal);
         // Refuses (loudly) if the address is outside the dispatch table's range,
         // which is the failure Asura's Wrath hit silently.
-        if (!g_memory.InsertFunction(addr, impl ? impl : MintedExportStub))
+        g_mintSlotOrdinal[slot].store(ordinal, std::memory_order_relaxed);
+        if (!g_memory.InsertFunction(addr, impl ? impl : kMintStubTable[slot]))
         {
             if (out)
                 *out = 0;
