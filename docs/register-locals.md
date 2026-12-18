@@ -20,8 +20,8 @@ Each moves a group of guest registers into C++ locals (`cr6` instead of `ctx.cr6
 | `xer_as_local` | XER (CA; SO is never written in this image) | **ON** (step 1) |
 | `reserved_as_local` | the lwarx/stwcx. reservation | **ON** (step 1) |
 | `skip_msr` | stops emitting mfmsr/mtmsrd | **ON** (step 1) |
-| `non_argument_as_local` | r0, r2, r11, r12, f0, v32-v63 | off: see below |
-| `non_volatile_as_local` | r14-r31, f14-f31, v14-v31, v64-v127; also elides the save/restore ladder calls | off: see below |
+| `non_argument_as_local` | r0, r2, r11, r12, f0, v32-v63 | **ON** (step 2, with local_sync) |
+| `non_volatile_as_local` | r14-r31, f14-f31, v14-v31, v64-v127; also elides the save/restore ladder calls | **ON** (step 2, with local_sync) |
 | `skip_lr` | stops writing LR on every call | off: 63 reads of `ctx.lr` in our hooks identify callers by it |
 
 ## The hazard, and the gate: `tools/find_local_register_hazards.py`
@@ -112,11 +112,78 @@ animated title at different moments.
 **Not run on this machine** (no Xenia captures here): the A5 kernel-call gate, the two
 PM4 oracles, `part47_gates.sh`'s picture correlation. **Not built**: Linux, Windows.
 
-## Next
+## Step 2: non_argument + non_volatile, and the local_sync list
 
-`non_volatile_as_local` + `non_argument_as_local` together. The census is already in
-the tool (`--groups nonarg,nonvol`): 42k entry-read sites in 13.8k functions, most of
-them prologue stores of the caller's non-volatiles (`std r31,-8(r1)`), which are
-harmless under locals and need excluding before the list means anything. Known
-casualty: `native_kbm.cpp` captures the camera object from the CALLER's `ctx.r31` at a
-hook's entry, which a local never writes, so mouse look needs another capture first.
+These two cannot reach "zero hazards", because the hazards are real code. The census
+over an options-off ppc/ (`tools/gen_ppc_options_off.sh`) found 176 functions reading a
+moved register before writing it, 82 of them called:
+
+* **`__finally` blocks.** The parent calls the block with `addi r12,r31,N; bl block`, and
+  the block reads the parent's r30/r31 directly (`mr r3,r30`). They run on every normal
+  exit, so locals would crash them.
+* **Split-function halves and duplicate entries**, entered with the other half's
+  registers live.
+* **Helpers the compiler trusted**: callers keep f0, r12 or v57-v63 live across calls to
+  leaf helpers that leave them alone (and `__chkstk` takes its size in r12).
+
+So our XenonRecomp patch (`patches/XenonRecomp/0015`) adds `local_sync_file_path`: for a
+listed function, the caller stores its locals for the function's `regs` into
+`ctx.spill_*` before the call and reloads `out` after it. The function starts those
+locals from `ctx.spill_*` and, when it has `out`, runs its body in a lambda so every
+return reaches the write-back. All other functions keep plain locals.
+
+The list is **solved, never hand-written**: `find_local_register_hazards.py
+--emit-sync` iterates to a fixpoint (an entry-read puts a unit in `regs`; a volatile read
+after a call puts it in the callee's `out`; an `out` unit must not be stale at an exit;
+a call to a listed function reads its `regs`). The default run is the gate: it fails if
+`config/local_sync.toml` differs from a fresh solve, or if a value comes from an
+indirect call. The first solve listed 1,078 functions. Each extra one traced back to a
+classifier error, fixed with a known-answer test:
+* a vector stack save by `stvlx128` (a byte loop) counted as a use of v64/v65, and spread
+  to 776 callers of one vector helper;
+* `ctx.v63 = vTemp` and a complete set of element writes from one `vslw128` counted as
+  partial writes;
+* `subfe rD,rA,rA` counted as a use of rA, although its value cannot matter.
+
+The final list is 219 functions, 17 of them with `out`.
+
+Two classes cannot be synced, because nothing calls them directly:
+* **29 functions referenced only from exception scope tables.** Only an SEH dispatch would
+  call them, and the kernel layer here has none (`RtlUnwind` is a stub).
+* **18 address-taken functions.** Each needs only v125, v26 or r17 on a path the analysis
+  cannot rule out (`vspltw128 v13,v125,0` in `sub_82679858`, `stvx128 v26` in a loop in
+  `sub_8291B158`). On such a path the original reads a caller's garbage, which locals do
+  not make worse.
+
+The mouse camera read the CALLER's r31 at a hook. It now records the camera update's
+fourth argument (`mr r31,r6` in its prologue), which agrees with the old capture on
+32,768 of 32,768 queries. Part 93's "the entry never fires" is retracted in place in
+`native_kbm.cpp`.
+
+### Measured (step 2 against step 1)
+
+Same harness, three runs an arm alternated, read at 10,000 draws:
+
+| column | step 1 | step 2 | change |
+|---|---|---|---|
+| guest Main Thread | 6.56 ±0.06 | 4.96 ±0.05 | **−1.60 ms (−24%)** |
+| guest Draw Thread | 4.60 ±0.05 | 3.03 ±0.02 | **−1.57 ms (−34%)** |
+| renderer thread | 7.65 | 7.48 | inside noise |
+| wall, mean | 8.60 | 8.34 | inside noise (−0.07 at 9,500) |
+
+Per run, guest Main: step 1 6.43 / 6.74 / 6.69, step 2 4.74 / 5.05 / 4.96. One step-1 run
+reached the crowd for only 2 windows; the fit carries it. Step 1 read 5.89 in its own
+campaign that morning and 6.56 here, so compare arms run together, never numbers taken
+on different days (gotcha 50/51).
+
+**Both steps against the original, guest Main 6.77 -> ~4.96 (−27%), Draw 5.25 -> ~3.03
+(−42%)**, chained through step 1's two campaigns, not measured in one. Binary 60.7 -> 51.9 MB.
+
+Picture: a title-screen boot against the original build, 0 pixel mismatches over the
+2,333 frames whose draw list occurs in both. Not run here: the Xenia-capture gates. Not
+built: Linux, Windows. Owed: an operator play session.
+
+## Still off
+
+`skip_lr`: 63 reads of `ctx.lr` in our hooks identify callers by it. Each would need to
+move to an argument or a mid-asm hook first; it is the last option.
