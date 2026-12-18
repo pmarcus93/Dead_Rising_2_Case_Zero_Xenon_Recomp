@@ -142,9 +142,11 @@ void EnsureFromGameData(const std::filesystem::path& gameDir)
         CGImageRelease(icon);
         const BOOL ok = [[NSWorkspace sharedWorkspace] setIcon:img forFile:bundle options:0];
         // The launcher window opened before the icon existed, so on this first run the
-        // Dock already holds window.cpp's 64x64 tile; nil hands it back to the bundle icon.
+        // Dock already holds window.cpp's 64x64 tile. Hand it the new icon itself: nil
+        // would restore the icon AppKit read from the bundle at launch, which on a first
+        // run is the generic one (measured: the Dock kept the old icon until a relaunch).
         if (ok)
-            [NSApp setApplicationIconImage:nil];
+            [NSApp setApplicationIconImage:img];
         if (ok)
             fprintf(stderr, "[appicon] set the app icon from the centred %zux%zu square of "
                             "%s (CZ_NO_APP_ICON=1 is the off switch)\n",
