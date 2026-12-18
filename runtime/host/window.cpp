@@ -1856,6 +1856,19 @@ void Host_DiagVideo()
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 
+// THE DISPLAY THE PLAYER CHOSE. The launcher opens first and the player may move it to
+// another monitor before pressing Play; every later window (the first-run progress window,
+// then the game) used to open centred on display 0, the built-in screen on a laptop,
+// whatever the launcher showed. The launcher records its display here as it closes and the
+// later windows open on it. -1 = no launcher ran (dev runs): display 0, as before.
+static int g_hostDisplay = -1;
+
+static int HostDisplay()
+{
+    const int n = SDL_GetNumVideoDisplays();
+    return (g_hostDisplay >= 0 && g_hostDisplay < n) ? g_hostDisplay : 0;
+}
+
 bool Host_ProgressBegin(const char* title)
 {
     if (getenv("CZ_NO_WINDOW"))
@@ -1871,7 +1884,8 @@ bool Host_ProgressBegin(const char* title)
         return false;
     }
     g_progWindow = SDL_CreateWindow("Dead Rising 2: Case Zero",
-                                    SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                    SDL_WINDOWPOS_CENTERED_DISPLAY(HostDisplay()),
+                                    SDL_WINDOWPOS_CENTERED_DISPLAY(HostDisplay()),
                                     640, 200, SDL_WINDOW_ALLOW_HIGHDPI);
     if (!g_progWindow)
         return false;
@@ -2026,8 +2040,26 @@ bool Host_RunLauncher()
     // 492 tall: 10 rows at 34px from y=96 put the drop-hint footer at y=450, and the
     // control-hint line below it at y=472 (part 108's controller support). It was 460
     // for nine rows, itself grown from the 420 that clipped part 99's two new rows.
+    // Open on the display under the mouse pointer: the player just clicked the app's icon
+    // there. SDL's plain CENTERED means display 0 (a laptop's built-in screen).
+    int launchDisplay = 0;
+    {
+        int mx = 0, my = 0;
+        SDL_GetGlobalMouseState(&mx, &my);
+        for (int i = 0, n = SDL_GetNumVideoDisplays(); i < n; ++i)
+        {
+            SDL_Rect b{};
+            if (SDL_GetDisplayBounds(i, &b) == 0 && mx >= b.x && mx < b.x + b.w &&
+                my >= b.y && my < b.y + b.h)
+            {
+                launchDisplay = i;
+                break;
+            }
+        }
+    }
     SDL_Window* win = SDL_CreateWindow("Dead Rising 2: Case Zero",
-                                       SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                       SDL_WINDOWPOS_CENTERED_DISPLAY(launchDisplay),
+                                       SDL_WINDOWPOS_CENTERED_DISPLAY(launchDisplay),
                                        720, 492, SDL_WINDOW_ALLOW_HIGHDPI);
     if (!win)
         return true;
@@ -2487,6 +2519,10 @@ bool Host_RunLauncher()
 
     if (play)
         Settings_Save();
+    g_hostDisplay = SDL_GetWindowDisplayIndex(win);
+    if (g_hostDisplay > 0)
+        fprintf(stderr, "[host] the launcher closed on display %d (%s) — the game opens "
+                        "there\n", g_hostDisplay, SDL_GetDisplayName(g_hostDisplay));
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     // Video stays initialized — the progress window or the game window comes next.
@@ -2588,11 +2624,14 @@ bool Host_WindowInit()
     // The internal resolution a windowed launch opens at, in PIXELS (0 when it does not):
     // kept so macOS can redo the sizing in points once the window can say its pixel scale.
     uint32_t openResW = 0, openResH = 0;
-    // Clamp a window size to display 0's usable bounds, aspect kept. The bounds are in
-    // the units SDL sizes windows in (points on macOS), so pass the size in those units.
-    auto fitUsable = [](int& tw, int& th) {
+    // Clamp a window size to the target display's usable bounds, aspect kept (display 0,
+    // or the one the launcher closed on). The bounds are in the units SDL sizes windows in
+    // (points on macOS), so pass the size in those units.
+    const int openDisplay = HostDisplay();
+    auto fitUsable = [openDisplay](int& tw, int& th) {
         SDL_Rect usable{};
-        if (SDL_GetDisplayUsableBounds(0, &usable) == 0 && usable.w > 0 && usable.h > 0)
+        if (SDL_GetDisplayUsableBounds(openDisplay, &usable) == 0 && usable.w > 0 &&
+            usable.h > 0)
         {
             const int maxW = usable.w, maxH = std::max(64, usable.h - 48);
             if (tw > maxW || th > maxH)
@@ -2669,8 +2708,9 @@ bool Host_WindowInit()
                                hiDpiFlag |
                                (g_wantVulkanSwapchain ? SDL_WINDOW_VULKAN : 0u) |
                                (getenv("CZ_WINDOW_MAXIMIZED") ? SDL_WINDOW_MAXIMIZED : 0u);
-    g_window = SDL_CreateWindow("Dead Rising 2: Case Zero", SDL_WINDOWPOS_CENTERED,
-                                SDL_WINDOWPOS_CENTERED, startW, startH,
+    g_window = SDL_CreateWindow("Dead Rising 2: Case Zero",
+                                SDL_WINDOWPOS_CENTERED_DISPLAY(openDisplay),
+                                SDL_WINDOWPOS_CENTERED_DISPLAY(openDisplay), startW, startH,
                                 windowFlags);
     if (!g_window && g_wantVulkanSwapchain)
     {
@@ -2684,9 +2724,10 @@ bool Host_WindowInit()
                         "configuration: expect the frame times of part 53.\n",
                 SDL_GetError());
         g_wantVulkanSwapchain = false;
-        g_window = SDL_CreateWindow("Dead Rising 2: Case Zero", SDL_WINDOWPOS_CENTERED,
-                                    SDL_WINDOWPOS_CENTERED, startW, startH,
-                                    windowFlags & ~Uint32(SDL_WINDOW_VULKAN));
+        g_window = SDL_CreateWindow("Dead Rising 2: Case Zero",
+                                    SDL_WINDOWPOS_CENTERED_DISPLAY(openDisplay),
+                                    SDL_WINDOWPOS_CENTERED_DISPLAY(openDisplay), startW,
+                                    startH, windowFlags & ~Uint32(SDL_WINDOW_VULKAN));
     }
     if (!g_window)
     {
@@ -2723,8 +2764,8 @@ bool Host_WindowInit()
             if (tw != startW || th != startH)
             {
                 SDL_SetWindowSize(g_window, tw, th);
-                SDL_SetWindowPosition(g_window, SDL_WINDOWPOS_CENTERED,
-                                      SDL_WINDOWPOS_CENTERED);
+                SDL_SetWindowPosition(g_window, SDL_WINDOWPOS_CENTERED_DISPLAY(openDisplay),
+                                      SDL_WINDOWPOS_CENTERED_DISPLAY(openDisplay));
                 fprintf(stderr, "[host] windowed: %dx%d points at %dx pixel scale for "
                                 "internal resolution %ux%u\n",
                         tw, th, pix, openResW, openResH);
