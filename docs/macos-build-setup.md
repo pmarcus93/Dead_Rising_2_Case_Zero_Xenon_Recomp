@@ -380,6 +380,26 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   capture was MSAA 2x; with MSAA off the GPU is not the bound. Next: per-draw lookup keys
   computed on `cz-pump` and carried in the `DrawRec` (`perf-plan-part122.md` §7 item 1).
   Scripts and logs: `~/DR2CZ-troubleshooting/remeasure-1218/`.
+- **SHIPPED (2026-12-18): the frame command buffer's reset, off `cz-draw`**
+  (`docs/perf-plan-macos-cz-draw.md` item 1). MoltenVK's `vkResetCommandBuffer` walks the
+  ~10k recorded commands back to their type pools; it ran in `BeginFrame` on `cz-draw`
+  (4.5% of that thread). Each frame slot now has its own command pool, and after a slot's
+  submit the slot is posted to a `cz-cbreset` thread, which waits for its fence and resets
+  the frame buffer plus that slot's parallel-record pools. A per-slot atomic decides by CAS
+  which thread resets (`CbReset_Post` / `CbReset_Prepare` in `vk_renderer.cpp`).
+  `CZ_VK_NO_ASYNC_CB_RESET=1` is the control arm (inline reset, per-slot pools kept);
+  `CZ_VK_SHARED_FRAME_POOL=1` also restores the single pool. **A/B/A, one binary, three runs
+  an arm alternated, `an.py` at 10,000 draws: `cz-draw` 7.30 -> 7.05 ms (−0.24, −3.3%), wall
+  mean 8.22 -> 8.11 (−0.12)**; guest Main +0.21 and Draw +0.09, both inside the run-to-run
+  spread (base Main per run 5.45 / 5.57 / 4.88). Base run 2 contributed only 3 windows at
+  >= 8,000 draws, so the base fit leans on runs 1 and 3. The wall moved half the predicted
+  −0.2 to −0.3. Counters at the crowd: ~2/3 of frames found the slot already reset, ~1/3
+  found the helper mid-reset and waited for it (the fence signals late enough that the reset
+  only partly overlaps), inline resets 3 a run (the first frames, before any submit).
+  Picture: 0 pixel-hash mismatches over 1,368 matched frames of a title boot. Vulkan
+  validation (Homebrew layer via `VK_LAYER_PATH`): no new messages, only the three
+  pre-existing types listed above. `CZ_VK_FRAMES_IN_FLIGHT=1` runs without deadlock.
+  Logs: `remeasure-1218/log_i1{base,new}{1,2,3}.txt`.
 - packaging (`.app`, bundled MoltenVK/SDL/ffmpeg, ad-hoc `codesign` AFTER strip — C.4);
 - the gates on this platform (C.5);
 - the XenonRecomp arm64 commit is LOCAL ONLY (Linux and the Mac's rsynced copy): a Mac
