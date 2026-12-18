@@ -1,0 +1,120 @@
+# XenonRecomp's register locals: what was turned on, how it was gated, what it bought
+
+Started 2026-12-18 on the macOS work (M4 Pro), branch `perf/register-locals`. Every
+recompiled guest function had been reading and writing every guest register through
+the shared `PPCContext` struct since day one: the config's eight optimization options
+said *"OFF until a run works"* and nobody turned them on after the game ran. Part 116
+had already named the consequence without naming the switch: the recompiled code is
+memory-shaped (every register is a field in memory, and the compiler must assume any
+guest store through `base` may alias it), which is why PGO, ThinLTO and -O3 measured as
+nulls on it.
+
+## The options
+
+Each moves a group of guest registers into C++ locals (`cr6` instead of `ctx.cr6`).
+
+| option | registers | status |
+|---|---|---|
+| `cr_as_local` | CR fields | **ON** (step 1) |
+| `ctr_as_local` | CTR | **ON** (step 1) |
+| `xer_as_local` | XER (CA; SO is never written in this image) | **ON** (step 1) |
+| `reserved_as_local` | the lwarx/stwcx. reservation | **ON** (step 1) |
+| `skip_msr` | stops emitting mfmsr/mtmsrd | **ON** (step 1) |
+| `non_argument_as_local` | r0, r2, r11, r12, f0, v32-v63 | off: see below |
+| `non_volatile_as_local` | r14-r31, f14-f31, v14-v31, v64-v127; also elides the save/restore ladder calls | off: see below |
+| `skip_lr` | stops writing LR on every call | off: 63 reads of `ctx.lr` in our hooks identify callers by it |
+
+## The hazard, and the gate: `tools/find_local_register_hazards.py`
+
+A local starts at zero in every function and is private to it. Code that follows the
+ABI never notices. Code that does not computes with a zero and says nothing:
+
+* **H1**, a read before any write on a path from entry: a fragment of a larger function
+  entered with the parent's registers live, or a helper with a private convention.
+  Measured instance: `__savefpr_N` / `__savevmx_N` take their stack address in **r12**.
+  With `non_argument_as_local` alone, every function that saves FPRs or VMX registers
+  would store them through a stale r12. `non_volatile_as_local` stops emitting those
+  calls, so the two options must be turned on together.
+* **H2**, a volatile read after a call with no write since: a callee returning something
+  outside r3/f1/v2.
+* **H3** (`skip_msr`), an `mfmsr` result read by anything but the `mtmsrd` that is also
+  removed (that would leave the destination register unwritten).
+
+The tool reads `ppc/` generated with the options **off** (it reasons about the `ctx.X`
+spelling, and warns if locals are already declared), builds a statement-level CFG per
+function and runs a forward may-analysis over bitsets. `--self-test` runs eight
+known-answer functions plus the image's positive control: all 100 r12-based ladders
+must be flagged under `nonarg`.
+
+**Census for step 1** (cr, ctr, xer, reserved, msr): H2 0; H3 0 of 257 mfmsr sites (the
+pattern is always `mfmsr rA; mtmsrd r13,1; lwarx ... stwcx.; mtmsrd rA,1`); `xer.so` has
+0 writers, so the compare's copy of it is 0 in both forms; **H1 35 sites in 8
+functions, all unreachable**:
+
+| function | what it is |
+|---|---|
+| `sub_821C75C8` | duplicate of `loc_821C75C8` inside `sub_821C7538` |
+| `sub_827D5BF4` | duplicate of `loc_827D5BF4` inside the display-list interpreter `sub_827D5B18` |
+| `sub_8280FDE8`, `sub_8280FDFC` | duplicates inside memcpy's `sub_8280FDD8`, entered mid-loop with ctr live |
+| `sub_82810280`, `sub_8281028C` | duplicates inside memset's `sub_82810270`, same shape |
+| `sub_82810300` | memset's last two tail stores (a .pdata entry reached only by fall-through) |
+| `sub_82991EA0` | a setjmp-shaped context save (mfcr of all eight fields into a buffer) |
+
+None is named by a direct call in the generated code (other than by another entry on
+this list), by a 32-bit data word in the image, or by a lis/addi pair in .text. The
+data-word search fires on the interpreter and the Draw Thread root; the lis/addi search
+fires on the audio thread root. The duplicates come from the bound overrides (the
+coverage oracle's loop-header entries, gotcha 28): the code still runs, as a label,
+inside its real function. They are listed in `config/local_register_accepted.txt`, and
+each has a tripwire in `runtime/cpu/local_register_tripwires.cpp` that reports loudly
+if it is ever entered. The tool fails if an accepted function has no tripwire.
+
+## What the runtime had to change
+
+* The moved fields leave `PPCContext` (ppc_context.h guards them on `PPC_CONFIG_*`), so
+  anything of ours that touched `ctx.ctr` stopped compiling. Three debug helpers staged a
+  target in `ctx.ctr` before `PPC_CALL_INDIRECT_FUNC` and now call it directly. The crash
+  reporter's ctr print and null-indirect-call diagnosis compile only where ctr is still
+  in the context, and otherwise print `ctr=(local, not visible)`. A thread-local record
+  of every indirect target would keep that diagnosis, at a store per indirect call; not
+  done.
+* `MintedExportStub` recovered its ordinal from `ctx.ctr`. Each of 64 mint slots now has
+  its own stub (return value unchanged, the log line was what would have been wrong).
+
+## Measured (step 1)
+
+M4 Pro, macOS 27, windowed, `config/part80_crowd_route.seq` with a 60 s soak, 1920x1080,
+VSync / MSAA / MetalFX off, ZOMBIE and WORLD DETAIL 2.0 (via `CZ_SETTINGS_FILE`, the
+player's file untouched), three runs an arm alternated, every `[fps]` window at >= 8,000
+draws (65-66 an arm), each column fitted against draws and read at 10,000. Runner and
+reader: `~/DR2CZ-troubleshooting/locals-ab/{run.sh,campaign.sh,an.py}`.
+
+| column | base | locals | change |
+|---|---|---|---|
+| guest Main Thread | 6.77 ±0.05 | 5.89 ±0.02 | **−0.89 ms (−13%)** |
+| guest Draw Thread | 5.25 ±0.06 | 4.16 ±0.02 | **−1.09 ms (−21%)** |
+| renderer thread (`pump cpu`) | 7.09 | 7.18 | null |
+| wall, mean | 7.98 | 8.11 | null |
+
+Per run, guest Main: base 6.48 / 6.72 / 7.02, locals 5.80 / 5.92 / 5.96, no overlap.
+The wall does not move at these settings because the frame is bound by our renderer
+thread and the GPU, not by the guest: the saving is headroom, and it converts to frame
+rate where the guest is the bound (part 118's Linux shape, slower CPUs, the Deck). Binary
+60.7 -> 56.4 MB. No tripwire fired in six runs.
+
+Picture: a title-screen boot of each build with `CZ_VK_FRAME_DUMP` / `CZ_VK_FRAME_STATS`.
+Every frame whose draw fingerprint occurs in both runs has an identical pixel hash (0
+mismatches); 80 of 154 dumps are byte-identical, the boot logos entirely, the rest the
+animated title at different moments.
+
+**Not run on this machine** (no Xenia captures here): the A5 kernel-call gate, the two
+PM4 oracles, `part47_gates.sh`'s picture correlation. **Not built**: Linux, Windows.
+
+## Next
+
+`non_volatile_as_local` + `non_argument_as_local` together. The census is already in
+the tool (`--groups nonarg,nonvol`): 42k entry-read sites in 13.8k functions, most of
+them prologue stores of the caller's non-volatiles (`std r31,-8(r1)`), which are
+harmless under locals and need excluding before the list means anything. Known
+casualty: `native_kbm.cpp` captures the camera object from the CALLER's `ctx.r31` at a
+hook's entry, which a local never writes, so mouse look needs another capture first.

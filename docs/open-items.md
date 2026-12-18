@@ -11,6 +11,20 @@ NOT the cause is what stops the next session re-buying it.
 
 Next, in order:
 
+0zm. **87 RECOMPILED FUNCTIONS FALL OFF THEIR END, memset AMONG THEM (found 2026-12-18,
+    not fixed).** A function whose last emitted statement is not a return, goto or tail
+    call just returns, and XenonRecomp emits no fall-through into the next function. The
+    clearest case is memset `sub_82810270`: its generated body ends at `0x828102FC`
+    (`bdzlr`) where the guest code falls through into two more byte stores at
+    `0x82810300`/`0x82810308`, so a fill whose tail after alignment is 2 or 3 bytes
+    leaves the last 1 or 2 unwritten. Others end on `ld r31,...`, `addi r1,r1,N` or a
+    `bl` to a restore ladder, i.e. before their epilogue's branch. Some may be
+    unreachable duplicates. `find_dropped_branches.py` checks branches, not
+    fall-through, so nothing gated this. Next: classify the 87 (reachable or not), widen
+    the reachable ones over their fall-through (a bound override, as `--widen` does),
+    and make the census a standing gate. Found while gating the register locals
+    (`docs/register-locals.md`).
+
 0zl. **SHADOWS OF THIN OVERHANGS ON THEIR OWN WALL APPEAR ONLY UP CLOSE — FIXED 2026-10-10,
     OPERATOR-VERIFIED, NEW SETTING SHADOW BIAS (default 0.25, 1.00 = the title's own).**
     The operator's report: the shadow of Uncle Bill's awning on the shop wall, and of the
