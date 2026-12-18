@@ -1,0 +1,112 @@
+From 75f49f91caa32abba93c5504340671379e850c49 Mon Sep 17 00:00:00 2001
+From: Marcus Pereira <6492177+pmarcus93@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 12:25:22 -0300
+Subject: [PATCH] Emit a function's fall-through into the next function as a
+ tail call
+
+A function whose last instruction is not b/blr/bctr continues on the guest into
+whatever follows it. The generated C++ returned there instead and silently
+skipped that code. When the next address starts a function, emit a tail call
+to it (with local_sync spills when that function is listed) and log a
+Fall-through line; otherwise log an ERROR and emit nothing. An unconditional
+trap (twi 31) ends a function like a branch does.
+---
+ XenonRecomp/recompiler.cpp | 69 +++++++++++++++++++++++++++++++++++---
+ 1 file changed, 65 insertions(+), 4 deletions(-)
+
+diff --git a/XenonRecomp/recompiler.cpp b/XenonRecomp/recompiler.cpp
+index a2a2316..707705b 100644
+--- a/XenonRecomp/recompiler.cpp
++++ b/XenonRecomp/recompiler.cpp
+@@ -2863,6 +2863,12 @@ bool Recompiler::Recompile(const Function& fn)
+     std::swap(out, tempString);
+ 
+     ppc_insn insn;
++    // The last DECODED instruction and its address: trailing words that do not decode
++    // (alignment padding) are never executed and do not end the function.
++    uint32_t lastId = 0;
++    bool anyDecoded = false;
++    uint32_t lastAddress = 0;
++    bool lastTrapAlways = false;   // `twi 31,...`: the compiler's abort stub, never returns
+     while (base < end)
+     {
+         if (labels.find(base) != labels.end())
+@@ -2896,16 +2902,71 @@ bool Recompiler::Recompile(const Function& fn)
+                 fmt::println("Unrecognized instruction at 0x{:X}: {}", base, insn.opcode->name);
+                 allRecompiled = false;
+             }
++            lastId = insn.opcode->id;
++            lastTrapAlways = lastId == PPC_INST_TWI && insn.operands[0] == 31;
++            lastAddress = base;
++            anyDecoded = true;
+         }
+ 
+         base += 4;
+         ++data;
+     }
+ 
+-#if 0
+-    if (insn.opcode == nullptr || (insn.opcode->id != PPC_INST_B && insn.opcode->id != PPC_INST_BCTR && insn.opcode->id != PPC_INST_BLR))
+-        fmt::println("Function at {:X} ends prematurely with instruction {} at {:X}", fn.base, insn.opcode != nullptr ? insn.opcode->name : "INVALID", base - 4);
+-#endif
++    // FALL-THROUGH. A function whose last instruction is not an unconditional branch,
++    // return or bctr continues, on the guest, into whatever follows it: typically a
++    // function the analysis (or a .pdata entry) started at that address, such as a
++    // memset whose final byte stores were given their own entry. Generated C++ would
++    // just return there and skip that code silently. Emit the continuation as a tail
++    // call, exactly like a `b` to that address, and say so in the log.
++    if (anyDecoded && !lastTrapAlways && lastId != PPC_INST_B && lastId != PPC_INST_BCTR && lastId != PPC_INST_BLR)
++    {
++        const uint32_t next = lastAddress + 4;
++        auto nextSymbol = image.symbols.find(next);
++        if (next == end && nextSymbol != image.symbols.end() && nextSymbol->address == next &&
++            nextSymbol->type == Symbol_Function)
++        {
++            println("\t// fall-through into {}", nextSymbol->name);
++            if (auto sync = config.localSync.find(next); sync != config.localSync.end())
++            {
++                const auto& s = sync->second;
++                auto local = [&](char kind, size_t i) {
++                    if (IsLocal(kind, i))
++                        (kind == 'r' ? localVariables.r : kind == 'f' ? localVariables.f : localVariables.v)[i] = true;
++                    return LocalOrCtx(kind, i);
++                };
++                for (size_t i = 0; i < 32; i++)
++                    if (s.r[i]) println("\tctx.spill_r[{}] = {};", i, local('r', i));
++                for (size_t i = 0; i < 32; i++)
++                    if (s.f[i]) println("\tctx.spill_f[{}] = {};", i, local('f', i));
++                for (size_t i = 0; i < 128; i++)
++                    if (s.v[i]) println("\tctx.spill_v[{}] = {};", i, local('v', i));
++                println("\t{}(ctx, base);", nextSymbol->name);
++                for (size_t i = 0; i < 32; i++)
++                    if (s.outR[i]) println("\t{} = ctx.spill_r[{}];", local('r', i), i);
++                for (size_t i = 0; i < 32; i++)
++                    if (s.outF[i]) println("\t{} = ctx.spill_f[{}];", local('f', i), i);
++                for (size_t i = 0; i < 128; i++)
++                    if (s.outV[i]) println("\t{} = ctx.spill_v[{}];", local('v', i), i);
++            }
++            else
++            {
++                println("\t{}(ctx, base);", nextSymbol->name);
++            }
++            println("\treturn;");
++            fmt::println("Fall-through: {} at {:X} continues into {}", name, lastAddress, nextSymbol->name);
++        }
++        else
++        {
++            // Not emitted: guessing a continuation would be worse than returning, and
++            // this needs a person (a bound override, or a data word misread as code).
++            std::string inside = "no function";
++            if (nextSymbol != image.symbols.end() && nextSymbol->type == Symbol_Function)
++                inside = fmt::format("the middle of {}", nextSymbol->name);
++            fmt::println("ERROR: {} falls through at {:X} into {:X}, which starts no function ({}){}",
++                         name, lastAddress, next, inside,
++                         next == end ? "" : " (it is padding inside this function)");
++        }
++    }
+ 
+     // LOCAL SYNC, callee side: the body runs in a lambda so that every `return;` in it,
+     // and a fall-off at its end, reaches the write-back below.
+-- 
+2.54.0 (Apple Git-157)
+
