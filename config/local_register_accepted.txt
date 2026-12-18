@@ -23,5 +23,4 @@ sub_8280FDE8  cr,ctr,xer,reserved  duplicate of the memcpy byte-head loop inside
 sub_8280FDFC  cr,ctr,xer,reserved  duplicate of loc_8280FDFC inside sub_8280FDD8 (memcpy)
 sub_82810280  cr,ctr,xer,reserved  duplicate of the memset byte-head loop inside sub_82810270; entered mid-loop with ctr live
 sub_8281028C  cr,ctr,xer,reserved  duplicate of loc_8281028C inside sub_82810270 (memset)
-sub_82810300  cr,ctr,xer,reserved  memset's last two tail stores, a .pdata entry reached only by fall-through, which the recompiler does not emit
 sub_82991EA0  cr,ctr,xer,reserved  setjmp-shaped context save (mfcr of every CR field into a buffer); nothing in the image references it

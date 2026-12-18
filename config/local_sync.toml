@@ -494,7 +494,7 @@ out = []
 
 [[local_sync]]
 address = 0x8279E218
-regs = ["r11"]
+regs = ["r11", "r22", "r23", "r24", "r25", "r26", "r27", "r28", "r30"]
 out = []
 
 [[local_sync]]
