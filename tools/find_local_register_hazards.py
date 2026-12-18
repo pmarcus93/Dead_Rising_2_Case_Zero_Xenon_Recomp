@@ -125,6 +125,15 @@ CALL = re.compile(r"\b(?:sub_[0-9A-F]+|__imp__\w+|__save\w+|__rest\w+|PPC_CALL_I
 LABEL = re.compile(r"^(loc_[0-9A-F]+):$")
 GOTO = re.compile(r"\bgoto (loc_[0-9A-F]+);")
 FULL_WIDTH = {"u64", "s64", "f64"}
+NONVOL_UNITS = set([f"r{i}" for i in range(14, 32)] + [f"f{i}" for i in range(14, 32)]
+                   + [f"v{i}" for i in range(14, 32)] + [f"v{i}" for i in range(64, 128)])
+# A STACK SAVE of a non-volatile: its whole value stored to an r1- or r12-based address
+# (r12 is the frame address the __save ladders and some prologues use). Under locals a
+# function saves its own zero-initialised local and later restores it into that same
+# local, which is harmless, so H1 does not count it as a use. Any other read still counts.
+SAVE_GF = re.compile(r"PPC_STORE_U(?:32|64)\(ctx\.r(?:1|12)\.u32 \+ -?\d+, ctx\.([rf]\d+)\.u(?:32|64)\);$")
+SAVE_V = re.compile(r"simde_mm_store_si128\(\(simde__m128i\*\)\(base \+ \(\(ctx\.r\d+\.u32 \+ ctx\.r(?:1|12)\.u32\) & ~0xF\)\), "
+                    r"simde_mm_shuffle_epi8\(simde_mm_load_si128\(\(simde__m128i\*\)ctx\.(v\d+)\.u8\)")
 
 
 def ref_units(reg, sub):
@@ -172,7 +181,17 @@ def assignment_split(stmt):
 
 
 def classify(stmt):
-    """(reads_mask, writes_mask, is_call) for one C++ statement."""
+    """(reads_mask, writes_mask, is_call, saves_mask) for one C++ statement."""
+    r, w, c = _classify(stmt)
+    s = stmt.strip()
+    saves = 0
+    m = SAVE_GF.match(s) or SAVE_V.match(s)
+    if m and m.group(1) in NONVOL_UNITS:
+        saves = BIT[m.group(1)]
+    return r, w, c, saves
+
+
+def _classify(stmt):
     s = stmt.strip()
     reads = writes = 0
 
@@ -190,7 +209,10 @@ def classify(stmt):
         return u, u, False
 
     # vector store into a register: simde_mm_store_*((T*)ctx.vN.x, ...)
-    m = re.match(r"simde_mm_store\w*\(\((?:simde__m128i?|float|double|uint\d+_t|int\d+_t)\*\)ctx\.(v\d+)\.\w+,", s)
+    # both spellings: simde_mm_store_si128((simde__m128i*)ctx.vN.u8, ...) and
+    # simde_mm_store_ps(ctx.vN.f32, ...); a store whose first argument is a guest
+    # ADDRESS ((base + ...)) is a memory store and falls through to the read scan
+    m = re.match(r"simde_mm_store\w*\((?:\([\w ]+\*\))?ctx\.(v\d+)\.\w+,", s)
     if m:
         writes |= BIT[m.group(1)]
         for r in REF.finditer(s[m.end():]):
@@ -321,7 +343,7 @@ def analyse(fn, tracked):
     work = [0]
     while work:
         k = work.pop()
-        r, w, call = cls[k]
+        r, w, call, _ = cls[k]
         u = undef_in[k] & ~w
         st = stale_in[k] & ~w
         if call:
@@ -337,8 +359,9 @@ def analyse(fn, tracked):
         if not seen[k]:
             continue
         r = cls[k][0] & tracked
-        if r & undef_in[k]:
-            h1.append((k, r & undef_in[k]))
+        r1 = r & ~cls[k][3]   # a stack save of a non-volatile is not a use (see SAVE_GF)
+        if r1 & undef_in[k]:
+            h1.append((k, r1 & undef_in[k]))
         if r & stale_in[k]:
             h2.append((k, r & stale_in[k]))
     return h1, h2
@@ -361,7 +384,7 @@ def msr_check(fn):
             if j in seen:
                 continue
             seen.add(j)
-            r, w, _ = classify(fn.stmts[j])
+            r, w, _, _ = classify(fn.stmts[j])
             if r & bit and not fn.stmts[j].startswith("ctx.msr ="):
                 hits.append((k, j))
                 continue
@@ -453,6 +476,23 @@ def self_test():
             sub_82000000(ctx, base);
             if (ctx.cr2.eq) return;
             return;""", 0, 0),
+        ("prologue save of r31 is not a use", "nonvol", """
+            PPC_STORE_U64(ctx.r1.u32 + -16, ctx.r31.u64);
+            ctx.r31.u64 = ctx.r3.u64;
+            ctx.r3.u64 = PPC_LOAD_U32(ctx.r31.u32 + 4);
+            ctx.r31.u64 = PPC_LOAD_U64(ctx.r1.u32 + -16);
+            return;""", 0, 0),
+        ("caller's r31 used as a pointer", "nonvol", """
+            PPC_STORE_U64(ctx.r1.u32 + -16, ctx.r31.u64);
+            ctx.r3.u64 = PPC_LOAD_U32(ctx.r31.u32 + 4);
+            return;""", 1, 0),
+        ("vector written by store_ps before use", "nonvol", """
+            simde_mm_store_ps(ctx.v31.f32, simde_mm_mul_ps(simde_mm_load_ps(ctx.v1.f32), simde_mm_load_ps(ctx.v2.f32)));
+            simde_mm_store_ps(ctx.v3.f32, simde_mm_load_ps(ctx.v31.f32));
+            return;""", 0, 0),
+        ("caller's r31 stored to the heap", "nonvol", """
+            PPC_STORE_U32(ctx.r3.u32 + 8, ctx.r31.u32);
+            return;""", 1, 0),
         ("conditional tail-call block", "cr", """
             ctx.cr6.compare<int32_t>(ctx.r3.s32, 0, ctx.xer);
             if (ctx.cr6.eq) {
@@ -496,6 +536,8 @@ def main():
                     + "; default: the options enabled in config/CaseZero.toml")
     ap.add_argument("--examples", type=int, default=8, help="sites to print per register")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--list", metavar="FILE",
+                    help="write one line per flagged function: name kind units")
     ap.add_argument("--no-accept", action="store_true",
                     help="ignore config/local_register_accepted.txt (show everything)")
     args = ap.parse_args()
@@ -524,10 +566,12 @@ def main():
     nfunc = 0
     accepted = {} if args.no_accept else load_accepted()
     accepted_hits = defaultdict(int)
+    listing = defaultdict(int)   # (name, kind) -> unit mask
     by_unit = {"H1": defaultdict(list), "H2": defaultdict(list)}
     funcs_hit = {"H1": set(), "H2": set()}
     msr_hits = []
     msr_sites = 0
+    skipped_ladders = 0
     for p in files:
         with open(p) as fh:
             text = fh.read()
@@ -536,6 +580,9 @@ def main():
             already_local += len(re.findall(pat, text, re.M))
         for fn in parse_functions(p):
             nfunc += 1
+            if tracked & GROUPS["nonvol"] and fn.name.startswith(("__save", "__rest")):
+                skipped_ladders += 1   # non_volatile_as_local elides every call to these
+                continue
             if tracked:
                 h1, h2 = analyse(fn, tracked)
                 for kind, hs in (("H1", h1), ("H2", h2)):
@@ -544,6 +591,7 @@ def main():
                             accepted_hits[fn.name] += 1
                             continue
                         funcs_hit[kind].add(fn.name)
+                        listing[(fn.name, kind)] |= m
                         for u in UNITS:
                             if m & BIT[u]:
                                 by_unit[kind][u].append((fn.name, fn.file, fn.comments[k], fn.stmts[k]))
@@ -552,7 +600,9 @@ def main():
                 for k, j in msr_check(fn):
                     msr_hits.append((fn.name, fn.comments[k], fn.comments[j]))
 
-    print(f"functions analysed: {nfunc} in {len(files)} files")
+    print(f"functions analysed: {nfunc} in {len(files)} files"
+          + (f" ({skipped_ladders} save/restore ladders skipped: non_volatile elides their calls)"
+             if skipped_ladders else ""))
     if already_local:
         print(f"WARNING: {already_local} register locals already declared in ppc/ — those registers are "
               f"invisible to this check. Regenerate ppc/ with the options OFF to audit them.")
@@ -589,6 +639,10 @@ def main():
                 print(f"  MISSING TRIPWIRE: {name} is accepted but has no CZ_TRIPWIRE in "
                       f"runtime/cpu/local_register_tripwires.cpp")
                 total += 1
+    if args.list:
+        with open(args.list, "w") as fh:
+            for (name, kind), m in sorted(listing.items()):
+                fh.write(f"{name} {kind} {units_str(m)}\n")
     print(f"\n{'CLEAN' if total == 0 else 'HAZARDS'}: {total}")
     sys.exit(0 if total == 0 else 1)
 
