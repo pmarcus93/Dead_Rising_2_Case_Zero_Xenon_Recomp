@@ -474,6 +474,14 @@ void Settings_SetLanguage(int id)
 // frame in each direction, the same ceiling the integer path had. The floor on the
 // aspect is 16:10 since part 108 (the Steam Deck's 1280x800; narrow mode in
 // gpu/vk_renderer.cpp) — 4:3 and 5:4 would put the UI in a 75-80% band and stay refused.
+const uint32_t kStandardRes[][2] = {
+    { 1280, 720 },  { 1280, 800 },  { 1600, 900 },  { 1440, 900 },
+    { 1680, 1050 }, { 1920, 1080 }, { 2560, 1080 }, { 1920, 1200 },
+    { 2560, 1440 }, { 3440, 1440 }, { 2560, 1600 }, { 3840, 1600 },
+    { 3200, 1800 }, { 3840, 2160 },
+};
+const int kStandardResCount = int(sizeof(kStandardRes) / sizeof(kStandardRes[0]));
+
 bool Settings_ValidInternalRes(uint32_t w, uint32_t h)
 {
     return h >= 720 && h <= 2880 && (w & 1) == 0 && w >= 1280 && w <= 6880 &&

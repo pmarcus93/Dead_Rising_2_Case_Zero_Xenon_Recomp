@@ -155,6 +155,14 @@ int           Settings_Aspect();        // LEGACY: 1 when the internal res is wi
 // mode; 4:3 and 5:4 stay refused), and at most 6880 wide. Legacy render_scale/aspect keys still load and are
 // converted, so an existing cz_settings.txt keeps its meaning.
 bool Settings_ValidInternalRes(uint32_t w, uint32_t h);
+// THE STANDARD RESOLUTION LADDER: the familiar 16:9, 16:10 and 21:9 sizes, ordered by
+// height then width. The launcher cycles it; on macOS the in-game Resolution row uses it
+// too (the display's own mode list there is the "looks like" scaled sizes, which never
+// include 1280x720 and hold odd sizes like 2294x1432), and the MetalFX presets snap to
+// it. Not every entry is valid on every display: filter with Settings_ValidInternalRes
+// and the display's size.
+extern const uint32_t kStandardRes[][2];
+extern const int kStandardResCount;
 void Settings_InternalRes(uint32_t& w, uint32_t& h);
 void Settings_SetInternalRes(uint32_t w, uint32_t h);
 

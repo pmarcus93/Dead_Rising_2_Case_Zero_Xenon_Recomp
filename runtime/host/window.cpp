@@ -374,7 +374,28 @@ void PublishDisplaySize()
     if (ow != uint32_t(mode.w) || oh != uint32_t(mode.h))
     {
         std::vector<std::pair<uint32_t, uint32_t>> modes;
+#if defined(__APPLE__)
+        // ON macOS THE LIST IS THE STANDARD LADDER, not the display's modes. Those are
+        // the "looks like" scaled sizes in points (doubled above for Retina), which never
+        // include 1280x720 (no display offers a 640x360-point size) and hold odd entries
+        // like 2294x1432 or 2688x1512. On a Mac the resolution is only what the game
+        // renders at, Fullscreen never switches the display's mode, so the familiar
+        // sizes that fit on this screen are the right list, plus the screen's own size.
+        for (int i = 0; i < kStandardResCount; ++i)
+        {
+            const uint32_t w = kStandardRes[i][0], h = kStandardRes[i][1];
+            if (Settings_ValidInternalRes(w, h) && w <= uint32_t(mode.w) &&
+                h <= uint32_t(mode.h))
+                modes.emplace_back(w, h);
+        }
+        if (Settings_ValidInternalRes(uint32_t(mode.w), uint32_t(mode.h)) &&
+            std::find(modes.begin(), modes.end(),
+                      std::make_pair(uint32_t(mode.w), uint32_t(mode.h))) == modes.end())
+            modes.emplace_back(uint32_t(mode.w), uint32_t(mode.h));
+        const int n = 0;   // the display's own mode list is not consulted
+#else
         const int n = SDL_GetNumDisplayModes(index);
+#endif
         for (int i = 0; i < n; ++i)
         {
             SDL_DisplayMode m{};
@@ -1990,26 +2011,11 @@ void Host_ProgressEnd()
 // the same StfsExtract the automatic first run uses.
 namespace
 {
-// The resolutions the launcher cycles through: the common 16:9 ladder plus the
-// 16:10 sizes (part 108: the Steam Deck's 1280x800 and the desktop 16:10 modes),
-// filtered by the same validity rule the settings system enforces. The display's own
-// size is appended when it is not already present, so "native" is always reachable.
-// Ordered by HEIGHT then width, so pressing right walks steadily up and the two
-// entries that share a height sit together. The 21:9 rungs (2560x1080, 3440x1440,
-// 3840x1600) were missing until part 108: an ultrawide owner saw exactly one 21:9
-// option, their desktop's own size, appended at the END of the list by the rule below —
-// and only while the desktop happened to be at it. Wide mode has shipped since part 60
-// and the aspect is derived from the resolution, so a 21:9 row IS how a player turns it
-// on; the launcher was hiding the feature. The in-game panel never had this problem
-// because it enumerates the display's real modes instead of a fixed table.
-const uint32_t kLauncherRes[][2] = {
-    { 1280, 720 },  { 1280, 800 },  { 1600, 900 },
-    { 1920, 1080 }, { 2560, 1080 },
-    { 1920, 1200 },
-    { 2560, 1440 }, { 3440, 1440 },
-    { 2560, 1600 }, { 3840, 1600 },
-    { 3840, 2160 },
-};
+// The launcher cycles kStandardRes (settings.h): the 16:9, 16:10 and 21:9 sizes, filtered
+// by the same validity rule the settings system enforces, with the display's own size
+// appended when it is not already present, so "native" is always reachable. Ordered by
+// height then width, so pressing right walks steadily up. The 21:9 rungs matter: wide
+// mode is derived from the resolution, so a 21:9 row IS how a player turns it on.
 
 void LauncherText(SDL_Renderer* r, int tx, int ty, const std::string& str, int scale,
                   uint8_t cr, uint8_t cg, uint8_t cb)
@@ -2475,9 +2481,9 @@ bool Host_RunLauncher()
                     // Cycle the ladder; the display's own size joins it so "native"
                     // is always one press away even on odd panels.
                     std::vector<std::pair<uint32_t, uint32_t>> list;
-                    for (const auto& p : kLauncherRes)
-                        if (Settings_ValidInternalRes(p[0], p[1]))
-                            list.push_back({p[0], p[1]});
+                    for (int i = 0; i < kStandardResCount; ++i)
+                        if (Settings_ValidInternalRes(kStandardRes[i][0], kStandardRes[i][1]))
+                            list.push_back({kStandardRes[i][0], kStandardRes[i][1]});
                     uint32_t dw = 0, dh = 0;
                     if (Host_DisplaySize(&dw, &dh) && Settings_ValidInternalRes(dw, dh))
                     {

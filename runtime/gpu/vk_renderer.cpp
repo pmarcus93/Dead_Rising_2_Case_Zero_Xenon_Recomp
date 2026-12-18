@@ -8271,9 +8271,43 @@ void MetalFx_PresetTick()
     uint32_t fw = dw, fh = dh;
     Host_AspectFitRect(sw, sh, dw, dh, fx, fy, fw, fh);
     static const double kDiv[3] = { 1.5, 1.7, 2.0 };
-    uint32_t h = uint32_t(double(fh) / kDiv[mode - 2]);
-    h = std::min(2880u, std::max(720u, h)) & ~1u;
+    const uint32_t targetH = uint32_t(double(fh) / kDiv[mode - 2]);
+    uint32_t h = std::min(2880u, std::max(720u, targetH)) & ~1u;
     uint32_t w = uint32_t(uint64_t(h) * sw / sh) & ~1u;
+    // SNAPPED TO THE STANDARD LADDER (2026-12-18, the user's choice): the exact division
+    // gave sizes like 1468x826 that changed with every window size. Take the largest
+    // ladder entry in the Resolution row's aspect at or below the target (and inside the
+    // fitted width); below the smallest, the smallest. When the Resolution row's aspect
+    // has no ladder entry at all (an odd native size), the exact size above stands.
+    {
+        uint32_t bestW = 0, bestH = 0, minW = 0, minH = 0;
+        for (int i = 0; i < kStandardResCount; ++i)
+        {
+            const uint32_t lw = kStandardRes[i][0], lh = kStandardRes[i][1];
+            if (uint64_t(lw) * sh != uint64_t(lh) * sw || !Settings_ValidInternalRes(lw, lh))
+                continue;
+            if (!minH || lh < minH)
+            {
+                minW = lw;
+                minH = lh;
+            }
+            if (lh <= targetH && lw <= fw && lh > bestH)
+            {
+                bestW = lw;
+                bestH = lh;
+            }
+        }
+        if (bestH)
+        {
+            w = bestW;
+            h = bestH;
+        }
+        else if (minH)
+        {
+            w = minW;
+            h = minH;
+        }
+    }
     // THE FLOOR IS BOTH DIMENSIONS, not just the height. The renderer also wants the
     // width at 1280 or more and the shape no narrower than 16:10
     // (Settings_ValidInternalRes), so at a 16:10 Resolution the 720 floor alone asked
