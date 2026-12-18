@@ -351,6 +351,35 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   tries): `dsymutil cz_runtime -o x.dSYM` (atos gives no lines without it on macOS), then
   `atos -o x.dSYM/Contents/Resources/DWARF/cz_runtime` on symbol-start + the sample's offset;
   `nm` lists dozens of `DoDraw`-named helpers, so match the exact signature.
+- **MEASURED (2026-12-18, master `a5df13f`, after register locals): the crowd frame is a
+  serial chain, and `cz-draw` is still the stage to cut.** Windowed, Metal HUD, crowd route
+  with a 60 s soak, 1920x1080, MSAA / VSync / MetalFX off, ZOMBIE and WORLD DETAIL 2.0 (via
+  `CZ_SETTINGS_FILE`), uncapped, plus a 20 s `sample` of the process once draws reached 8,000.
+  Read at 10,000 draws:
+
+  | stage | ms/frame | idle |
+  |---|---|---|
+  | wall (mean) | 7.9-8.0 | |
+  | GPU | 5.6 | fence wait ~0 |
+  | `cz-draw` | 7.1 CPU | ~25% in a condition-variable wait for `cz-pump` |
+  | `cz-pump` | ~3 busy | 62% napping on an empty ring |
+  | guest Main Thread | 4.7 | 42% in `NtWaitForSingleObjectEx` |
+  | guest Draw Thread | 2.9 | 58% parked on the fence (`os_sync_wait_on_address`) |
+
+  No thread is saturated. The Draw Thread's fence word is written by `cz-draw` (a deferred
+  store, released after the draws before it are recorded), `cz-draw` waits on the walk, and
+  the walk waits on the ring the Draw Thread fills: each stage waits on the one before it, so
+  every stage shows idle time and the frame is the length of the chain. **Sensitivity, A/B/A:
+  `CZ_VK_NO_TEXMEMO=1` added +0.39 ms to `cz-draw` and +0.34 ms to the wall (7.91 / 8.03 ->
+  8.31, per-window linear fit at 10,000 draws)**, so `cz-draw` work converts ~1:1 to frame
+  time despite its idle share. One run an arm; a band mean over 10,000-10,600 draws in the
+  frame trace does not resolve the difference (band composition differs between runs).
+  `cz-draw` self time: `DoDraw` 22%, the texture bind path `UploadTextureUncached` 9.4% (all
+  cache hits: 0 uploads a frame at the crowd), `UploadStream` 5%, memmove 3.8%,
+  `CopyConstWindow` 2.2%, MoltenVK about 1% a symbol. The 9 ms GPU frame of the 2026-12-16
+  capture was MSAA 2x; with MSAA off the GPU is not the bound. Next: per-draw lookup keys
+  computed on `cz-pump` and carried in the `DrawRec` (`perf-plan-part122.md` §7 item 1).
+  Scripts and logs: `~/DR2CZ-troubleshooting/remeasure-1218/`.
 - packaging (`.app`, bundled MoltenVK/SDL/ffmpeg, ad-hoc `codesign` AFTER strip — C.4);
 - the gates on this platform (C.5);
 - the XenonRecomp arm64 commit is LOCAL ONLY (Linux and the Mac's rsynced copy): a Mac
