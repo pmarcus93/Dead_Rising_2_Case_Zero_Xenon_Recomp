@@ -175,15 +175,30 @@ file_path = "../assets/game/default.xex"
 out_directory_path = "../ppc"
 switch_table_file_path = "CaseZero_switch_tables.toml"
 
-# Optimizations OFF until a run works (per XenonRecomp guidance; same policy as the
-# Fable 2 and Asura's Wrath ports — turning these on before the boot is correct makes
-# every divergence twice as hard to localise).
+# Register locals. These were OFF "until a run works" (XenonRecomp's guidance, and the
+# policy of the Fable 2 and Asura's Wrath ports) and stayed off long after the game
+# ran. Each moves a group of guest registers out of the shared PPCContext into C++
+# locals the compiler can keep in host registers, which is the context-struct traffic
+# part 116 found PGO/LTO/-O3 could not touch.
+#
+# THE GATE FOR TURNING ONE ON IS tools/find_local_register_hazards.py, run on a ppc/
+# generated with it still OFF: a local starts at zero in every function, so any
+# function that reads a register its caller set (a split-off fragment, a private
+# convention) computes with a zero and says nothing. Exit 0 required; the accepted
+# unreachable functions are config/local_register_accepted.txt, each tripwired.
+#
+#   skip_lr               OFF: 63 reads of ctx.lr in our hooks (co-op, camera, rumble)
+#                         identify callers by it.
+#   non_argument_as_local OFF until non_volatile_as_local: __savefpr/__savevmx take
+#                         their address in r12, and only non_volatile elides them.
+#   non_volatile_as_local OFF until native_kbm's camera capture stops reading the
+#                         caller's r31 from ctx.
 skip_lr = false
-skip_msr = false
-ctr_as_local = false
-xer_as_local = false
-reserved_as_local = false
-cr_as_local = false
+skip_msr = true
+ctr_as_local = true
+xer_as_local = true
+reserved_as_local = true
+cr_as_local = true
 non_argument_as_local = false
 non_volatile_as_local = false
 
