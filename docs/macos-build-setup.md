@@ -248,6 +248,16 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   window-follows-resolution rule still applies to any other hand-picked resolution. Seen in
   play: QUALITY, then 2048x1152 picked by hand: the window kept its size. The operator chose
   this over following, since ON exists to upscale into a larger window.
+  **The presets were REMOVED (2026-12-18).** MetalFX's spatial scaler has no quality setting,
+  so QUALITY / BALANCED / PERFORMANCE were only render scales, and they read badly: the exact
+  division gave sizes like 1468x826 that changed with every window size, and snapped to the
+  standard ladder all three gave 1280x720 in a 1920x1080 window (seen in play). The row is
+  OFF / ON (`metalfx=0..1`; a saved 2..4 loads as ON at the saved Resolution), and the rule
+  above is now general: **while MetalFX is ON a windowed window keeps its size when any
+  resolution is applied**, so ON upscales into whatever size the window is. With it OFF the
+  window follows the resolution as before. The same change gave macOS a standard resolution
+  list (`kStandardRes` in `host/settings.cpp`, the sizes that fit on the screen plus its own
+  size) in place of the display's "looks like" scaled modes, which never include 1280x720.
   **Vulkan validation (2026-12-16, `CZ_VK_VALIDATION=1`, Homebrew `vulkan-validationlayers`
   1.4.363.0 via `VK_LAYER_PATH`) found three real defects, all fixed:** the encode-failed
   fallback blitted from an input image without TRANSFER_SRC usage (`vkCmdBlitImage-srcImage-00219`

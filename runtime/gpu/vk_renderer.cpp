@@ -8196,157 +8196,6 @@ bool MetalFx_Handoff(Image& present, uint32_t w, uint32_t h)
 
 void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height);
 
-// THE QUALITY / BALANCED / PERFORMANCE PRESETS (the METALFX row's values 2..4). The
-// FSR/DLSS meaning, which is only a render scale: the internal resolution is the
-// window's own size divided by 1.5 / 1.7 / 2.0 in each direction (MetalFX's spatial
-// scaler has no quality knob of its own). Run once a frame on the pump, before the
-// frame-boundary live apply, so a request lands at the next boundary.
-//
-// It waits for the drawable to hold one size for 30 frames before choosing: every
-// resolution change stalls the pump while the EDRAM pair is rebuilt (part 91's live
-// apply), and a window being dragged larger passes through dozens of sizes. The aspect
-// is the Resolution row's (a 16:9 choice stays 16:9 inside a 16:10 window), the height
-// is floored at 720 (below it the title's small surfaces collapse — commit a8c686e) and
-// capped at 2880, and both dimensions are then raised to what the renderer accepts (see
-// the loop below). The persisted Resolution is not touched: leaving the preset restores
-// it. An env-chosen resolution (CZ_VK_RES) wins, as it does over the panel.
-std::atomic<uint64_t> g_mfxPresetWH{ 0 };   // the last res a preset requested (no follow)
-
-void MetalFx_PresetTick()
-{
-    static bool presetApplied = false;
-    static uint32_t lastDw = 0, lastDh = 0, stableFrames = 0;
-    if (!R->mfx.on || g_resScaleLocked)
-        return;
-    const int mode = Settings_MetalFxMode();
-    uint32_t sw = 0, sh = 0;
-    Settings_InternalRes(sw, sh);
-    if (mode < 2 || !MetalFx_EnabledThisFrame())
-    {
-        if (presetApplied)
-        {
-            presetApplied = false;
-            fprintf(stderr, "[metalfx] preset off — back to the Resolution row's %ux%u\n",
-                    sw, sh);
-            // TAGGED like a preset's own request, so the window KEEPS its size: the
-            // window-follows-resolution rule would otherwise shrink a windowed window to
-            // the saved resolution, and ON would be left with nothing to upscale. Tagged
-            // only when the resolution actually changes — an unapplied tag would linger and
-            // skip the follow of some later request of the same size. This also covers a
-            // resolution picked BY HAND during a preset (pc_options.cpp sets ON and requests
-            // it; this branch then tags the same size): the window keeps its size there too,
-            // deliberately (operator decision 2026-12-16), because ON exists to upscale into
-            // a window larger than the resolution.
-            uint32_t cw = 0, ch = 0;
-            InternalRes(cw, ch);
-            if (cw != sw || ch != sh)
-                g_mfxPresetWH.store((uint64_t(sw) << 32) | sh, std::memory_order_release);
-            VkRenderer_RequestInternalRes(sw, sh);
-        }
-        return;
-    }
-    uint32_t dw = 0, dh = 0;
-    Host_VulkanDrawableSize(&dw, &dh);
-    if (!dw || !dh || !sw || !sh)
-        return;
-    if (dw != lastDw || dh != lastDh)
-    {
-        lastDw = dw;
-        lastDh = dh;
-        stableFrames = 0;
-    }
-    if (++stableFrames < 30)
-        return;
-    static int lastMode = -1;
-    static uint32_t lastFitDw = 0, lastFitDh = 0, lastSw = 0, lastSh = 0;
-    if (presetApplied && mode == lastMode && dw == lastFitDw && dh == lastFitDh &&
-        sw == lastSw && sh == lastSh)
-        return;   // nothing that decides the answer has changed
-    lastMode = mode;
-    lastFitDw = dw;
-    lastFitDh = dh;
-    lastSw = sw;
-    lastSh = sh;
-    int32_t fx = 0, fy = 0;
-    uint32_t fw = dw, fh = dh;
-    Host_AspectFitRect(sw, sh, dw, dh, fx, fy, fw, fh);
-    static const double kDiv[3] = { 1.5, 1.7, 2.0 };
-    const uint32_t targetH = uint32_t(double(fh) / kDiv[mode - 2]);
-    uint32_t h = std::min(2880u, std::max(720u, targetH)) & ~1u;
-    uint32_t w = uint32_t(uint64_t(h) * sw / sh) & ~1u;
-    // SNAPPED TO THE STANDARD LADDER (2026-12-18, the user's choice): the exact division
-    // gave sizes like 1468x826 that changed with every window size. Take the largest
-    // ladder entry in the Resolution row's aspect at or below the target (and inside the
-    // fitted width); below the smallest, the smallest. When the Resolution row's aspect
-    // has no ladder entry at all (an odd native size), the exact size above stands.
-    {
-        uint32_t bestW = 0, bestH = 0, minW = 0, minH = 0;
-        for (int i = 0; i < kStandardResCount; ++i)
-        {
-            const uint32_t lw = kStandardRes[i][0], lh = kStandardRes[i][1];
-            if (uint64_t(lw) * sh != uint64_t(lh) * sw || !Settings_ValidInternalRes(lw, lh))
-                continue;
-            if (!minH || lh < minH)
-            {
-                minW = lw;
-                minH = lh;
-            }
-            if (lh <= targetH && lw <= fw && lh > bestH)
-            {
-                bestW = lw;
-                bestH = lh;
-            }
-        }
-        if (bestH)
-        {
-            w = bestW;
-            h = bestH;
-        }
-        else if (minH)
-        {
-            w = minW;
-            h = minH;
-        }
-    }
-    // THE FLOOR IS BOTH DIMENSIONS, not just the height. The renderer also wants the
-    // width at 1280 or more and the shape no narrower than 16:10
-    // (Settings_ValidInternalRes), so at a 16:10 Resolution the 720 floor alone asked
-    // for 1152x720 and was refused, and PERFORMANCE silently did nothing in a 16:10
-    // window. Step the height up (the width follows the aspect) until both hold —
-    // 1280x800 there; rounding the width down to even can dip a hair under 16:10,
-    // which the next step corrects.
-    while (!Settings_ValidInternalRes(w, h) && h < 2880)
-    {
-        h += 2;
-        w = uint32_t(uint64_t(h) * sw / sh) & ~1u;
-    }
-    if (!Settings_ValidInternalRes(w, h))
-    {
-        // Logged once per decision: `presetApplied` stays false here, so without the
-        // guard this line printed every frame for as long as the preset was selected.
-        static uint64_t saidFor = 0;
-        const uint64_t key = (uint64_t(mode) << 48) ^ (uint64_t(dw) << 24) ^ dh ^
-                             (uint64_t(sw) << 36) ^ (uint64_t(sh) << 12);
-        if (saidFor != key)
-        {
-            saidFor = key;
-            fprintf(stderr, "[metalfx] preset %d: %ux%u for a %ux%u window is not a "
-                            "resolution this renderer can produce — unchanged\n",
-                    mode, w, h, dw, dh);
-        }
-        return;
-    }
-    presetApplied = true;
-    uint32_t cw = 0, ch = 0;
-    InternalRes(cw, ch);
-    if (w == cw && h == ch)
-        return;
-    fprintf(stderr, "[metalfx] %s preset: window %ux%u -> internal %ux%u (%.2fx)\n",
-            Settings_MetalFxModeName(mode), dw, dh, w, h, double(fh) / double(h));
-    g_mfxPresetWH.store((uint64_t(w) << 32) | h, std::memory_order_release);
-    VkRenderer_RequestInternalRes(w, h);
-}
-
 // SubmitFrame's split form: submit A, encode M, record and submit B. `si` is A's submit
 // info exactly as SubmitFrame built it (its command buffer list), with no semaphores.
 void MetalFx_SubmitSplit(FrameSlot& fs, VkSubmitInfo si)
@@ -15233,9 +15082,6 @@ void BeginFrame()
             VkRenderer_RequestInternalRes(kRes[i][0], kRes[i][1]);
         }
     }
-#if defined(__APPLE__)
-    MetalFx_PresetTick();
-#endif
     ApplyPendingRenderScale();
     // The slot this frame will record into. It was advanced at the previous swap, AFTER
     // that swap waited on this slot's fence — so `vkResetCommandBuffer` below is legal
@@ -29936,12 +29782,6 @@ void DoResolve(uint8_t* base, const uint32_t* regs)
 // ===================================================================================
 // The public seam
 // ===================================================================================
-void VkRenderer_LiveInternalRes(uint32_t* w, uint32_t* h)
-{
-    *w = g_internalW.load(std::memory_order_relaxed);
-    *h = g_internalH.load(std::memory_order_relaxed);
-}
-
 bool VkRenderer_MetalFxAvailable()
 {
 #if defined(__APPLE__)
@@ -34712,11 +34552,11 @@ void ApplyPendingRenderScale()
         // A windowed window follows the applied resolution (part 108). Handed to the
         // window thread, which owns every SDL call; it declines (and says so) when the
         // window is fullscreen, maximised or pinned by a measurement variable.
-        // NOT for a MetalFX preset: there the resolution follows the WINDOW, and
-        // resizing the window to it would make the two chase each other.
+        // NOT while MetalFX is on (macOS, 2026-12-18): it upscales the resolution into
+        // the window, so shrinking the window to the resolution would leave it nothing
+        // to do. The window keeps its size and the user picks the render size alone.
 #if defined(__APPLE__)
-        if (g_mfxPresetWH.exchange(0, std::memory_order_acq_rel) !=
-            ((uint64_t(nw) << 32) | nh))
+        if (!(R->mfx.on && MetalFx_EnabledThisFrame()))
 #endif
         Host_WindowFollowInternalRes(nw, nh);
     }

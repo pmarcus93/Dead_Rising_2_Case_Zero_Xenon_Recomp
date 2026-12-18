@@ -946,13 +946,9 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                 case 12:
                 {
                     // METALFX UPSCALING (macOS; the row exists only where MetalFX can
-                    // run): OFF, ON, QUALITY, BALANCED, PERFORMANCE — an ordered
-                    // ladder, clamped (gotcha 377). LIVE: the renderer reads it once a
-                    // frame; ON upscales whenever the window is larger than the
-                    // Resolution row, and the three presets choose the resolution from
-                    // the window (gpu/vk_renderer.cpp, MetalFx_PresetTick).
-                    int m = Settings_MetalFxMode() + dir;
-                    m = m < 0 ? 0 : m > 4 ? 4 : m;
+                    // run): OFF or ON. LIVE: the renderer reads it once a frame, and ON
+                    // upscales whenever the window is larger than the Resolution row.
+                    const int m = dir > 0 ? 1 : 0;
                     Settings_SetMetalFxMode(m);
                     fprintf(stderr, "[pcopt] metalfx %s — live\n",
                             Settings_MetalFxModeName(m));
@@ -985,14 +981,6 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
             {
                 Settings_SetInternalRes(pw, ph);
                 VkRenderer_RequestInternalRes(pw, ph);
-                // A resolution picked by hand leaves a MetalFX preset (which would
-                // otherwise override it at the next frame) for plain ON.
-                if (Settings_MetalFxMode() >= 2)
-                {
-                    Settings_SetMetalFxMode(1);
-                    fprintf(stderr, "[pcopt] metalfx preset -> on (resolution chosen "
-                                    "by hand)\n");
-                }
                 Settings_SetPendingInternalRes(0, 0);
                 fprintf(stderr, "[pcopt] resolution %ux%u APPLIED LIVE (and saved)\n",
                         pw, ph);

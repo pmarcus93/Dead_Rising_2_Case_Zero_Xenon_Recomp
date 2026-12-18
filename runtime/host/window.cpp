@@ -953,19 +953,7 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     snprintf(biasName, sizeof biasName, "%.2f", double(Settings_ShadowBiasX100()) * 0.01);
     // The METALFX row's five values; the presets drive the resolution themselves.
     const int mfxMode = Settings_MetalFxMode();
-    const char* const kMfx[5] = { kOnOff[0], kOnOff[1], UiText(UiStr::MfxQuality),
-                                  UiText(UiStr::MfxBalanced),
-                                  UiText(UiStr::MfxPerformance) };
-    const char* mfxName = kMfx[mfxMode < 0 || mfxMode > 4 ? 0 : mfxMode];
-    // Under a preset the Resolution row shows what is RENDERING (the preset's choice,
-    // marked MFX), not the persisted value it will return to.
-    if (nRows == 13 && mfxMode >= 2 && !resPending)
-    {
-        uint32_t lw = 0, lh = 0;
-        VkRenderer_LiveInternalRes(&lw, &lh);
-        if (lw && lh)
-            snprintf(resName, sizeof resName, "%u X %u MFX", lw, lh);
-    }
+    const char* mfxName = kOnOff[mfxMode > 0 ? 1 : 0];
     const char* rows[13][2] = {
         { UiText(UiStr::Resolution), resName },
         { UiText(UiStr::DisplayMode), Settings_DisplayModeName(Settings_DisplayMode()) },

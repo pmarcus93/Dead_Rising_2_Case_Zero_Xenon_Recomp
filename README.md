@@ -22,8 +22,8 @@ Apple Silicon Macs:
 - **Faster on Apple Silicon.** Metal command encoding runs off the renderer's
   critical thread, three frames are kept in flight, the render thread does less
   work per frame, and recompiler changes cut the game's own CPU time.
-- **MetalFX upscaling**, with Quality, Balanced and Performance presets, and
-  sharp rendering on Retina and other high-DPI screens.
+- **MetalFX upscaling**, which renders at the resolution you choose and upscales
+  it to the window, and sharp rendering on Retina and other high-DPI screens.
 - **More reliable on macOS.** A freeze on Apple Silicon is fixed, and the app
   always uses its own bundled Vulkan driver, so other drivers installed through
   Homebrew can no longer stop it from starting.

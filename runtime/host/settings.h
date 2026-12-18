@@ -113,16 +113,16 @@ int           Settings_ShadowBiasX100();       // 25..100, step 25; default 25
 // the bilinear blit whenever the window is larger than the internal resolution. The
 // panel offers the row only where MetalFX can run (VkRenderer_MetalFxAvailable);
 // applies LIVE; CZ_VK_METALFX=0/1 wins over it. Default off.
-//   0 OFF, 1 ON (renders at the Resolution row's choice),
-//   2 QUALITY / 3 BALANCED / 4 PERFORMANCE — FSR/DLSS-style presets: the internal
-//   resolution follows the window at 1/1.5, 1/1.7 or 1/2 of its height (the Resolution
-//   row's aspect kept, raised until the renderer accepts it: at least 720 high, 1280 wide
-//   and no narrower than 16:10), re-chosen when the window settles at a new size.
-//   The persisted Resolution is left alone, and choosing one by hand returns to ON.
+//   0 OFF, 1 ON (renders at the Resolution row's choice). While it is ON a windowed
+//   window keeps its size when a resolution is applied, so there is something to upscale
+//   into (gpu/vk_renderer.cpp, the live apply). QUALITY / BALANCED / PERFORMANCE presets
+//   (render scales of 1/1.5, 1/1.7, 1/2 of the window) were removed 2026-12-18: MetalFX's
+//   spatial scaler has no quality setting of its own, and choosing the resolution is the
+//   same control with familiar numbers. A saved 2..4 loads as ON.
 bool          Settings_MetalFx();        // mode != 0
-int           Settings_MetalFxMode();    // 0..4
-// The mode's name for log lines (English, upper case): OFF, ON, QUALITY, BALANCED,
-// PERFORMANCE. Out-of-range values read OFF. The panel uses UiText for its own labels.
+int           Settings_MetalFxMode();    // 0..1
+// The mode's name for log lines (English, upper case): OFF or ON. The panel uses UiText
+// for its own labels.
 const char*   Settings_MetalFxModeName(int mode);
 void          Settings_SetMetalFxMode(int mode);
 void          Settings_SetShadowBiasX100(int); // clamped and snapped to the step
