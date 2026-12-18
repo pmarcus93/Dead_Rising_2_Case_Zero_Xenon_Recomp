@@ -12,7 +12,31 @@ into a native program ([XenonRecomp](https://github.com/hedge-dev/XenonRecomp) /
 purpose-built engine with a Vulkan renderer, real XMA audio, and native
 keyboard/mouse support.
 
-> **Status: finished. v1.1.3 (October 2026) is the final release.** The game is
+## About this fork
+
+This is a fork of
+[wivi514's original port](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp),
+which ended at v1.1.3. It carries on from there, mainly improving the game on
+Apple Silicon Macs:
+
+- **Faster on Apple Silicon.** Metal command encoding runs off the renderer's
+  critical thread, three frames are kept in flight, the render thread does less
+  work per frame, and recompiler changes cut the game's own CPU time.
+- **MetalFX upscaling**, with Quality, Balanced and Performance presets, and
+  sharp rendering on Retina and other high-DPI screens.
+- **More reliable on macOS.** A freeze on Apple Silicon is fixed, and the app
+  always uses its own bundled Vulkan driver, so other drivers installed through
+  Homebrew can no longer stop it from starting.
+- **A proper Mac app.** It gets its icon from your own copy of the game's box
+  art on first run, opens on the screen you launched it from, drags normally by
+  its title bar, and draws its launcher at full size on Retina screens.
+
+This fork has no prebuilt downloads yet. To play it on a Mac, build it from
+source (see [Building from source](#building-from-source) and
+`docs/macos-build-setup.md`). The rest of this README is the original
+project's, and still applies.
+
+> **Original project status: finished. v1.1.3 (October 2026) is the final release.** The game is
 > **100% playable start to finish**, solo and in two-player online co-op, and has
 > been completed end to end on Windows and Linux. The maintainer has stopped
 > working on the project: no further updates are planned, and issues and pull
