@@ -107,6 +107,8 @@ Every frame whose draw fingerprint occurs in both runs has an identical pixel ha
 mismatches); 80 of 154 dumps are byte-identical, the boot logos entirely, the rest the
 animated title at different moments.
 
+**Operator play test (2026-12-18):** a windowed session on the player's own settings, played well into the game and quit through the title's own menu: "Game is running fine", 0 tripwire lines, no guest fault, no stall.
+
 **Not run on this machine** (no Xenia captures here): the A5 kernel-call gate, the two
 PM4 oracles, `part47_gates.sh`'s picture correlation. **Not built**: Linux, Windows.
 
