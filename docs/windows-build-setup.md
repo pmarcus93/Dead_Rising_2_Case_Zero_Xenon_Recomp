@@ -167,9 +167,14 @@ C:\cz\
 ## 6. Building
 
 ```powershell
-# XenonRecomp
+# XenonRecomp. MultiThreadedDLL is REQUIRED: XenonRecomp's default is the static CRT
+# (/MT), and the runtime links XenonUtils.lib into an /MD executable (SDL2, ffmpeg and the
+# XenonLive overlay are all /MD), so without it the runtime's final link fails with
+# "lld-link: error: /failifmismatch: mismatch detected for 'RuntimeLibrary'". Patch 0013
+# is what makes the flag take effect. The ppc/ output does not depend on it.
 C:\cz\vc.bat cmake -S C:\cz\XenonRecomp -B C:\cz\XenonRecomp\build -G Ninja `
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl `
+  -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
 C:\cz\vc.bat cmake --build C:\cz\XenonRecomp\build
 
 # ppc/  -- the directory must EXIST first or XenonRecomp segfaults inside fwrite
