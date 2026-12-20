@@ -64,9 +64,6 @@ static int (*const __llvm_profile_write_file)(void) = nullptr;
 #include "gpu/shader_translator.h"
 #include "gpu/vk_renderer.h"
 #include "host/first_run.h"
-#if defined(__APPLE__)
-#include "host/mac_app_icon.h"
-#endif
 #include "host/host_paths.h"
 #include "host/bug_report.h"
 #include "host/log_file.h"
@@ -706,11 +703,6 @@ int main(int argc, char** argv)
             Host_ProgressEnd();
         if (!FirstRun::Gate(renderer, xexPath))
             return 1;
-#if defined(__APPLE__)
-        // The game is unpacked now, so its box art exists. Never earlier: the bundle must
-        // be untouched when macOS checks it on first launch (host/mac_app_icon.h).
-        MacAppIcon::EnsureFromGameData(HostPaths::Game());
-#endif
     }
 
     // Before anything can fault. A SIGSEGV in recompiled code otherwise reports only
