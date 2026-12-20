@@ -291,7 +291,8 @@ CZ_SETTINGS_FILE=path    read and write another settings file
 
 Defaults that ship ON carry a `=0` or `NO_` control. For a picture complaint the
 first bisections are `CZ_MVK_SYNC_SUBMIT=1` (the macOS async encode),
-`CZ_VK_NO_TEXMEMO=1` / `CZ_VK_FULL_SHARED_ZERO=1`, `CZ_VK_NO_DEFERRED_CLEAR=1`,
+`CZ_VK_NO_TEXMEMO=1` / `CZ_VK_FULL_SHARED_ZERO=1`, `CZ_VK_SNAPSHOT_ANY_FORMAT=1` (a
+texture showing a captured scene, issue #21), `CZ_VK_NO_DEFERRED_CLEAR=1`,
 `CZ_VK_NO_PAR_RECORD=1`, `CZ_VK_NO_STORE_MIRROR=1`, and `CZ_VK_NO_WIDE_FILL=1` (a
 stretched full-screen element on a wide screen). `instruments.md` has each one's record.
 

@@ -34,6 +34,11 @@ What changed since v1.1.3:
   display; the settings panel no longer steps twice on one press; the fall guard reads
   the clock on 1 firing in 64; the mouse camera captures the right object;
   `CZ_SETTINGS_FILE` selects another settings file.
+- **Issue #21 (a held crowbar showing other objects' textures), fixed in-tree and not yet
+  confirmed in play:** a failed texture build no longer hands a live bindless slot to the
+  next texture (`CZ_VK_NO_TEX_LRU=1` is the slot-recycling control), and a
+  block-compressed fetch is never served from a resolve snapshot
+  (`CZ_VK_SNAPSHOT_ANY_FORMAT=1` the control). `instruments.md` has both records.
 - **Windows build:** XenonRecomp must be configured with the DLL C runtime
   (`windows-build-setup.md`).
 - **Docs:** 163 superseded hand-offs and executed plans moved to `docs/archive/`;
