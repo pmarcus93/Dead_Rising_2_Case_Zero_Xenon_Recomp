@@ -31,7 +31,7 @@ What is here:
 - `release-notes-next.md` — the draft collected after v1.1.2; it was folded into
   `docs/release-notes-v1.1.3.md`.
 
-**Citations.** Full paths (`docs/partNN-kickoff.md`) in the code and the docs were
+**Citations.** Full paths (`docs/<name>.md`) in the code and the docs were
 rewritten to `docs/archive/...` when the files moved. Older docs also cite these files
 by bare name (`part82-kickoff.md`); those were left as written, and every such name
 resolves in this folder. Links between archived files still use their old relative names.
