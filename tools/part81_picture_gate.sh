@@ -47,7 +47,7 @@ one() {   # one() <tag> [extra env ...]
     echo "  [gate rc=$rc]"
     # The POISON arm may fail the route gate — it is expected to render nonsense, and its
     # log is still the measurement, so it is kept. Every other arm is dropped by name on a
-    # gate failure rather than left for a glob to pick up (`part76-kickoff.md` §5).
+    # gate failure rather than left for a glob to pick up (`docs/archive/part76-kickoff.md` §5).
     if [ "$rc" != 0 ] && [ "$tag" != "poison" ]; then
         mv "$OUT/${STAMP}_$tag.txt" "$OUT/${STAMP}_$tag.txt.rejected" 2>/dev/null
         echo "  ** rejected by the route gate"

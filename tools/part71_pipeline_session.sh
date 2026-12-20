@@ -31,7 +31,7 @@
 # the session, which is what makes it a measurement rather than a demonstration.
 #
 # THE FOURTH ARM ANSWERS A DIFFERENT AND LARGER QUESTION: **is 28 ms at 3440x1440 CPU- or
-# GPU-limited?** Everything in `docs/perf-state-parked.md` §2 is a CPU item, and if the
+# GPU-limited?** Everything in `docs/archive/perf-state-parked.md` §2 is a CPU item, and if the
 # GPU is the limiter at the operator's real resolution then all of it is worth zero and
 # the plan needs rewriting. `CZ_VK_RES=1720x720` is a quarter of the pixels at the SAME
 # aspect ratio — so the guest's geometry, culling and draw set are bit-identical and only

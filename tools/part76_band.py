@@ -14,7 +14,7 @@ So: a control channel is only a control for changes that cannot reach it. Say wh
 of change you have, and use the menu window as a STATE CHECK for the first kind and as a
 SECOND MEASUREMENT for the second. This tool prints both and asserts neither.
 
-The rest of the method is `docs/part76-kickoff.md` §5, unchanged: matched 250-draw bands
+The rest of the method is `docs/archive/part76-kickoff.md` §5, unchanged: matched 250-draw bands
 (a 2,000-draw bin is a 40% range), medians not means (a mean on this title measures the
 vblank pacing floor, gotcha 237), and the per-arm draw median printed so a comparison
 where one arm simply drew less is visible rather than inferred.

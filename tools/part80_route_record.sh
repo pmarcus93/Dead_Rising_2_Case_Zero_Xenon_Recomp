@@ -1,7 +1,7 @@
 #!/bin/bash
 # PART 80 — RECORD THE OPERATOR'S ROUTE INTO THE CROWD, so I can replay it myself.
 #
-# WHY. `part80-kickoff.md` §1's item 1 is parallel command recording, and its measurement
+# WHY. `docs/archive/part80-kickoff.md` §1's item 1 is parallel command recording, and its measurement
 # rule is blunt: **8,000+ draws or not at all**. Below that the autonomous route is
 # GPU-bound and a CPU saving reads as a dead null — part 79 spent a six-run campaign
 # re-learning that (§6dw §3, gotchas 453 and 466). `tools/autoroute.sh` selects Case 0-2

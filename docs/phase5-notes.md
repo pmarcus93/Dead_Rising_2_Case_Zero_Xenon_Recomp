@@ -1,7 +1,7 @@
 # Phase 5 notes — the renderer
 
-What the renderer work found that neither `docs/runtime-plan.md` nor
-`docs/phase5-kickoff.md` predicted. The kickoff is the hand-off; this is the record.
+What the renderer work found that neither `docs/archive/runtime-plan.md` nor
+`docs/archive/phase5-kickoff.md` predicted. The kickoff is the hand-off; this is the record.
 
 Read `docs/xenia-capture-analysis.md` first — it remains the authority on measured
 numbers. Where this file states a number it was measured in this phase and says how.
@@ -50,7 +50,7 @@ capture are different drives through the same era and neither is a subset of the
 
 ### CORRECTION: "455 raw microcode blobs" is a file count, not a shader count
 
-`CLAUDE.md` and `docs/phase5-kickoff.md` both quote 455. That is the number of
+`CLAUDE.md` and `docs/archive/phase5-kickoff.md` both quote 455. That is the number of
 `*.ucode.bin.*` **files** across A1 and A2. Measured:
 
 * A1 holds **120** distinct shaders, A2 holds **335**, and **A1 is a strict subset of
@@ -460,7 +460,7 @@ looks like?" a five-minute experiment instead of an argument.
 
 ## 6m. THE METRIC — per-era aggregates, and the two designs that failed first
 
-`docs/phase5-kickoff.md` prescribed "gate on per-era aggregates, never on frame index"
+`docs/archive/phase5-kickoff.md` prescribed "gate on per-era aggregates, never on frame index"
 from the start. This section is what it took to actually build one, and the failures are
 the valuable part because both looked like they were working.
 
@@ -2257,7 +2257,7 @@ every renderer question above then becomes self-servable in the session that ask
 
 ## 6aj. WHERE A GAMEPLAY FRAME ACTUALLY GOES — and 57% of it is a `sleep_for`
 
-`docs/perf-plan-overnight.md` §1 says: attribute the 58% that `CZ_VK_PROFILE` calls
+`docs/archive/perf-plan-overnight.md` §1 says: attribute the 58% that `CZ_VK_PROFILE` calls
 `outside` before optimising a single thing, because that one number contains at least
 four different investigations. This is that attribution. **It is not what the plan
 expected, and it is not work at all.**
@@ -2716,7 +2716,7 @@ command processor and not pacing:
 linearly with the draw count. `other` is worth noticing on its own: it is 0.0% at the
 title screen and **2.1-4.2% in crowds**, i.e. a term that only exists at scale.
 
-`docs/perf-cpu-plan.md` is the plan for it.
+`docs/archive/perf-cpu-plan.md` is the plan for it.
 
 ## 6ao. THE LUMINANCE LADDER WAS COLLAPSING BECAUSE A SNAPSHOT IS PITCH-SIZED AND
 ## A FETCH IS WIDTH-SIZED
@@ -2832,7 +2832,7 @@ otherwise spend the episode budget before gameplay starts.
 Second, a recipe that goes OUTDOORS. The existing one reaches gameplay and parks in the
 safehouse. Adding `B` at the door and alternating `LSUP` with `RSRIGHT`/`RSLEFT` walks
 Chuck into Still Creek and sweeps the camera — and that is also the answer to
-`docs/perf-cpu-plan.md` item 0, which blocked the whole CPU plan: the same run reaches
+`docs/archive/perf-cpu-plan.md` item 0, which blocked the whole CPU plan: the same run reaches
 **8,130 draws a frame**, past the operator's 6,592.
 
 ### What the pair says
@@ -2915,7 +2915,7 @@ size — and that frame announces itself.
 ### What this does NOT close
 
 The consumption itself. ~6,000 draws needing 161 MB is ~27 KB a draw, and 8 KB of that
-is the per-draw constant block that `docs/perf-cpu-plan.md` §1a hypothesis D already
+is the per-draw constant block that `docs/archive/perf-cpu-plan.md` §1a hypothesis D already
 wants deduplicated for a completely different reason. That is one change that would pay
 in two currencies, and it is the reason the growth is not the end of this item.
 
@@ -2929,7 +2929,7 @@ its post chain".
 ## 6aq. THE PROFILER WAS COUNTING NESTED PHASES TWICE, and the CPU plan was ranked
 ## on the result
 
-`docs/perf-cpu-plan.md` is built on a table: a 6,592-draw crowd frame is 43.4 ms, of
+`docs/archive/perf-cpu-plan.md` is built on a table: a 6,592-draw crowd frame is 43.4 ms, of
 which the renderer's draw path is 21.40 ms and the PM4 walk is 10.98. That table is
 right. **How the 21.40 divides between the draw path's five phases was not**, and the
 plan's §1 and §2 are both ranked by expected size.
@@ -3166,7 +3166,7 @@ the CPU, ceiling ~1.5x" — on the grounds that it was "aimed at a number that i
 an artifact of the machine's power state". **The artifact was the measurement's, not the
 frame's.** The GPU term is real, it is 37% of a crowd frame at the clock a player's
 machine will actually use, and overlapping it is now the single largest item in
-`docs/perf-cpu-plan.md`.
+`docs/archive/perf-cpu-plan.md`.
 
 Gotcha 172 in its exact form: *a retirement is only as good as the ORACLE it was
 measured on.* This one was measured on a sleeping monitor.
@@ -3307,7 +3307,7 @@ loop. A per-draw census of sampler slots and vertex attributes is the next cheap
 ## is resolved, and it resolves the other way
 
 `streams` is the largest draw-path term in a real crowd (§6as: 12.3-14.3% of a frame,
-against 6.8% in the headless recipe). `docs/perf-cpu-plan.md` §1b called it **"genuinely
+against 6.8% in the headless recipe). `docs/archive/perf-cpu-plan.md` §1b called it **"genuinely
 ambiguous"** and refused to guess, because two opposite readings fit the same millisecond
 count and need opposite fixes:
 
@@ -3623,7 +3623,7 @@ the project's standing +0.9597, and the two arms' own frames correlate +0.9998, 
 ## 6aw. THE CPU AND THE GPU NOW OVERLAP — a ring of frame slots, and the swapchain the
 ## plan insisted on turned out not to be needed
 
-`docs/perf-cpu-plan.md`'s largest item, and the one part 22's hand-off ranked first. A
+`docs/archive/perf-cpu-plan.md`'s largest item, and the one part 22's hand-off ranked first. A
 crowd frame was ~27.7 ms of CPU followed by ~16.5 ms of GPU **strictly in series**,
 because `SubmitAndWait` submitted a command buffer and blocked on its fence. The card sat
 idle 68% of every frame and the driver correctly governed it to a mid clock (§6ar,
@@ -6656,7 +6656,7 @@ background); `no translated shader` = 0.
 
 ## §6bt — part 41, the distance part: global aniso refuted by the shadow sampler, per-fetch samplers built, and the packed mip tail decoded
 
-Part 41 executes `docs/part41-kickoff.md` (the distance plan). Three results in the
+Part 41 executes `docs/archive/part41-kickoff.md` (the distance plan). Three results in the
 first session, two of them landed as defaults and one landed as a retraction worth
 recording in full.
 
@@ -7929,7 +7929,7 @@ entirely black), but nothing below needed it.
 
 ### THE KICKOFF NAMED THE WRONG SHADER PAIR — the menu tree is a different material
 
-`docs/part46-kickoff.md` names `ps_69a5c3be9359b87c` / `ps_8602b5fd69289893` as
+`docs/archive/part46-kickoff.md` names `ps_69a5c3be9359b87c` / `ps_8602b5fd69289893` as
 "the leaf materials", from the operator's gameplay capture. On the menu tree the
 canopy is **`vs_716ff2d14e06fa52` / `ps_03533a74cbd5228c`**. Both pairs are real
 leaf materials; neither is "the" one. This is the third time in three parts that
@@ -8460,7 +8460,7 @@ exactly the trade this project keeps refusing to make blind.
 ## texture phase, and its upper bound is far above what the plan estimated
 
 Part 47's subject was set by the operator: performance, "as close as you could
-run it on an Xbox 360". The plan is `docs/perf-plan-part47.md`, written against
+run it on an Xbox 360". The plan is `docs/archive/perf-plan-part47.md`, written against
 their own profiled frame — **61.7 ms at 7,231 draws, target 33 ms** — and its
 first instruction was one run, because item 1.1's upper bound is knowable in one:
 
@@ -8683,7 +8683,7 @@ seen changing" and "more places visited" are confounded. **Recorded as an open
 question rather than dismissed** — it is the kind of small honest discrepancy that
 turns out to matter, and the thing that would settle it is the operator's own
 session, where the same route is walked twice. It is question 2 of
-`docs/part48-kickoff.md`.
+`docs/archive/part48-kickoff.md`.
 
 ### THE OPERATOR'S OWN A/B — the confirmation the headless route could not give
 
@@ -8751,7 +8751,7 @@ change. Splitting it is the prerequisite to costing it.
 ## refuted the plan that asked for the split
 
 Part 48's subject is unchanged and set by the operator: *"For now performance is
-the most important."* The plan is `docs/perf-plan-part48.md`, built on their own
+the most important."* The plan is `docs/archive/perf-plan-part48.md`, built on their own
 part-47 frame — **42.8 ms at ~7,010 draws, target 33 ms**.
 
 Its first instruction, and this is the part worth transferring, was **not** an
@@ -8816,7 +8816,7 @@ that is checked every run rather than trusted. It read 1.
 ### §3. Splitting `other` REFUTED the plan section that asked for the split
 
 `drawOther` was 4.19 ms of the operator's frame and was four things wearing one
-number. `docs/perf-plan-part48.md` §5 predicted: *"expect the pipeline-key build
+number. `docs/archive/perf-plan-part48.md` §5 predicted: *"expect the pipeline-key build
 and its `std::map` lookup to be most of it"*, reasoning that a red-black tree
 probed once per draw is the same shape as the sampler `std::map` part 47 replaced
 with a flat table.
@@ -8885,7 +8885,7 @@ long stationary windows at ~7,000 draws in all three, and a band check reading
 | `CZ_PM4_ENV_PER_PACKET=1` | 38.1 ms | 26.2 | **part 48's PM4-walk `getenv`: 4.5 ms** |
 
 Against their part-47 session — 42.8 ms and 23.4 fps at 7,010 draws — that is
-**−9.2 ms and +6.4 fps**, and **`docs/perf-plan-part48.md`'s target of a 33 ms frame
+**−9.2 ms and +6.4 fps**, and **`docs/archive/perf-plan-part48.md`'s target of a 33 ms frame
 is met**: the Xbox 360 shipped this game at 30 fps and their worst spot now runs at
 29.8.
 
@@ -9057,7 +9057,7 @@ twice as often per second**, so `outside` per SECOND has roughly doubled, and
 ## 6cg. Part 50: THE PLAN'S TOP TWO ITEMS WERE BOTH REPRICED BY THE MEASUREMENT THAT
 ## PRECEDED THEM, and one of them turned out to be the profiler measuring itself
 
-Part 50 executed `docs/perf-plan-part50.md` tier 1 and tier 3 and instrumented tier 2.
+Part 50 executed `docs/archive/perf-plan-part50.md` tier 1 and tier 3 and instrumented tier 2.
 Its transferable result is not a millisecond count. It is that **three of the plan's
 estimates were built on statistics that could not support them, and in each case the
 cheap measurement that could was one counter away.**
@@ -9177,7 +9177,7 @@ tightening. It is written up as the live item rather than attempted at the end o
 
 ### §4. What this does to the plan's budget, and it affects every number in it
 
-`docs/perf-plan-part50.md` §1 is built on the operator's whole-map lap: 28.3 ms and
+`docs/archive/perf-plan-part50.md` §1 is built on the operator's whole-map lap: 28.3 ms and
 35.7 fps at 5,000-7,000 draws, with a full per-draw table. **Every one of those numbers
 was read out of a run with `CZ_VK_PROFILE` set**, because that is the only way to obtain
 the phase split at all — and §2 above establishes that the profiler charges ~24 ns per
@@ -9240,7 +9240,7 @@ profiler costs 2-4 ms a frame, 8-18%.** It is consistent with §2's per-scope mo
 scopes/draw at ~45 ns of total bill is ~3.9 ms at 6,000 draws, against 2-4 ms measured,
 the shortfall being the reads that overlap surrounding work.
 
-**So `docs/perf-plan-part50.md` §1's budget describes a frame that only exists while it is
+**So `docs/archive/perf-plan-part50.md` §1's budget describes a frame that only exists while it is
 being measured.** The operator's 28.3 ms and 35.7 fps at 5,000-7,000 draws is really about
 **25-26 ms and 39-40 fps** in play. That does not make any item in the plan less worth
 doing, and it does not change their ranking — every phase is inflated, not one of them.
@@ -9326,10 +9326,10 @@ rather than left at the bottom.
 ## 6ch. Part 51: THE BUSIEST THREAD IN THE PROCESS IS NOT WORKING, IT IS WAITING FOR US —
 ## and the plan's largest remaining item is refuted by two costs nobody had priced
 
-`docs/part51-kickoff.md` opened with a question part 50 could not answer and correctly
+`docs/archive/part51-kickoff.md` opened with a question part 50 could not answer and correctly
 refused to guess at: our pump is 79% busy, a GUEST thread is at 93.2%, and **a CPU
 percentage cannot tell WORKING from SPINNING** (gotcha 338). If that thread is the title
-simulating and it is saturated, then every item in `docs/perf-plan-part50.md` — all of
+simulating and it is saturated, then every item in `docs/archive/perf-plan-part50.md` — all of
 which make our pump's work smaller — buys nothing.
 
 It is spinning, it is spinning on **us**, and the instrument that says so is one command.
@@ -9459,7 +9459,7 @@ already reaching, and it would have been quoted as a third independent refutatio
 
 ### §4. The item item 0 found: the pump SLEEPS 1 ms before every walk, and somebody is waiting
 
-Nothing in `docs/perf-plan-part50.md` mentions the pump's sleep, and the reason is
+Nothing in `docs/archive/perf-plan-part50.md` mentions the pump's sleep, and the reason is
 structural: every item in that plan makes the pump's WORK smaller, and a sleep is not
 work. But the pump loop has begun with `sleep_for(tickMs)` since phase 1, the `pump` line
 has reported that sleep as 10-18% of the wall clock since part 18, and **the 1 ms is not
@@ -9639,7 +9639,7 @@ having to arrange it.
 ## 6ci. Part 52: THE PLAN'S BIGGEST ITEM WAS RIGHT ABOUT THE COST AND WRONG ABOUT THE
 ## FIX — and its own verify arm refuted it on the first run
 
-`docs/perf-plan-part52.md` opens with a symbol budget rather than a phase table, and its
+`docs/archive/perf-plan-part52.md` opens with a symbol budget rather than a phase table, and its
 item 1.0 is the one that budget found: **`BindShader` re-hashes the entire microcode on
 every shader-load packet**, 12.47% of the pump thread with every instrument off, third
 behind `GuardFold` and `DoDraw` and **in no plan this project had ever written**.
@@ -11523,7 +11523,7 @@ rather than a preference: *"even if we really needed the 16 core we should still
 empty for user background item and all. So we should do it smart and depend on amount of
 core the user has instead of aiming for my machine."*
 
-`docs/perf-plan-part55.md` is the plan that answers both. Its §0 says the ceiling is 5-6
+`docs/archive/perf-plan-part55.md` is the plan that answers both. Its §0 says the ceiling is 5-6
 busy threads and not 16, because the PM4 walk is serial (a command stream's meaning is
 positional) and draw ORDER is semantic. Its §0b sets the thread budget. And its item C —
 filed as the cheapest thing on the list and expected to return an *instrument* rather than
@@ -12257,7 +12257,7 @@ The operator's instruction, verbatim: *"21:9 support. also apply black bar if we
 like 16:9 resolution on 21:9 screen like all other games do instead of stretch to fit.
 and also make so we change shadow resolution with the shadow settings."* Plus two panel
 items added to the plan the same evening (display-filtered resolution list, frame-cap
-row). `docs/part60-night-plan.md` is the plan; every item landed. All picture verdicts
+row). `docs/archive/part60-night-plan.md` is the plan; every item landed. All picture verdicts
 below are HEADLESS ones and the operator's morning check is the authority on each.
 
 ### 1. Aspect-correct presentation (default; `CZ_VK_STRETCH=1` restores the old stretch)
@@ -12431,13 +12431,13 @@ report) — ask once at the next session open.
 
 ### Next
 
-`docs/rt-and-fov-plan.md` (a91239c) is the operator-commissioned next plan: RT
+`docs/archive/rt-and-fov-plan.md` (a91239c) is the operator-commissioned next plan: RT
 shadows/AO/lighting/GI as OG/RT-LOW/MED/HIGH rows plus a FOV slider, staged with a
 capability probe, a geometry census prerequisite, and pre-registered kill thresholds.
 
 ## §6cr — Part 61: the FIELD OF VIEW slider ships, and RT stage 0 (2026-08-21 evening)
 
-The first two stages of `docs/rt-and-fov-plan.md`, in the plan's own order. All
+The first two stages of `docs/archive/rt-and-fov-plan.md`, in the plan's own order. All
 headless verification below; **the operator's comfort pass is owed** (§0's verify
 clause) and is the first item of part 62.
 
@@ -13465,7 +13465,7 @@ atlas-sampling pixel shaders to read it. The defect is impossible by
 construction — the ray starts at the receiving surface and is offset along its
 own normal — and it is the only route that can do soft or per-pixel shadows,
 since route (a) is capped at the atlas's resolution however many rays it fires.
-Everything built here is reusable unchanged. `docs/part65-kickoff.md` carries the
+Everything built here is reusable unchanged. `docs/archive/part65-kickoff.md` carries the
 spec; its step 1 is a CENSUS of which shaders fetch `1439B000` and at which
 slot, and nothing should be built before that returns a list.
 
@@ -13497,7 +13497,7 @@ screen space and patch the atlas-sampling pixel shaders to read it.** The defect
 is impossible there by construction — the ray starts at the receiving surface and
 is offset off it — and it is the only route that can be soft or per-pixel.
 
-`docs/part65-kickoff.md` gated everything on step 1: *"a CENSUS of which shaders
+`docs/archive/part65-kickoff.md` gated everything on step 1: *"a CENSUS of which shaders
 fetch the atlas and at which slot; build nothing before it returns a list."*
 
 ### 1. THE CENSUS — 126 shaders, not "a dozen", and the oracle is offline
@@ -14828,7 +14828,7 @@ the factor into the 126 shaders.
 
 **All three of the first were exonerated in part 67 AGAINST A PILE AT THE WORLD ORIGIN**,
 which is no test (gotcha 172). They are open questions again, and
-`docs/part69-night-plan.md` §3 is the live path.
+`docs/archive/part69-night-plan.md` §3 is the live path.
 
 ### 4b. AND THE SUN'S Z FLIPS SIGN BETWEEN HEADLESS AND WINDOWED
 
@@ -15169,7 +15169,7 @@ part 70 removes from the list is the one item that could be settled without one.
 The operator closed part 70 with *"We'll stop for now with trying to get ray tracing
 running. Disable that we can select it in game. We'll now switch to fixing performance
 issue."* RT shadows are parked (`open-items.md` 0v, `part71-kickoff.md`); the live plan is
-`docs/perf-plan-part71.md`. Asked which came first — the frame-time work or the turn
+`docs/archive/perf-plan-part71.md`. Asked which came first — the frame-time work or the turn
 stutter they reported and deferred — they chose **both, in one sitting**, which is what
 `tools/part71_perf_session.sh` is.
 
@@ -15374,7 +15374,7 @@ plays, all of them are worth zero.
 > across processes**, and with it warm the control arm — `VK_NULL_HANDLE`, no cache at all
 > — is the FASTEST of all seven runs ever taken. Our cache looks like a 7.5x pessimization
 > on this driver, pending the one run that separates arm from position.
-> `docs/part72-fix-plan.md` §1; the record is §6df.
+> `docs/archive/part72-fix-plan.md` §1; the record is §6df.
 
 `~/DR2CZ-troubleshooting/part71-pipeline/p71pipe_0823_1556_*.log`. All four arms engaged.
 
@@ -15446,7 +15446,7 @@ now the best-priced item in the plan and it was measured as a side effect of a t
 
 ## §6de — Part 72: the aspect scalar does not exist, and item 1's price was an upper bound (2026-08-23)
 
-**All offline.** The plan (`docs/perf-plan-part72.md`) §7 opens part 72 with three
+**All offline.** The plan (`docs/archive/perf-plan-part72.md`) §7 opens part 72 with three
 free desk items before any operator time; items 1 and 2 were closed during part 71's
 write-up, and this section is item 3 plus one correction it forced.
 
@@ -15555,7 +15555,7 @@ live question rather than a settled one.
 > §6cy but not in §6cs itself (gotcha 429). The claim below that its output "is a ceiling"
 > is therefore **false as shipped**: the mis-placement is lateral, which is the direction
 > that HIDES vertical waste. Fixed in commit `4b701e3`; §6df is the record, and
-> `docs/part72-fix-plan.md` §2 is the diagnosis.
+> `docs/archive/part72-fix-plan.md` §2 is the diagnosis.
 
 `CZ_VK_VCULL_CENSUS=1`. For every world draw (`SceneXformForm` form 2 — the population
 the game's frustum culls) it projects the position stream's own object-space bounding box
@@ -15625,7 +15625,7 @@ route (b)'s cull hooking or hand the operator route (c)'s picture trade.
 
 ## §6df — Part 72's two operator sessions: one retraction, one instrument that refuted itself (2026-08-23)
 
-**The fix list this produced is `docs/part72-fix-plan.md`**, and it is the live document for
+**The fix list this produced is `docs/archive/part72-fix-plan.md`**, and it is the live document for
 what happens next. This section is the evidence.
 
 Two sittings, chained, one snapshotted binary each, all seven arms engaged (the harnesses
@@ -15675,7 +15675,7 @@ untouched; and the unconditional per-frame compilation census — the thing that
 this visible after three unmeasured inferences — stays.
 
 **What is now open:** on a warm driver, `warm` costs 7.5x `nocache` per pipeline. That is
-still position-confounded within one sitting (positions 2 and 3), and `docs/part72-fix-plan.md`
+still position-confounded within one sitting (positions 2 and 3), and `docs/archive/part72-fix-plan.md`
 §1 pre-registers the two-arm run that decides it and the default flip that follows. **Do not
 change the default first**: one machine, one driver, one ordering.
 
@@ -15769,7 +15769,7 @@ either way and a 90-degree yaw is its own inverse under transposition.
 
 Owed, and it is two short runs rather than another four-arm sitting:
 `ORDER=nocache,warm tools/part71_pipeline_session.sh` and a two-arm
-`tools/part72_vcull_session.sh`. `docs/part72-fix-plan.md` §4.
+`tools/part72_vcull_session.sh`. `docs/archive/part72-fix-plan.md` §4.
 
 ### 4. GATES
 
@@ -15886,7 +15886,7 @@ of 104; the play cache's NAME diff empty.
 
 ## §6dh — Part 72's operator session: item C is correct, and two of my own claims were not (2026-08-23)
 
-Eight arms across three chained sessions. The fix list is `docs/part72-fix-plan.md`.
+Eight arms across three chained sessions. The fix list is `docs/archive/part72-fix-plan.md`.
 
 ### 1. ITEM C IS CORRECT, AND THE POSITIVE CONTROLS ARE WHAT SAY SO
 
@@ -19199,7 +19199,7 @@ threads, and cannot change a pixel.
 
 ## §6ee — Part 81: the bind-run census, the batch, and the device command table (2026-08-27)
 
-> Plan: `docs/perf-plan-part81.md`. Board: `docs/part81-kickoff.md` §1 item 0. This section
+> Plan: `docs/archive/perf-plan-part81.md`. Board: `docs/archive/part81-kickoff.md` §1 item 0. This section
 > is written in the order the work happened, which is also the order the plan pre-registered:
 > **census, then the mechanical change, then the batch, then one campaign.**
 
@@ -19759,7 +19759,7 @@ and the block residual (0.73) — none of which currently has a mechanism-level 
 
 ## §6ei — Part 89 step 0: the maximal parallel record PRICED — the kill does not fire (2026-08-31)
 
-`docs/perf-plan-part89.md` §1's three measurements, taken before any fix code exists,
+`docs/archive/perf-plan-part89.md` §1's three measurements, taken before any fix code exists,
 exactly as part 88 took its census. Two instruments were built for it (commit 4499b3e),
 both with positive controls shown to fire before their numbers were believed
 (gotcha 30):
@@ -19851,7 +19851,7 @@ guard pool's 85% idle time.
 Step 0 (§6ei) priced the maximal design at 1.0-1.24 ms conservative and ~2.2 ms
 schedule-bound against the operator's pre-registered ≥1.0 ms bar; the build then
 landed **−1.80 ms at the dominant crowd band**, above even the schedule-bound
-bracket's floor. `docs/perf-plan-part89.md` §2's recommended fork (b) — RESOLVE
+bracket's floor. `docs/archive/perf-plan-part89.md` §2's recommended fork (b) — RESOLVE
 serial, RECORD parallel — is what shipped, and it is **ON BY DEFAULT**
 (`CZ_VK_NO_PAR_RECORD=1` the same-binary control, measured milliseconds in the same
 commit, part 87 §3's rule).
@@ -19949,7 +19949,7 @@ before this part now overstates `record` by ~30%.
 
 ## §6ek — Part 90: deferred scoped clears — the resolve-clear class −98.5%, the device frame −0.8 to −0.95 ms at every band (2026-08-31)
 
-`docs/perf-plan-part90.md` is the plan; its §0 records step 0 (the fresh decomposition
+`docs/archive/perf-plan-part90.md` is the plan; its §0 records step 0 (the fresh decomposition
 part 90's kickoff demanded) and this section records item 1's build and measurement.
 Item 2 (the copy census) is recorded below in §6el.
 
@@ -20260,7 +20260,7 @@ prompt icons are plain dark key-cap chips with white legends (their F9 screensho
 — **reproducible as our own original art, which retires the bundle-Capcom-assets
 question they asked: we neither need nor ship DR2 PC's files**.
 
-**The follow-up is commissioned and planned: `docs/native-kbm-plan.md`** (phases:
+**The follow-up is commissioned and planned: `docs/archive/native-kbm-plan.md`** (phases:
 A recon of the parser/key-state/command-value/glyph seams; B native keyboard through
 the title's own layer via a VFS-served augmented padmap + a real
 `XamInputGetKeystrokeEx`; C raw mouse-look injected at the command seam; D our-own
@@ -21268,7 +21268,7 @@ operator's live-USB RADV run; the first Deck report. `part106-kickoff.md` §1.
 
 **The operator's instruction, closing the Steam Deck work:** *"search for way to improve
 performance on linux that could also work on all platform this game should be atleast
-playable 60fps locked at 1080p on gtx 1060."* `docs/perf-plan-part106.md` is the plan
+playable 60fps locked at 1080p on gtx 1060."* `docs/archive/perf-plan-part106.md` is the plan
 and carries every table; this section is the record of what the evening established and
 how, for the next reader and for Case West.
 
@@ -21349,7 +21349,7 @@ to within the floor, the copies' own cost being the split's 0.05-0.07 ms residua
 this form). A fourth run on the fixed build: 3.98 / 3.24, wall −4.1% / −24.7%; 0.32 MB/frame copied
 in ~30 copies, hits bound the mirror 100.0% of the time. Validation: only the four
 pre-existing `topology-08773` lines; synchronization validation 0 hazards on both
-builds. `docs/perf-plan-part106.md` §4-§5
+builds. `docs/archive/perf-plan-part106.md` §4-§5
 carry the tables and what remains: on the §0.2 scaling a GTX 1060 goes from ~34 to
 ~14-15 ms at the crowd and ~11 in an empty street, so the GPU half of the target is met
 on paper and the CPU half (10.6 ms of pump time here at the crowd; 1.3-1.6x that on a
@@ -21360,7 +21360,7 @@ generation stamp is a one-frame stale mesh no headless number sees), czamd's GPU
 ## §6ex — Part 107: the CPU half on a 4-core stand-in — the Draw Thread's wait parked (a null), and OUR OWN glyph scan found burning a core in every run since part 92 (2026-09-09)
 
 **The operator's instruction:** *"Prepare the plan so we can run at minimum 60 fps on a
-cpu equivalent of ryzen 3100."* `docs/perf-plan-part107.md` is the plan and carries the
+cpu equivalent of ryzen 3100."* `docs/archive/perf-plan-part107.md` is the plan and carries the
 record (§1.1, §1.2, §2b); this is the narrative. The stand-in is `taskset -c 0-3,8-11`
 (four physical cores and their SMT siblings) at a 3.2 GHz cap the operator set with
 `cpupower` — **it is still set as this is written; restoring 4654 MHz is the last line of
@@ -21837,7 +21837,7 @@ what they cost.
 
 ## §6ey — Part 110: the profiler that lied for three parts, and the price of the four idle cores (2026-09-10)
 
-`docs/perf-plan-part110.md` §6-§7 is the plan and the full record; this is the narrative.
+`docs/archive/perf-plan-part110.md` §6-§7 is the plan and the full record; this is the narrative.
 Gotchas 547-550.
 
 ### 1. The instrument, and a retraction of the plan's own premise
@@ -21900,12 +21900,12 @@ is a judgement about spending a substantial threading effort for +23 fps short o
 — the operator's, not this document's. **And the 8.8 ms is a new subject**: it is the
 guest's own code, it is now the largest single term in the frame, no part of this project
 has ever decomposed it, and it is what decides whether 120 fps is reachable on any
-hardware. `docs/part111-kickoff.md` §1.
+hardware. `docs/archive/part111-kickoff.md` §1.
 
 ## §6ez — Part 111: item B built on its cleanest job, and the pump turns out to be bound by BYTES (2026-09-10)
 
 The operator decided to build item B knowing its ceiling (~113 fps, short of the 120 they
-asked for). `docs/perf-plan-part111.md` staged it B1 (pre-zero the shared block — no source,
+asked for). `docs/archive/perf-plan-part111.md` staged it B1 (pre-zero the shared block — no source,
 no race) then B2 (streams and textures) then B3 (the constants, expected to be refuted).
 Part 111 ran §3's census, built B1, measured it, and **stopped** — which is exactly what
 B1's pre-registered kill was bought for. §10 of that plan is the full record.
@@ -22137,7 +22137,7 @@ tile offset there on day one, and the depth-halves probe with it.
 
 The operator's report closing v1.1.1: *"Lighting is different in Case Zero compared to
 the Case Zero on Xbox 360, interiors are really dark compared to what it was on Xbox
-360."* `docs/lighting-plan-part119.md` §2 named the cheapest hypothesis with an oracle
+360."* `docs/archive/lighting-plan-part119.md` §2 named the cheapest hypothesis with an oracle
 — the transfer curve AFTER the tone map: a `k_8_8_8_8_GAMMA` front buffer we never
 decode, and a display gamma ramp we never read — and this section is what running it
 found. Every number below was measured; nothing in it is argued from documentation.

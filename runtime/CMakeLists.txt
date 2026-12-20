@@ -60,7 +60,7 @@ endif()
 # POSIX build is bit-identical with or without the file existing.
 # Phase 1 + the GPU + phase 3's window/present/input seam. There is still no
 # RENDERER — that is phase 5, and a blank window is this phase's expected result.
-# See docs/runtime-plan.md.
+# See docs/archive/runtime-plan.md.
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -182,7 +182,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64" AND NOT CMAKE_OSX_ARCHITE
 endif()
 
 # ---------------------------------------------------------------------------
-# CODEGEN ARMS ON THE RECOMPILED TUs ONLY (docs/perf-plan-part116.md item 3)
+# CODEGEN ARMS ON THE RECOMPILED TUs ONLY (docs/archive/perf-plan-part116.md item 3)
 #
 # The title's own recompiled code is the 8.8 ms floor of the frame (part 110), and
 # nothing about how it is COMPILED has ever been measured: -O2 is the level every

@@ -9,7 +9,7 @@ register dwords per packet against 9.4. Two arms of one A/B are in the same posi
 with respect to each other -- the title's own AI drives the route, so the arms do not
 submit the same command stream, and a run that walks 20% more packets spends 20% longer
 walking whatever the change did. A matched DRAW band does not match a PM4 workload
-(`docs/perf-plan-part48.md` §2 -- gotcha 321's shape, one subsystem over).
+(`docs/archive/perf-plan-part48.md` §2 -- gotcha 321's shape, one subsystem over).
 
 Dividing by the packets actually walked removes exactly that confound, and it is the
 form the plan asks every walk item to be quoted in.

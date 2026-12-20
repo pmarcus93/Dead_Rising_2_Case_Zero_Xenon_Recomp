@@ -4,7 +4,7 @@
 # WHY THIS EXISTS. Every autonomous performance run in this project goes through
 # `tools/autoroute.sh`, which selects **Case 0-2** on the shipped DebugJump screen because
 # that is the entry the operator named in part 72. It reaches ~6,200 draws a frame. The
-# operator's own play reaches **9,000-12,000**, and `part80-kickoff.md` §1 says a CPU item
+# operator's own play reaches **9,000-12,000**, and `docs/archive/part80-kickoff.md` §1 says a CPU item
 # must be measured at 8,000+ draws or not at all — because below that this route is
 # GPU-bound and a CPU saving reads as a dead null (§6dw §3, gotchas 453 and 466).
 #

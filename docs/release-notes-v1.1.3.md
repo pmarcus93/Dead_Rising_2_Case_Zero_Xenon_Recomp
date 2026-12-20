@@ -17,7 +17,7 @@ its v7 overlay — 42 `CreateZombiesCallback` lines, headless (`CZ_SAVE_DIR` = a
 **NOT run:** the 10-minute soak owed by `1b14044`'s texture memo + scoped zero bundle, and
 no human has played the staged builds yet.
 
-Folded from `docs/release-notes-next.md`, plus the items that never
+Folded from `docs/archive/release-notes-next.md`, plus the items that never
 reached that draft (co-op issue #11, the modding toolkit hooks, the iGPU white-screen
 import, `--debug-menu`).
 

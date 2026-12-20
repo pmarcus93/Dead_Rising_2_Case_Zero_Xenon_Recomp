@@ -3,7 +3,7 @@
 #
 # WHY THIS EXISTS AND WHY IT REPLACES `autoroute.sh` FOR CPU WORK.
 #
-# `part80-kickoff.md` §1's item 1 is parallel command recording, and its measurement rule is
+# `docs/archive/part80-kickoff.md` §1's item 1 is parallel command recording, and its measurement rule is
 # blunt: **8,000+ draws or not at all**. Below that the autonomous route is GPU-bound and a
 # CPU saving reads as a dead null — part 79 spent a six-run campaign re-learning exactly
 # that (`phase5-notes.md` §6dw §3, gotchas 453 and 466). `autoroute.sh` selects the
@@ -150,7 +150,7 @@ echo "    -> $LOG"
 #
 # A FAILED RUN IS RENAMED, not merely complained about. Part 78 lost an A/B because a run
 # that missed its route printed a loud message and was then globbed straight back into the
-# comparison: a message on the terminal is not a drop (`part76-kickoff.md` §5).
+# comparison: a message on the terminal is not a drop (`docs/archive/part76-kickoff.md` §5).
 peak=$(grep -a "^\[fps\]" "$LOG" | grep -aoE "draws med [0-9]+" | awk '{if($3>m)m=$3}END{print m+0}')
 sustained=$(grep -a "^\[fps\]" "$LOG" | grep -aoE "draws med [0-9]+" | awk '$3>=8000' | wc -l)
 echo "  peak windowed draws med: $peak    windows at >=8000 draws: $sustained"

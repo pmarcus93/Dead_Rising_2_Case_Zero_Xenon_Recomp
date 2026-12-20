@@ -4624,7 +4624,7 @@ static uint32_t XamInputGetState_x(uint32_t userIndex, uint32_t flags,
         // takes the same time. That is fine for walking a menu and it CANNOT REPRODUCE A
         // HUMAN. The operator's request opening part 80 was exactly that — they had found
         // DebugJump entries spawning into an 8,500-8,900-draw crowd, which is the load
-        // `part80-kickoff.md` §1 requires for a CPU item, and asked me to *"look at the
+        // `docs/archive/part80-kickoff.md` §1 requires for a CPU item, and asked me to *"look at the
         // input I do and at what time they happen ... so you can reproduce it"*. Their
         // route is a 300 ms tap, a two-second wait, a four-second walk; a metronome can
         // only approximate it by choosing an interval short enough for the shortest step,
@@ -5255,7 +5255,7 @@ PPC_FUNC(__imp__XamInputGetState)
 
     // Part 92: the native keyboard's one-time verify + connect. Runs here because
     // this seam is on a guest thread every frame from boot, which is what the
-    // connect's guest calls need (docs/native-kbm-phaseA.md "What Phase B/C build").
+    // connect's guest calls need (docs/archive/native-kbm-phaseA.md "What Phase B/C build").
     NativeKbm_Pump(ctx, base);
 
     if (Host_ConsumeDebugJumpPressed())

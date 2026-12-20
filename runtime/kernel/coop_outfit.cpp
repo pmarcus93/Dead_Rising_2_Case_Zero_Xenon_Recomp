@@ -1,5 +1,5 @@
 // CZ_OUTFIT_TRACE=1: every step of the title's clothing pipeline, printed.
-// Co-op plan part 4, item 1 (docs/part113-kickoff.md §2.1).
+// Co-op plan part 4, item 1 (docs/archive/part113-kickoff.md §2.1).
 //
 // WHY THIS EXISTS
 // ---------------

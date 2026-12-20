@@ -82,7 +82,7 @@ struct State
 };
 
 // The frame-cap values the panel offers. A set rather than a range because the vblank
-// period only lands exactly on these (docs/part60-night-plan.md item 5), and a value
+// period only lands exactly on these (docs/archive/part60-night-plan.md item 5), and a value
 // written by hand into the file that is not one of them is clamped to OFF loudly.
 bool ValidFpsCap(long v)
 {

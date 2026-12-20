@@ -209,9 +209,9 @@ mask; trust the microcode's own swizzles.
     `a3ade42` keeps the co-op bike spawn out of the save stream (overlay v7 had made every
     older save read as "damaged"; it MUST ship with v7, open item 0zg, gotcha 626) and
     `78632f1` makes far soldier zombies follow their variant (two misnamed LOD3 meshes; the
-    title's own data, Xenia identical; 0zf, gotcha 628). `docs/release-notes-next.md` carries
+    title's own data, Xenia identical; 0zf, gotcha 628). `docs/archive/release-notes-next.md` carries
     both lines; czwin has not built either. **AND ZOMBIE DETAIL (`crowd_lod.cpp`, open item 0zh, operator-verified by eye):** the crowd LOD scale is DR2 PC's `ZOMBIE_COUNTS_*` option, live in the 360 image and set to 1.0; it is a settings-panel row now, default 2.0, 1.0 on the Deck build, `CZ_CROWD_LOD=0` the control. `docs/lod-and-quality-options.md` has the whole option table and the census of the other LOD knobs. **AND WORLD DETAIL (`world_lod.cpp`, open item 0zi, operator-verified by a live poke):** every static-geometry LOD switch distance (buildings, rooftop props, sign lettering) through the vote `sub_82175040`'s per-level boost, which Case Zero's level leaves at x1 while DR2's levels boost 2-2.5x; panel row 11, default 2.0, 1.0 on the Deck, `CZ_WORLD_LOD=0` the control. OPEN: pop/flicker at streaming boundaries, never compared at 1.0 (§5 of that doc). **AND THE HAIR FLICKER (player issue #2) IS FIXED, OPERATOR-VERIFIED BY F8 BURST (`6ea1ea3`, not pushed):** the hair's passes use two vertex shaders, and `synth_shader_container.py` tracked the vertex id per REGISTER, so `r0.yz = tfetch` made pass 1's bone-weight fetch DEPENDENT (in-shader `b/255.0`) while pass 2, depth-tested LEQUAL/EQUAL against it, used Vulkan's UNORM, and the passes z-fought. The tracking is per-component now, in the runtime translator too, and 12 of 106 vertex shaders changed. `RecipeId()` gained `vid=c`, so players' caches rebuild their vertex half once. Any translator change that alters a module under an unchanged name must add a token there. `phase5-notes.md` §6fg, gotcha 630. **ALSO 2026-10-07 (late night): THE CO-OP ENDING NO LONGER CRASHES THE HOST — OPERATOR-VERIFIED, "completed the game", both machines reached `710_ending_a`.** The joiner's event 0x17 names objects by RAW POINTER, so its teardown of its own helicopters destroyed the host's while their pilots were mounted. A remote event may no longer destroy a helicopter (`prop_attach_guard.cpp`, `CZ_NO_REMOTE_HELI_GUARD=1` the control, gotcha 624). Part 6's `ArmyPA` attribution is retracted (it is an audio event). **AND EACH PLAYER RIDES HIS OWN MOTORCYCLE, OPERATOR-VERIFIED THE SAME NIGHT (`ed26c2c`, overlay v7):** a `CoopBike` spawn in missions.txt, `CoopOnly` (single player unchanged) with a `Value 1` mount (only the joiner seats himself). Its `datafile.big` entry is a 7-chunk LZX re-encode: a STORED entry is refused by that loader, and the encoder's single-chunk refusal was `preload4.big`'s only (gotcha 625). `coop-plan.md` "The military arrival: the second motorcycle". Single player through the ending on v7 data is operator-verified unchanged (one bike, one mount). OWED: the release notes' two lines (v7 regenerates every install's overlays once). czwin's `play.bat` trace flags are reverted. **ALSO 2026-10-07, CO-OP PART 14
-    (`docs/coop-part14-kickoff.md`, the hand-off; `coop-plan.md` "Player issue #11" onward
+    (`docs/archive/coop-part14-kickoff.md`, the hand-off; `coop-plan.md` "Player issue #11" onward
     is the derivation): ITEM IDENTITY ACROSS MACHINES AND THE TWO-PLAYER BIKE-PARTS TRACKER,
     BOTH OPERATOR-VERIFIED, AND THREE ARMS NOW ON BY DEFAULT (`6205cbf`):
     `CZ_COOP_ITEM_SYNC`, `CZ_COOP_CONDITION_ANY_PLAYER` and `CZ_COOP_TRACKER_ALL` (`=0` the
@@ -286,7 +286,7 @@ mask; trust the microcode's own swizzles.
     **v1.1.2's notes owe a line for the prompt fix AND for the overlay stamp going 5 -> 6,
     which makes every existing install regenerate its KB/M assets once on first launch.**
     Player issue #9 itself is closed — both halves fixed, on by default, verified on two
-    machines; the hand-off is `docs/coop-part12-kickoff.md` and `coop-plan.md` §12 is the
+    machines; the hand-off is `docs/archive/coop-part12-kickoff.md` and `coop-plan.md` §12 is the
     whole derivation, and `CZ_COOP_RESPONSE_PLAYER` (the host dropping his held item when
     the guest places a part) / `CZ_COOP_FOUND_ANY_PLAYER` (a part the guest picks up never
     counting as FOUND) are `=0` the control arm on each. **THE BLAST RADIUS
@@ -305,7 +305,7 @@ mask; trust the microcode's own swizzles.
     `dist-steamdeck*` build output into this PUBLIC repo's history — untracked in `8917e8e`
     and `.gitignore` now carries `/dist-*/`, but removing the blobs needs a rewrite and a
     force push, which is the operator's call. ~~AS OF 2026-09-28 THE LIVE
-    WORK IS PLAYER ISSUE #9 AND THE HAND-OFF IS `docs/coop-part12-kickoff.md`. THE
+    WORK IS PLAYER ISSUE #9 AND THE HAND-OFF IS `docs/archive/coop-part12-kickoff.md`. THE
     PLACEMENT HALF IS FIXED AND OPERATOR-VERIFIED; THE FOUND HALF IS DIAGNOSED AND OWES
     ONE TWO-MINUTE ROUND.~~ Part 11 forbade building the fix before the flag was found by
     MEASUREMENT, and it now is (`coop-plan.md` §12). **A bike part is marked FOUND when the
@@ -342,7 +342,7 @@ mask; trust the microcode's own swizzles.
     eleven of these objectives exist and only five are bike parts, so a guest picking up
     **Zombrex, the shed key or the gems** was broken the same way and should now be fixed by
     the same arm, because the repair is in the CLASS and not in the part. ~~AS OF 2026-09-27 THE LIVE WORK IS PLAYER ISSUE #9 AND THE HAND-OFF IS
-    `docs/coop-part11-kickoff.md`. HALF OF IT IS FIXED AND OPERATOR-VERIFIED.~~ The
+    `docs/archive/coop-part11-kickoff.md`. HALF OF IT IS FIXED AND OPERATOR-VERIFIED.~~ The
     operator ran the two-machine session part 10 asked for and it confirmed the
     prediction line by line: the guest places a bike part, the host's `STATE 34` record
     says **player 0** while the acting player is **1**, and the HOST's held item — a
@@ -369,7 +369,7 @@ mask; trust the microcode's own swizzles.
     half), **the destroy/release** (identical in the solo run that works), and **part 9's
     owed doubt** about the tracker being broken for both players (solo works end to end).
     ~~AS OF 2026-09-26 THE LIVE
-    WORK IS PLAYER ISSUE #9 AND THE HAND-OFF IS `docs/coop-part10-kickoff.md`~~ — the
+    WORK IS PLAYER ISSUE #9 AND THE HAND-OFF IS `docs/archive/coop-part10-kickoff.md`~~ — the
     guest places a bike part, it lands on the floor and the HOST drops what he was
     holding. Part 9 refuted four mechanisms (its kickoff is still the authority on those:
     do not re-buy them) and asked for ONE measurement: find what removes the item, and do
@@ -429,7 +429,7 @@ mask; trust the microcode's own swizzles.
     2026-09-15: the operator VERIFIED #1/#3/#4/#6 and the launcher localization;
     v1.1.1 (tag = 626e438 + notes) has its three Linux artifacts built and gated in
     `~/Release/Case Zero/1.1.1/` — the Windows zip and the GitHub draft are OWED
-    (czwin was off). ~~THE NEXT SESSION'S WORK IS `docs/lighting-plan-part119.md`~~
+    (czwin was off). ~~THE NEXT SESSION'S WORK IS `docs/archive/lighting-plan-part119.md`~~
     — **PART 119 RAN ITS §2 (2026-09-15 afternoon; `phase5-notes.md` §6fb, plan §7,
     open-items 0zc, gotchas 584-587) AND THE TRANSFER GOES THE OTHER WAY: the front
     buffer is plain 8_8_8_8 (no GAMMA encode in the frame); Xenia's PNGs are hardware's
@@ -496,7 +496,7 @@ mask; trust the microcode's own swizzles.
     Draw Thread, `cz-pump` and `cz-draw` each to its own core, sibling empty — `cz-draw`
     −0.52, Main −0.35, Draw −0.58 ms/frame monotone, p99 12 -> 11; the wall MEDIAN is
     quantised at 1 ms by the vblank and cannot read it (gotcha 572). Havok 4 workers:
-    killed (waits +0.5 > CPU −0.21). `docs/perf-plan-part118.md` §5 the honest answer;
+    killed (waits +0.5 > CPU −0.21). `docs/archive/perf-plan-part118.md` §5 the honest answer;
     gotchas 570-573.** ~~It was
     `part117-kickoff.md` — PART 117 (the afternoon of 2026-09-12, unattended) PUT THE
     PUMP ON TWO CORES: the PM4 walk stays on `cz-pump`, every renderer call and every
@@ -506,9 +506,9 @@ mask; trust the microcode's own swizzles.
     retracted in part); measured −1.19 ms median, monotone, three runs a side (~96 -> ~110
     fps at the crowd), ON by default from six physical cores; the parked wait-any wake
     follows it; THE FRAME'S BOUND IS NOW THE GUEST'S MAIN THREAD (8.1-8.4 ms CPU).
-    `docs/perf-plan-part117.md` §0/§4 the record; gotchas 565-569.~~ ~~It was
+    `docs/archive/perf-plan-part117.md` §0/§4 the record; gotchas 565-569.~~ ~~It was
     `part116-kickoff.md` — PART 116 (the night of 2026-09-11/12, unattended) RAN
-    `docs/perf-plan-part116.md` END TO END AND ITS §4 IS THE RECORD: the guest's 8.8 ms
+    `docs/archive/perf-plan-part116.md` END TO END AND ITS §4 IS THE RECORD: the guest's 8.8 ms
     was profiled for the first time (the threads are NAMED now; the Main Thread is half
     simulation, half render submission; the Draw Thread is 81% the title's display-list
     interpreter -> its D3D layer), **a 1 ms poll in OUR wait-any was 1.1 ms of the
@@ -523,7 +523,7 @@ mask; trust the microcode's own swizzles.
     B's ceiling is now ~137 fps, not 113. Gotchas 559-564. v1.1.0 (co-op, overlay,
     launcher-only online, per-profile saves) is still a DRAFT release awaiting the
     operator's publish.~~ ~~It was `part115-kickoff.md`, and the live work as of
-    2026-09-12 was `docs/perf-plan-part116.md` — the operator's 12-hour unattended order.~~
+    2026-09-12 was `docs/archive/perf-plan-part116.md` — the operator's 12-hour unattended order.~~
     — CO-OP IS ON MASTER AND THE RELEASE CARRIES IT (co-op plan
     part 5, late evening of 2026-09-11): JOIN CO-OP GAME on the main menu (one cloned
     button in `title.txt` + one manifest edge — the whole JoinGame front end had
@@ -567,7 +567,7 @@ mask; trust the microcode's own swizzles.
     on another core.** §3's census also cleared B2's design questions for free (stream
     cache 91.05% reads, mutating half 0.073 ms/frame, descriptor writes 0/frame, texture
     finds 10,376/frame and every one a read-modify-write) —
-    `docs/perf-plan-part111.md` §10 is the record and `phase5-notes.md` §6ez the
+    `docs/archive/perf-plan-part111.md` §10 is the record and `phase5-notes.md` §6ez the
     narrative. **AND A GATE HAD BEEN BROKEN SINCE PART 47**: `tools/part47_gates.sh` took
     its resolution from the DESKTOP, so on a 21:9 screen it correlated a 3440x1440 render
     against a 16:9 reference and FAILED an unmodified renderer at +0.48. A control build
@@ -593,7 +593,7 @@ mask; trust the microcode's own swizzles.
     NOT REACHABLE at this crowd.** Whether to build it is the operator's call
     (`part111-kickoff.md` §0). **AND THERE IS A NEW SUBJECT: the 8.8 ms is the GUEST's own
     code, it is now the largest single term in the frame, and nothing in this project has
-    ever profiled it** (§1). `docs/perf-plan-part110.md` §6-§7 is the record; gotchas
+    ever profiled it** (§1). `docs/archive/perf-plan-part110.md` §6-§7 is the record; gotchas
     547-550.~~ ~~It was
     `part108-kickoff.md`~~ — part 107 ran the CPU plan on the calibrated 4-core stand-in:
     the Draw Thread's FENCE wait (not the read pointer — retracted, gotcha 533) parks on
@@ -601,15 +601,15 @@ mask; trust the microcode's own swizzles.
     worker is a null, and OUR native-KB/M glyph scan was found burning a full core for
     137-150 s of EVERY run since part 92 (gotcha 534) — fixed (`CZ_KBM_SCAN_LEGACY=1`
     the control): −5.7% frame-weighted on the stand-in, −1.5/−1.8 ms at the crowd,
-    every crowd window under 16.7 ms, −1.41 ms at the crowd on 16 cpus. `docs/perf-plan-part107.md` §2b and
+    every crowd window under 16.7 ms, −1.41 ms at the crowd on 16 cpus. `docs/archive/perf-plan-part107.md` §2b and
     `phase5-notes.md` §6ex are the record. THE OPERATOR'S CPU CAP (3200 MHz) MAY STILL
     BE SET — kickoff §0 item 0. AS OF THE EVENING OF 2026-09-09 its §1c carries the
     rest of part 108 (rumble, the wheel, the QTE key, the decoder priced) and points
-    at `docs/picture-plan-part109.md`, THE PLAN for the four operator picture items
+    at `docs/archive/picture-plan-part109.md`, THE PLAN for the four operator picture items
     0ab-0ae. **v1.0.2 IS PUBLISHED as of 2026-09-10** (§1d addendum 4; downloads verified
     byte-identical from the outside, repo description/topics/homepage set, `gh` now
     installed and authenticated here). **AND PERFORMANCE IS LIVE AGAIN WITH A TARGET:
-    `docs/perf-plan-part109.md` — 120 fps CPU-side on the operator's Ryzen 7 5700, i.e.
+    `docs/archive/perf-plan-part109.md` — 120 fps CPU-side on the operator's Ryzen 7 5700, i.e.
     the CPU frame under 8.33 ms. PART 109 HAS RUN IT END TO END AND ITS §5 IS THE CLOSE:
     THE TARGET WAS NOT REACHED AND THE FRAME DID NOT MOVE — 10.8-11.2 ms — AND THE
     DECOMPOSITION SAYS WHY.** Read §5 first. Four things carry forward: (a) **the phase
@@ -628,7 +628,7 @@ mask; trust the microcode's own swizzles.
     (`CZ_VK_SCOPED_SHARED_ZERO=1`), both shipped OFF because each missed a 0.4 ms bar
     pre-registered when the plan still expected 1.5 ms items — and item 0 then established
     there are none. Whether to take the bundle is risk appetite, not measurement.
-    **AND THE LIVE PLAN IS NOW `docs/perf-plan-part110.md`, WRITTEN FOR A FRESH
+    **AND THE LIVE PLAN IS NOW `docs/archive/perf-plan-part110.md`, WRITTEN FOR A FRESH
     CONVERSATION — the operator's two asks after part 109 closed: (A) FIX THE PROFILER,
     which reads `streams 0.3%` where the symbol is 9.4% of the pump and has now misled
     three separate parts about the SAME function (22, 55, 109); and (B) USE THE FOUR IDLE
@@ -646,7 +646,7 @@ mask; trust the microcode's own swizzles.
     (crowd GPU 8.84 → 4.0 ms at 1080p; `CZ_VK_NO_STORE_MIRROR=1` the control and the
     FIRST picture bisection now); its §1 item 0 is the mirror's operator eye test and
     czamd column, item 1 the CPU half of the target — AND AS OF 2026-09-09 THAT HALF
-    HAS ITS OWN PLAN, `docs/perf-plan-part107.md` (60 fps minimum on a Ryzen 3
+    HAS ITS OWN PLAN, `docs/archive/perf-plan-part107.md` (60 fps minimum on a Ryzen 3
     3100-class CPU; kickoff §0b). THE OPERATOR'S CPU IS CAPPED AT 3200 MHz FOR ITS
     STAND-IN; REMIND THEM TO RESTORE 4654 MHz WHEN PART 107 CLOSES (kickoff §0b).~~ ~~It is
     `part106-kickoff.md` — the Steam Deck plan has been RUN on the dev box (log file,
@@ -669,13 +669,13 @@ mask; trust the microcode's own swizzles.
     repo is PUBLIC, and its §1 is the standing list (watch issues, topics, AppImage,
     macOS, Case West)~~ — part 97's §1 standing list still stands EXCEPT that "watch
     issues" now has part 98's fingerprint question attached. ~~It is `part92-kickoff.md` — but as of 2026-09-05 the live work
-    pointer is `docs/release-github-plan.md`~~ — that plan is EXECUTED and CLOSED
+    pointer is `docs/archive/release-github-plan.md`~~ — that plan is EXECUTED and CLOSED
     (its §7 is the publication record; §1 decisions all answered: v1.0.0, attach both
     artifacts, MSAA 2x, glibc floor as known limitation). **Part 91 shipped the LIVE-RESOLUTION APPLY
     (operator-verified; the part-60 freeze was the apply's mid-frame placement —
     §6em) and KEYBOARD/MOUSE v1 (merged into pad 0, mouse camera, panel rows —
     §6en), censused the PC input vocabulary ALREADY IN THE XEX, and left the
-    commissioned work: `docs/native-kbm-plan.md`, the DR2-PC-exact native input +
+    commissioned work: `docs/archive/native-kbm-plan.md`, the DR2-PC-exact native input +
     our-own-art key-cap icons, with DR2 PC installed as the living reference.
     THE RELEASE BOARD WAITS BEHIND IT (part91-kickoff §1). Part 90's record:
     deferred scoped clears ON BY DEFAULT
@@ -700,20 +700,20 @@ mask; trust the microcode's own swizzles.
     SUBJECT IS OPEN; part 82's kickoff §0 is the one thing to read before anything else,
     because **two changes are shipping ON BY DEFAULT whose milliseconds were never
     measured** and their control arms are the first bisection for any picture complaint.
-    ~~**THERE IS A LIVE PLAN AGAIN AS OF PART 80: `docs/perf-plan-part81.md`**~~ — it is
+    ~~**THERE IS A LIVE PLAN AGAIN AS OF PART 80: `docs/archive/perf-plan-part81.md`**~~ — it is
     the reference that RESUMES performance rather than a live plan, and it is not
     exhausted: its §1.3 campaign and its §3 were never run, and its §5 records in place
     what part 81 did with the rest. It was the first plan since
     part 73 exhausted its predecessor, because part 80 is the first part since then to leave an
     item concrete enough to plan (buildable, threadless, and incapable of changing a pixel).
     **Read its §1.0 before writing any code**: it is a census that decides whether half of item
-    0 exists at all. Part 73 ran the last unrun item in `docs/perf-plan-autonomous.md` and
+    0 exists at all. Part 73 ran the last unrun item in `docs/archive/perf-plan-autonomous.md` and
     **every item in that plan is now closed, refuted or shipped**; it is kept because it
     carries part 73's four retractions in place, as does `perf-plan-part72.md` (the item
     table). `part72-fix-plan.md` is what the operator sittings established, and
     `perf-state-parked.md` is the reference the item designs came from and is NOT
-    superseded. **`docs/part82-kickoff.md` is the first thing to read after this file.**
-    ~~`docs/part81-kickoff.md` is the first thing to read after this file, and
+    superseded. **`docs/archive/part82-kickoff.md` is the first thing to read after this file.**
+    ~~`docs/archive/part81-kickoff.md` is the first thing to read after this file, and
     its §1 is the board, in order, WITH EVERY ITEM'S MILLISECONDS ATTACHED~~ — its item 1
     (the guard's 86.2 MB) is CLOSED by part 81 and the rest of its board stands — because there
     is a per-region GPU split now (`CZ_VK_GPU_PASSES=1`, and as of part 79 it carries a PASS
@@ -770,9 +770,9 @@ mask; trust the microcode's own swizzles.
     "`part32-kickoff.md` is the LIVE one" for nineteen parts after it stopped being true
     — a stale pointer in the file every session loads whole is the one documentation
     defect that misroutes a session before it has read anything else (gotcha 13).
-  - **PERFORMANCE IS THE LIVE SUBJECT AGAIN AS OF PART 71.** ~~`docs/perf-plan-part71.md`
-    IS THE PLAN~~ — **superseded twice: the plan is `docs/perf-plan-part72.md` and the live
-    FIX LIST is `docs/part72-fix-plan.md`.** Part 71's is kept because it was executed and
+  - **PERFORMANCE IS THE LIVE SUBJECT AGAIN AS OF PART 71.** ~~`docs/archive/perf-plan-part71.md`
+    IS THE PLAN~~ — **superseded twice: the plan is `docs/archive/perf-plan-part72.md` and the live
+    FIX LIST is `docs/archive/part72-fix-plan.md`.** Part 71's is kept because it was executed and
     records its own two retractions in place. (This line named part 71's plan for a part
     after that stopped being true, which is the stale-pointer defect described at the
     bottom of this file — gotcha 13 — and it is why the rule is stated as well as the
@@ -782,7 +782,7 @@ mask; trust the microcode's own swizzles.
     frame at their soak has not been measured since part 58 and thirteen parts have
     shipped since, so **re-baseline before pricing any item**. `perf-state-parked.md`
     below is NOT superseded — it is the reference the plan is built on.
-  - **~~PERFORMANCE IS PARKED AND~~ `docs/perf-state-parked.md` IS THE REFERENCE THAT
+  - **~~PERFORMANCE IS PARKED AND~~ `docs/archive/perf-state-parked.md` IS THE REFERENCE THAT
     RESUMES IT** — the operator's instruction closing part 55: *"Save all of what is needed
     for performance later on and all your finding. We'll switch to fixing the last few
     visual bugs for the next few sessions and we'll come back to performance later."* It
@@ -806,7 +806,7 @@ mask; trust the microcode's own swizzles.
     statements part 52 refuted (item 1.0's probe key, item 2.1's sizing) and **§9c** what
     part 53 established, including the one thing the plan never budgeted — a (b) item's
     BILL. **`perf-plan-part50.md` is history.**
-    Read `docs/part56-kickoff.md` first, then `phase5-notes.md` §6cl (part 55), §6ck (part 54), §6cj
+    Read `docs/archive/part56-kickoff.md` first, then `phase5-notes.md` §6cl (part 55), §6ck (part 54), §6cj
     (part 53) and §6ci (part 52). **§6ci §5c is RETIRED as of part 54**: it said the
     headless route sits on the frame cap so an A/B there reads zero whatever the change
     was worth, and the cap default moving 60 -> 500 took the route off the rung — the pump
@@ -1193,7 +1193,7 @@ Still Creek, with a camera sweep) and because several recorded measurements were
 it — Chuck walks out of the safehouse into
 Still Creek and the camera sweeps. It parks in the safehouse at
 ~1,900 draws, which is against the title's own two-vblank cap where a CPU saving
-measures as exactly zero (`docs/perf-cpu-plan.md` item 0, which this closes). The extra
+measures as exactly zero (`docs/archive/perf-cpu-plan.md` item 0, which this closes). The extra
 `B` is the safehouse door; a stick entry HOLDS for its whole interval where a button
 taps for 150 ms, which is why walking needs `LSUP` and not `A`:
 ```
@@ -1435,7 +1435,7 @@ renderer improvement without a same-binary A/B aggregated over an era.
   part 27 read the archives and a cinematic is an IN-ENGINE SCRIPTED SCENE** — 29 `.txt`
   scripts in `data/cinematics/cinematics.big` naming a camera animation, actor animations,
   particles, a HUD event and one audio event, with the animation data in
-  `data/anim/cinematic/*.big`. There is no codec to write. `docs/phase-av-plan.md`.
+  `data/anim/cinematic/*.big`. There is no codec to write. `docs/archive/phase-av-plan.md`.
 
 ## Ground truth in hand (round 1, delivered 2026-08-04 — COMPLETE)
 
@@ -1482,7 +1482,7 @@ findings ledger — it wins on any measured number), `docs/phase1-notes.md`,
 
 **SUBJECT CHANGE, 2026-09-05, operator instruction closing the KB/M fix arc:** *"Now we
 switch to the release everything is good enough so prepare a plan for release we can put
-on github."* **THE LIVE WORK IS THE GITHUB RELEASE AND `docs/release-github-plan.md` IS
+on github."* **THE LIVE WORK IS THE GITHUB RELEASE AND `docs/archive/release-github-plan.md` IS
 THE PLAN — AND AS OF THE SAME DAY ITS §0, §2, §3.3, §3.4 AND §4 ARE DONE (its §6 is the
 execution record). §0 SHIPPED: `runtime/host/overlay_gen.cpp` generates both overlays at
 a player's first run, byte-identical to the Python (identity gate passed on the FIRST
@@ -1507,7 +1507,7 @@ STANDING STATE: watch the first public issues; repo topics still unset (suggesti
 in §7); macOS is milestone C (hardware-blocked); performance parked with no lead
 ≥0.5 ms; RT parked; Case West inherits everything via docs/reusability.md.** The KB/M struggle prompt was
 fixed the same day (three rounds, operator-verified: bare A↔D caps + MASH label;
-`docs/kbm-struggle-prompt-plan.md` carries the executed record, and the .bcs string
+`docs/archive/kbm-struggle-prompt-plan.md` carries the executed record, and the .bcs string
 table is now REBUILDABLE — not size-pinned — freeing string edits from same-length).
 
 **SUBJECT CHANGE, 2026-09-01, operator instruction closing part 90's arc:** *"Save
@@ -1521,7 +1521,7 @@ including new SDL-side input code), the bundle save verification, and the repack
 re-gate of both artifacts.**
 
 **SUBJECT: THE RELEASE, 2026-08-27, operator instruction opening part 82:** *"Do the release
-plan."* **`docs/release-plan.md` IS THE PROGRAMME AND `docs/part91-kickoff.md` IS THE LIVE
+plan."* **`docs/release-plan.md` IS THE PROGRAMME AND `docs/archive/part91-kickoff.md` IS THE LIVE
 HAND-OFF (part 90 shipped the deferred scoped clears — `phase5-notes.md` §6ek; part 87's
 CW-lead verdicts are `part87-kickoff.md` §0b-§0c).** **MILESTONES A, B, D AND E ARE COMPLETE — both release artifacts exist and are
 gated** (`dist/CaseZeroRecomp-linux-x86_64.tar.zst` 26 MB, `CaseZeroRecomp-windows-x86_64.zip`
@@ -1533,8 +1533,8 @@ operator playthrough), the glibc floor / AppImage, and macOS (milestone C, hardw
 
 **SUBJECT CHANGE, 2026-08-27, operator instruction closing part 81:** *"Update your memory
 and all we'll switch to something else then performance."* ~~**PERFORMANCE IS PARKED**~~ — **RESUMED, part 87** — having
-been the live subject since part 71. `docs/perf-plan-part81.md` is the reference that resumes
-it and `docs/part82-kickoff.md` §2 is what is owed. Two changes from part 81 are live and ON
+been the live subject since part 71. `docs/archive/perf-plan-part81.md` is the reference that resumes
+it and `docs/archive/part82-kickoff.md` §2 is what is owed. Two changes from part 81 are live and ON
 BY DEFAULT with their price unmeasured — see the part-81 status block below.
 
 **SUBJECT CHANGE, 2026-08-23, operator instruction closing part 70:** *"We'll stop for
@@ -1543,12 +1543,12 @@ now switch to fixing performance issue."* **RT shadows are PARKED, NOT DELETED**
 settings panel no longer offers the three RT rungs and a persisted `rt_shadows=N` no
 longer engages the feature; `CZ_VK_RT_MENU=1` restores the rows and `CZ_VK_RT_SHADOWS=N`
 still engages it directly. Both arms print the line that proves which one is running. The
-feature's whole state is `open-items.md` 0v and `docs/part71-kickoff.md`. ~~**THE LIVE PLAN
-IS `docs/perf-plan-part71.md`.**~~ ~~**THE LIVE PLAN IS `docs/perf-plan-part72.md`**~~
-~~**THE LIVE PLAN IS `docs/perf-plan-autonomous.md`**~~ ~~**THERE IS NO LIVE PLAN AS OF
+feature's whole state is `open-items.md` 0v and `docs/archive/part71-kickoff.md`. ~~**THE LIVE PLAN
+IS `docs/archive/perf-plan-part71.md`.**~~ ~~**THE LIVE PLAN IS `docs/archive/perf-plan-part72.md`**~~
+~~**THE LIVE PLAN IS `docs/archive/perf-plan-autonomous.md`**~~ ~~**THERE IS NO LIVE PLAN AS OF
 PART 73**~~ — that one is EXHAUSTED, every item in it closed, refuted or shipped, and part 80
 built its successor from new ground rather than from its table: **THE LIVE PLAN IS
-`docs/perf-plan-part81.md`**, and its §1.0 is a census that must run before any code. ~~`part75-kickoff.md`
+`docs/archive/perf-plan-part81.md`**, and its §1.0 is a census that must run before any code. ~~`part75-kickoff.md`
 is the hand-off~~ ~~**`part76-kickoff.md` is**~~ ~~**`part77-kickoff.md` is**~~ ~~**`part78-kickoff.md` is**~~ ~~**`part79-kickoff.md` is**~~ ~~**`part80-kickoff.md` is**~~ —
 ~~**`part81-kickoff.md` is**~~ — **`part82-kickoff.md` is**, and it says both where that
 ground is and that PERFORMANCE IS PARKED. (This
@@ -1558,7 +1558,7 @@ describes, and the reason that note asks for the rule and not just the name; got
 Where the port is, as of 2026-09-12, late afternoon (**PART 118 — EACH PIPELINE STAGE ON ITS
 OWN CORE, AND THE MAIN THREAD'S BOUND NAMED.** The operator's order (*"reduce the main
 thread ms ... by splitting some part you can on other core"*, deadline 16:00 EST);
-`docs/perf-plan-part118.md` §1/§2/§4/§5 the record; `docs/part118-kickoff.md` THE LIVE
+`docs/archive/perf-plan-part118.md` §1/§2/§4/§5 the record; `docs/archive/part118-kickoff.md` THE LIVE
 HAND-OFF; gotchas 570-573):
 
 * **The PMU on the guest's Main Thread, with and without our renderer** (§1): the same
@@ -1604,7 +1604,7 @@ HAND-OFF; gotchas 570-573):
 Where the port was, as of 2026-09-12, afternoon (**PART 117 — THE PUMP RUNS ON TWO CORES
 AND THE FRAME'S BOUND HAS MOVED TO THE GUEST.** The operator's second unattended order of
 the day (*"try to see if you can separate the pm4 pump on multiple core"*);
-`docs/perf-plan-part117.md` §0 and §4 the record; `docs/part117-kickoff.md` was the live
+`docs/archive/perf-plan-part117.md` §0 and §4 the record; `docs/archive/part117-kickoff.md` was the live
 hand-off until part 118 that evening; gotchas 565-569):
 
 * **The PMU said what the pump is before anything was built** (`tools/part117_memprobe.sh`):
@@ -1681,7 +1681,7 @@ exactly as reliably as one stale pointer does.
   draws, 43.5 at 3-5k, 35.7 at 5-7k, and only 3.6% of 16,788 frames below 30 fps. The
   rest of this bullet stands. **Crowds are the open item and are
   CPU-bound in our runtime**: 75% of a crowd frame is the renderer's draw path and the
-  PM4 walk. `docs/perf-cpu-plan.md` is the plan; item 0 is closed (the headless recipe
+  PM4 walk. `docs/archive/perf-cpu-plan.md` is the plan; item 0 is closed (the headless recipe
   reaches the outdoor world at 6,400-8,700 draws a frame) and **part 20 re-measured the
   rest, because the profiler was counting nested phases twice and the plan's ranking of
   §1 was built on the result** (gotcha 228). Corrected, at ~6,800 draws: draw path

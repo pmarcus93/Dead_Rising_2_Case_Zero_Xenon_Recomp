@@ -325,7 +325,7 @@ Next, in order:
 
 0zc. **"INTERIORS ARE TOO DARK" (operator, 2026-09-15) — THE TRANSFER CURVE IS MEASURED
     AND IT GOES THE OTHER WAY; THE DECIDING NUMBER IS THE OPERATOR'S.** Part 119 ran
-    `docs/lighting-plan-part119.md` §2 (`phase5-notes.md` §6fb): the front buffer is
+    `docs/archive/lighting-plan-part119.md` §2 (`phase5-notes.md` §6fb): the front buffer is
     plain 8_8_8_8 (no GAMMA encode anywhere in the frame); Xenia's screenshots are
     exactly hardware's front buffer through the display ramp (closed to ±1-6 levels on
     the eight R4 frames, `tools/xtr_frame_extract.py`); the ramp is Direct3D's
@@ -453,13 +453,13 @@ Next, in order:
     Toolhelp32 thread walk for the sweep (GetLogicalProcessorInformationEx already gives
     the SMT sibling sets — CountPhysicalCoresWin reads it). Gate: the [fps] line's three
     CPU columns on czwin, three runs a side. Then the six-core and no-SMT shapes, where
-    the default is OFF unmeasured. `docs/part118-kickoff.md` §2.
+    the default is OFF unmeasured. `docs/archive/part118-kickoff.md` §2.
 
 0x. **v1.0.1 — SHIP PART 98'S STUTTER FIX TO THE PUBLIC RELEASE.** ~~Next in line~~ —
     ~~the operator queued two more fixes ahead of the release~~ — **BOTH QUEUED FIXES
     ARE IN-TREE AS OF PART 99 (subtitle language from the launcher, the
     skip-intro-logos toggle) and v1.0.1 IS NEXT IN LINE AGAIN, now carrying all
-    three changes.** `docs/localization-and-bootskip-plan.md` §5 is the execution
+    three changes.** `docs/archive/localization-and-bootskip-plan.md` §5 is the execution
     record — note its §0 boot-logo recon was corrected in place: the logos are NOT
     the LegalScreen/BCGIntro states (BCGIntro is never requested); they are
     fecmn.big's intro.txt timeline, and the shipped skip is a data patch served as
@@ -554,7 +554,7 @@ Next, in order:
    (a), §7j is the verdict), §6cw (route (b) built, part 65), §6cx (part 66 —
    the ordering finding and the primary-ray receiver) and **§6cy (part 67 — the
    position streams are OBJECT-SPACE, which is the whole of "the TLAS is a
-   ground plane")**; the hand-off is `docs/part68-kickoff.md`; the arms are in
+   ground plane")**; the hand-off is `docs/archive/part68-kickoff.md`; the arms are in
    `instruments.md`; the lessons are gotchas 381-386, 387-390, 391-397 and
    **398-400**.
 
@@ -604,8 +604,8 @@ Next, in order:
    **PART 69 BUILT ITEMS 0-3, RAN THE SESSION, AND THE ANSWER CHANGES THE SUBJECT:
    THE OCCLUDER SET IS NO LONGER THE DEFECT.** The records are `phase5-notes.md`
    §6da (what was built) and **§6db (the session and the two findings)**; the
-   document to execute is **`docs/part69-night-plan.md`, §3**; the hand-off is
-   `docs/part70-kickoff.md`; the lessons are gotchas 403-410.
+   document to execute is **`docs/archive/part69-night-plan.md`, §3**; the hand-off is
+   `docs/archive/part70-kickoff.md`; the lessons are gotchas 403-410.
 
    **THE PRIMARY RAY RESOLVES THE REAL WORLD.** `CZ_VK_RT_FACTOR_DEBUG=18` renders
    the primary ray's hit distance, and at `CZ_VK_RT_DYN_SETTLE=0` (`tlasInst=3366`,
@@ -1923,7 +1923,7 @@ Next, in order:
    streams and 66.8 MB/frame, i.e. as much as hashing everything.
    **What is still owed**: it costs ~30 MB/frame on the operator's session, and
    their own A/B priced the earlier version at +22.7% in the 4500-6000 draw bin.
-   That cost is folded into `docs/perf-plan-part47.md`, not treated as done.
+   That cost is folded into `docs/archive/perf-plan-part47.md`, not treated as done.
    `phase5-notes.md` §6cc addendum.
 
 00k-old. (the part-45 characterisation, kept for the chain) **THE UI TEXT LAYER IS STALE — MECHANISM CONFIRMED (part 45): it is the
@@ -1997,12 +1997,12 @@ Next, in order:
    equally reads as "no defects other than the trees". Ask before recording.
 
 00l. **PERFORMANCE — EXECUTED IN PART 47 AND CONFIRMED BY THE OPERATOR ON THEIR OWN
-   MACHINE. The live plan is now `docs/perf-plan-part48.md`.**
+   MACHINE. The live plan is now `docs/archive/perf-plan-part48.md`.**
    **Their two-arm A/B, one binary, their route, matched on draw count: 64.1 ->
    42.8 ms, 15.6 -> 23.4 fps, `textures` 25.19 -> 4.45 ms**, with the picture
    unchanged and no staleness reported. Headlessly the crowd frame reaches the
    two-vblank floor (42-46 -> 32 ms, pinned share 5-13% -> 73-85%).
-   **What remains, in `docs/perf-plan-part48.md`**: their PM4 walk at 16.6 ms
+   **What remains, in `docs/archive/perf-plan-part48.md`**: their PM4 walk at 16.6 ms
    (and its first item is an INSTRUMENT — `Pm4_OpcodeCount` has been counted since
    phase 4 and read by nothing, so nobody can say which packets those are);
    `record` re-measured after the guard fold; `other` at 4.19 ms and
@@ -2015,7 +2015,7 @@ Next, in order:
    The part-47 text follows.
 
 00l-part47. **PERFORMANCE — the part-46/47 plan, kept for its derivations.**
-   **Read `docs/perf-plan-part47.md`'s STATUS header first**; the plan's budget
+   **Read `docs/archive/perf-plan-part47.md`'s STATUS header first**; the plan's budget
    and ranking stand, its price for item 1.1 does not.
    **The plan's own named first run settled its top item and repriced it upward.**
    `CZ_VK_NO_TEX_REVALIDATE=1` on the outdoor route: `textures` is **15.9 ms with
@@ -3547,7 +3547,7 @@ Next, in order:
    place to look: an offset that drifts, or a buffer that wraps.
 3f. ~~**PERFORMANCE IS NOW A REAL ITEM: 8-12 fps in gameplay.**~~ **ORDINARY GAMEPLAY IS
    CLOSED (11.8 -> 31 fps, the title's own cap). CROWDS ARE THE OPEN ITEM, AND THEY ARE
-   CPU-BOUND IN OUR RUNTIME — the plan is `docs/perf-cpu-plan.md`.** A Still Creek zombie
+   CPU-BOUND IN OUR RUNTIME — the plan is `docs/archive/perf-cpu-plan.md`.** A Still Creek zombie
    crowd issues **4,800-6,800 draws a frame** against ordinary gameplay's 1,930, which is
    3.5x the workload every conclusion in this port was based on, and it reorders the
    whole frame budget. At 6,592 draws / 43.4 ms with the GPU at 1950 MHz: **renderer draw
@@ -3601,7 +3601,7 @@ Next, in order:
    `ProfScope` counted nested phases twice (gotcha 228). `record` is 6.7 ms, not 11.07,
    and `other` — `DoDraw`'s own untimed work, filed as "the cheapest item in this
    document" — is 5.6 ms and second in the draw path. The PM4 walk is unaffected and
-   re-measures at 11.8 ms. Corrected table in `docs/perf-cpu-plan.md` and
+   re-measures at 11.8 ms. Corrected table in `docs/archive/perf-cpu-plan.md` and
    `docs/phase5-notes.md` §6aq.
    Two things were done on it. The per-draw path carried five `std::map<std::string>`
    counters, four `getenv` calls and an ungated `snprintf`; removing them takes `record`

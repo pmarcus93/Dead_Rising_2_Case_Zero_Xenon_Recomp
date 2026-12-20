@@ -1,7 +1,7 @@
 # Phase 3 — the window, the present seam, and real input
 
-Written 2026-08-05 (session 10). The plan is `docs/runtime-plan.md` §"Phase 3"; the
-hand-off that started this work is `docs/phase3-kickoff.md`, and it was accurate —
+Written 2026-08-05 (session 10). The plan is `docs/archive/runtime-plan.md` §"Phase 3"; the
+hand-off that started this work is `docs/archive/phase3-kickoff.md`, and it was accurate —
 three of the pieces it said already existed did exist and were not rewritten.
 
 This file records what the work found that neither document predicted, and it is

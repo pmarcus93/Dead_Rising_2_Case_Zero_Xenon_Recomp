@@ -227,7 +227,7 @@ void Count(const char* name) { ++g_stats[name]; }
 // strings, per call. That is fine at a few hundred calls and it is not fine at the
 // ~5 unconditional counters a draw times 6,600 draws a frame: it is instrumentation
 // overhead inside the phase being instrumented, which is the same defect that made
-// part 18's state cache first measure as a dead heat (`docs/perf-cpu-plan.md` §1a,
+// part 18's state cache first measure as a dead heat (`docs/archive/perf-cpu-plan.md` §1a,
 // hypothesis B — the one item there filed as needing no measurement to justify).
 //
 // A `std::map` node is stable for the life of the map and `g_stats` is never cleared,
@@ -241,7 +241,7 @@ void Count(const char* name) { ++g_stats[name]; }
 //
 // HOW TO FIND THE SITES THAT ARE WORTH CONVERTING, because part 52 got this wrong from
 // the code and right from the data. `perf` put `std::map<std::string, uint64_t>::
-// operator[]` at 2.30% of the pump thread, and `perf-plan-part52.md` §4 priced the fix
+// operator[]` at 2.30% of the pump thread, and `docs/archive/perf-plan-part52.md` §4 priced the fix
 // as "28 `Count(` sites inside `DoDraw`'s body" — counted by reading the source. The
 // counters' OWN DUMP says something different: of ~62.5 M plain-`Count` calls in a
 // 200-second outdoor run, **52.9 M — 84.6% — are the single site in
@@ -264,7 +264,7 @@ uint64_t* CounterSlot(const char* name) { return &g_stats[name]; }
 bool g_passInputsWanted = false;
 
 // CZ_VK_COPY_CENSUS=1 — the resolve-copy produced-vs-sampled census (part 90 item 2,
-// perf-plan-part90.md §2). The question part 80 §1 item 5 left unasked: how many of
+// docs/archive/perf-plan-part90.md §2). The question part 80 §1 item 5 left unasked: how many of
 // the 50.4 resolve copies a frame (0.741 ms of GPU) are DEAD — their destination
 // region overwritten by the next copy of the same (snapshot, rect) before anything
 // consumed it? Consumption is marked at every snapshot reader: the draw-path fetch
@@ -473,7 +473,7 @@ inline uint64_t NowNs()
 }
 // --- WHAT THE PROFILER ITSELF COSTS, and why that is a phase's worth of nanoseconds ----
 //
-// `docs/perf-plan-part50.md` §4 calls `other`'s residual — 206 ns/draw, unnamed after two
+// `docs/archive/perf-plan-part50.md` §4 calls `other`'s residual — 206 ns/draw, unnamed after two
 // splits — "the highest-yield-per-hour item in the document". Before splitting it a third
 // time, there is a candidate that no split could ever name, because it is not IN any of
 // the code being split: **the clock reads this profiler performs.**
@@ -512,7 +512,7 @@ uint32_t g_extraScopes = 0;   // CZ_VK_PROFILE_EXTRA_SCOPES — the control; see
 //
 // The arithmetic is not subtle once written down, but the effect was: it made `record`
 // look like the draw path's dominant term and the residual look like its smallest, and
-// `docs/perf-cpu-plan.md` was written on those numbers — filing the residual as "the
+// `docs/archive/perf-cpu-plan.md` was written on those numbers — filing the residual as "the
 // cheapest item in this document".
 //
 // The mechanism is worth stating generally, because a profiler is exactly the kind of
@@ -1205,7 +1205,7 @@ struct TexGuardStats
 // WHY THE POLICY EXISTS. The operator's own profiled frame charged **26.5 ms of 61.7 to
 // `textures`**, and the guard is most of it: over one session it read **366 GB — 92.9 MB
 // a frame — to catch 986 real changes in 26.8 M checks (0.0037%)**
-// (`docs/perf-plan-part47.md` §1.1). The mechanism is load-bearing and stays: part 38
+// (`docs/archive/perf-plan-part47.md` §1.1). The mechanism is load-bearing and stays: part 38
 // built it because a streaming-recycled address served its first occupant forever (the
 // tanker cylinder wearing a brick wall). What does not have to stay is buying that
 // exactness once per FETCH when the same texture is fetched by many draws of one frame.
@@ -5828,7 +5828,7 @@ struct Renderer
     {
         uint64_t pipeline = 0, viewport = 0, scissor = 0, blend = 0, sets = 0, draws = 0;
         uint64_t depthBias = 0, stencil = 0;
-        // The vertex and index binds, COUNTED ONLY. `docs/perf-cpu-plan.md` §1a
+        // The vertex and index binds, COUNTED ONLY. `docs/archive/perf-cpu-plan.md` §1a
         // hypothesis A is that a crowd — many copies of a few zombie meshes — rebinds
         // the same buffer at the same offset draw after draw, and that extending the
         // state cache to cover them is a dozen lines. It says to add the counters and
@@ -6190,7 +6190,7 @@ struct Renderer
     // CONTENT, which is exactly what tools/xtr_determinism.py does to the capture pair.
     uint64_t drawFingerprint = 0;
     uint64_t cameraFingerprint = 0;
-    // THE ORDER GATE (part 72) — the precondition `perf-plan-part72.md` §5 has called owed
+    // THE ORDER GATE (part 72) — the precondition `docs/archive/perf-plan-part72.md` §5 has called owed
     // since part 55, and the only gate that can catch the one defect parallel command
     // recording actually risks.
     //
@@ -8644,7 +8644,7 @@ bool CreateDevice()
         fprintf(stderr, "[vk] this device reports timestampPeriod 0 — GPU frame time is "
                         "UNAVAILABLE and will print as such, not as zero\n");
 
-    // RT STAGE 0 — THE CAPABILITY PROBE (part 61, docs/rt-and-fov-plan.md §1).
+    // RT STAGE 0 — THE CAPABILITY PROBE (part 61, docs/archive/rt-and-fov-plan.md §1).
     // Ray-query hybrid RT (the retrofit form the plan commits to: no RT pipeline,
     // no shader binding table) needs three device extensions plus the
     // bufferDeviceAddress feature this renderer already requires. PROBE ONLY —
@@ -9045,7 +9045,7 @@ bool CreateDevice()
         fprintf(stderr, "[vk] RT: supported but OFF (CZ_VK_RT=0) — device created "
                         "exactly as before part 64\n");
 
-    // ---- CZ_VK_MSAA=N (part 93, docs/msaa-plan.md): true multisampled EDRAM --------
+    // ---- CZ_VK_MSAA=N (part 93, docs/archive/msaa-plan.md): true multisampled EDRAM --------
     //
     // Decided HERE, once, because everything downstream keys off it: the EDRAM pair is
     // created with this sample count in InitCommon, every draw pipeline states it, and
@@ -11305,7 +11305,7 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
     // per call. That is 0.9-1.9 ms of a 61.7 ms frame spent counting, INSIDE the phase
     // being counted, which is gotcha 230's defect exactly. The macro was built in part 20
     // for the draw path and this function was simply never converted;
-    // `docs/perf-plan-part47.md` §1.2 is the measurement. The names, the ordering and the
+    // `docs/archive/perf-plan-part47.md` §1.2 is the measurement. The names, the ordering and the
     // printing interface are untouched, so every counter reads identically afterwards —
     // which is also the correctness check.
     if (shaderDim == 3)
@@ -11784,7 +11784,7 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
             ++g_texGuardStats.hits;
             // WHICH TEXTURE SIZES THE GUARD SPENDS ITS BYTES ON, as a histogram over
             // the SOURCE size. This exists to price the one remaining option in
-            // `perf-plan-part47.md` §1.1 that is not yet costed — hashing a bounded
+            // `docs/archive/perf-plan-part47.md` §1.1 that is not yet costed — hashing a bounded
             // prefix instead of the whole surface — with data rather than a guess. The
             // stream guard has had exactly this histogram since part 46 and it is what
             // turned "raise the bound" from an argument into a refutation; the texture
@@ -13626,7 +13626,7 @@ static VkPipeline RegisterBuiltPipeline(const PipelineKey& key, const PipelineBu
 // pre-warm fixed the 757 keys whose shaders exist at load — but ~600 keys name VERTEX
 // shaders a fresh install does not have yet (the disc holds none — release plan §1.4),
 // so those pipelines could only be built mid-play, synchronously, which is the stutter
-// the release thread reported within a day of v1.0.0. docs/async-pipeline-plan.md is
+// the release thread reported within a day of v1.0.0. docs/archive/async-pipeline-plan.md is
 // the plan and the pre-registered predictions.
 //
 // WHAT. The exact shape of shaderjit one block up, one level higher in the stack: a
@@ -17716,7 +17716,7 @@ VkDeviceSize ExpandIndices(uint8_t* base, const Pm4Draw& draw, Expansion expand,
 // Bind a vertex or index buffer, or SKIP the call when this binding already holds
 // exactly this (buffer, offset[, index type]) on this command buffer.
 //
-// Counting only until part 47, because `docs/perf-cpu-plan.md` §1a said to measure the
+// Counting only until part 47, because `docs/archive/perf-cpu-plan.md` §1a said to measure the
 // repeat rate before writing the cache: a low rate kills the idea for free and a high
 // one is the justification. The rate is now in from the operator's own session —
 // **vertex 26,669,313 of 52,338,548 repeat (51.0%), index 6,046,933 of 15,366,521
@@ -17740,7 +17740,7 @@ VkDeviceSize ExpandIndices(uint8_t* base, const Pm4Draw& draw, Expansion expand,
 // Every item gets an arm that turns off exactly itself.
 // CZ_VK_NO_DRIVER_RECORD=1 — THE CEILING PROBE FOR PARALLEL COMMAND RECORDING.
 //
-// `part80-kickoff.md` §1's item 1 is a secondary-command-buffer recorder: the pump keeps
+// `docs/archive/part80-kickoff.md` §1's item 1 is a secondary-command-buffer recorder: the pump keeps
 // walking PM4 and doing every decode, upload and cache lookup, and hands only the VULKAN
 // RECORDING of contiguous draw ranges to workers. Its pre-registered kill is 1.5 ms at the
 // operator's load, it is the riskiest item on the board, and three plans in a row have
@@ -17808,7 +17808,7 @@ bool NoBufferBindCache()
 // That is hypothesis A — a draw reuses the previous mesh or replaces it whole — against a
 // pre-registered kill of "1.30 batched calls a draw or the item is dead". So the batch is
 // worth **1.742 -> 0.468 calls a draw = 0.616 ms/frame** at 9,300 draws and 52 ns a driver
-// call (`part81-kickoff.md` §1, `phase5-notes.md` §6ed).
+// call (`docs/archive/part81-kickoff.md` §1, `phase5-notes.md` §6ed).
 //
 // THE PER-BINDING CACHE COMPARISON IS KEPT, and that is the whole design. Binding the
 // full 3.29-wide range unconditionally is simpler code and the wrong trade: it would hand
@@ -18164,7 +18164,7 @@ static uint32_t SamplerIndexForFetch(const uint32_t* regs, uint32_t constIdx)
 }
 
 // ===================================================================================
-// CZ_VK_RT_CENSUS=1 — RT stage 1's geometry census (docs/rt-and-fov-plan.md §2).
+// CZ_VK_RT_CENSUS=1 — RT stage 1's geometry census (docs/archive/rt-and-fov-plan.md §2).
 // ===================================================================================
 // The three questions a BLAS/TLAS retrofit needs answered by measurement before any
 // acceleration-structure code exists, asked per DRAW on the raw register window (a
@@ -18663,7 +18663,7 @@ void RtGeometryCensus(const uint32_t* vsWindow, uint32_t depthControl,
 // clipped away.
 //
 // Part 71 priced this at "+1,930 draws of 9,817" by differencing the `CZ_NO_GAME_FOV=1` arm, and
-// `perf-plan-part72.md` §1 carries that forward as "~4.8 ms of 28". **THAT IS AN UPPER
+// `docs/archive/perf-plan-part72.md` §1 carries that forward as "~4.8 ms of 28". **THAT IS AN UPPER
 // BOUND, NOT THE ITEM'S VALUE**, and the reason is structural: `CZ_NO_GAME_FOV=1`
 // removes the WHOLE substitution, which includes the horizontal widening that IS the
 // part-62 fix and has to be kept. The configuration a horizontal-only fix would reach
@@ -18891,7 +18891,7 @@ void Dump()
                 "vertically %.0f/frame. Dependent-fetch and unplaceable draws %.0f/frame "
                 "were excluded; "
                 "%llu streams have been re-scanned for changed content. See "
-                "docs/part72-fix-plan.md §2.2 for what (a)/(b)/(c) look like.\n",
+                "docs/archive/part72-fix-plan.md §2.2 for what (a)/(b)/(c) look like.\n",
                 wH, wTested > 0 ? 100.0 * wH / wTested : 0.0, wV,
                 rate(now.dep, prev.dep) + rate(now.noXform, prev.noXform),
                 (unsigned long long)g_rescans);
@@ -18924,7 +18924,7 @@ void Dump()
 // copies whose contents did not change, but it reaches only ~61% of PIXEL windows and
 // **2.9% of VERTEX** ones, because the guest rewrites a world matrix per object.
 //
-// `perf-state-parked.md` item C gated itself on a census before any runtime code was
+// `docs/archive/perf-state-parked.md` item C gated itself on a census before any runtime code was
 // written, and Night Run 1 ran it over all 439 modules: a RANGE copy is dead (318 of 335
 // pixel shaders read a register >= 250 next to their low ones — the c255 tonemap cluster —
 // so the span is the whole window), but a GATHER is alive. Over the 449 modules now in the
@@ -18956,7 +18956,7 @@ uint64_t g_gatherFull = 0, g_gatherGathered = 0, g_gatherDwordsCopied = 0,
          g_gatherBadBounded = 0;
 
 // CZ_VK_PALETTE_EXTENT_CENSUS=1 — WOULD A WRITE-EXTENT-BOUNDED GATHER BE SOUND, AND
-// WHAT WOULD IT SAVE? (part 88 step 0; phase5-notes §6eg, `part88-kickoff.md` §1.)
+// WHAT WOULD IT SAVE? (part 88 step 0; phase5-notes §6eg, `docs/archive/part88-kickoff.md` §1.)
 //
 // The ask-first step for the bone-palette item: before `CopyConstWindow`'s dynamic path
 // copies anything differently, COUNT what the bounded copy would have moved, per dynamic
@@ -18981,7 +18981,7 @@ bool g_paletteCensus = false;
 // so no two of them can take the (destructive) extent read twice for one copy.
 //
 // The rule the step-0 census validated at the crowd (98.3-98.6% clean-cover, 82% of
-// full-copy bytes saved, `part88-kickoff.md` §1 step 0):
+// full-copy bytes saved, `docs/archive/part88-kickoff.md` §1 step 0):
 //   clean cover — a c8-covering burst arrived since the last dynamic copy and no
 //                 partial write reached past it: the bound is that burst's extent.
 //   dirty       — palette-region writes arrived but the per-burst bound is unsound:
@@ -19060,7 +19060,7 @@ bool NoBoundedDynamic()
     return o;
 }
 
-// THE PROJECTION-PATCH MEMO (part 88 item 2; `part88-kickoff.md` §2, §6eg §3).
+// THE PROJECTION-PATCH MEMO (part 88 item 2; `docs/archive/part88-kickoff.md` §2, §6eg §3).
 //
 // `constVsPatch` read 2.8% ≈ 0.51 ms at the crowd: `SceneXformForm`'s sixteen-float
 // inspection runs TWICE per VS copy (once under each patch) on ~97% of draws, because
@@ -19510,7 +19510,7 @@ void CopyConstWindow(uint32_t* dst, const uint32_t* src, const ShaderMeta& meta,
 }
 
 // ===================================================================================
-// THE ORDER GATE (part 72) — `perf-plan-part72.md` §5's precondition, owed since part 55
+// THE ORDER GATE (part 72) — `docs/archive/perf-plan-part72.md` §5's precondition, owed since part 55
 // ===================================================================================
 //
 // See the `orderLog` comment in the Renderer struct for WHY. This is the mechanism.
@@ -19672,7 +19672,7 @@ void VerticalWasteCensus(const uint32_t* vsWindow, const ShaderMeta& vs,
     // frame and carries the placement in the constants, so its bind-pose box projects to
     // the world origin: far off-axis LATERALLY, plausible height. That is exactly the
     // signature session 1 measured (98.1% off-screen horizontally, ~0 vertically), and it
-    // is the direction that hides vertical waste. `docs/part72-fix-plan.md` §2.2b.
+    // is the direction that hides vertical waste. `docs/archive/part72-fix-plan.md` §2.2b.
     for (const VertexAttribute& a : vs.attributes)
         if (a.indirect)
         {
@@ -19697,7 +19697,7 @@ void VerticalWasteCensus(const uint32_t* vsWindow, const ShaderMeta& vs,
     // ships a "CrowdEngine" — kept frame N's box forever. A zombie that has walked away
     // is at the wrong X/Z and the RIGHT Y, because they all walk on the ground: the same
     // lateral-only error, from a different cause. Hash what the bounds were scanned from
-    // and re-scan when it changes. `docs/part72-fix-plan.md` §2.2a.
+    // and re-scan when it changes. `docs/archive/part72-fix-plan.md` §2.2a.
     const uint64_t h = StreamHash(base + sva, size_t(bytes), 0);
     if (!rec.haveBounds || h != rc.boundsHash)
     {
@@ -20488,7 +20488,7 @@ bool g_instBoxValid = false;
 float g_instMinPrev[3] = {}, g_instMaxPrev[3] = {};
 bool g_instBoxPrevValid = false;
 
-// THE BIGGEST MESHES IN THE STRUCTURE, BY NAME — `part69-night-plan.md` §2.2.
+// THE BIGGEST MESHES IN THE STRUCTURE, BY NAME — `docs/archive/part69-night-plan.md` §2.2.
 //
 // The bounds gate rejects a stream whose OBJECT-space extent exceeds
 // `CZ_VK_RT_BOUNDS_CAP` (50,000 units) against a town that fits in ~1,100, so a mesh a
@@ -21110,7 +21110,7 @@ void PrintCollectorCensus(const char* who)
             g_curInst.size(), g_prevInst.size(),
             box[0], box[1], box[2], box[3], box[4], box[5],
             PlaceInstances() ? "" : "  (CZ_VK_RT_OBJ_XFORM=0: IDENTITY, the part-66 arm)");
-    // THE LARGEST ADMITTED MESHES, BY NAME. `part69-night-plan.md` §2.2 asked for this
+    // THE LARGEST ADMITTED MESHES, BY NAME. `docs/archive/part69-night-plan.md` §2.2 asked for this
     // and shelved it on the strength of `CZ_VK_RT_FACTOR_DEBUG=18` looking correct —
     // but mode 18 is the PRIMARY ray, so it images only what the camera can see, and a
     // large occluder above or behind the camera is invisible to it while still blocking
@@ -29325,7 +29325,7 @@ void DoResolve(uint8_t* base, const uint32_t* regs)
                 // The MSAA resolve, where the single-sample renderer copies. Same
                 // region, same layouts; VkImageResolve is field-for-field the copy
                 // struct. This is the plan's 1:1 mapping made literal: the guest's
-                // RB_COPY *is* the resolve (docs/msaa-plan.md §1).
+                // RB_COPY *is* the resolve (docs/archive/msaa-plan.md §1).
                 VkImageResolve rv{};
                 rv.srcSubresource = copy.srcSubresource;
                 rv.srcOffset = copy.srcOffset;
@@ -29341,7 +29341,7 @@ void DoResolve(uint8_t* base, const uint32_t* regs)
                 vkCmdCopyImage(R->cmd, src.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                it->second.image.image,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-            // RT STAGE 2's INJECTION EXPERIMENT (part 64; rt-and-fov-plan.md §3,
+            // RT STAGE 2's INJECTION EXPERIMENT (part 64; docs/archive/rt-and-fov-plan.md §3,
             // route (a)). CZ_VK_SHADOW_FILL=<depth 0..1> overwrites the shadow
             // ATLAS snapshot's depths with a constant right after each cascade
             // resolve lands — the image is still TRANSFER_DST, so the fill costs
@@ -29515,7 +29515,7 @@ void DoResolve(uint8_t* base, const uint32_t* regs)
     BeginFrame();
     EndRendering();
 
-    // DEFERRED SCOPED CLEARS — the part-90 default (perf-plan-part90.md §1). The old
+    // DEFERRED SCOPED CLEARS — the part-90 default (docs/archive/perf-plan-part90.md §1). The old
     // mechanism honoured the copy block's clear bits with a whole-EDRAM
     // vkCmdClear{Color,DepthStencil}Image: 83.8 clears a frame writing 590 Mpixel for
     // the 33.9 the passes rendered, 0.615 ms/frame of GPU at the crowd, plus a
@@ -33595,7 +33595,7 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
             // the walk is where the renderer is called from: `walk` contains every
             // draw, every submit and the readback, so reading it as the command
             // processor's cost over-states that by the whole of the renderer. This is
-            // the 10.98 ms term `docs/perf-cpu-plan.md` §2 is about, and until now it
+            // the 10.98 ms term `docs/archive/perf-cpu-plan.md` §2 is about, and until now it
             // could only be got by subtracting two lines of this report by hand.
             const uint64_t pm4Ns = walkNs > known ? walkNs - known : 0;
             const uint64_t dSleep = p.sleepNs - lastPump.sleepNs;
@@ -33697,7 +33697,7 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
             // Part 52 item 4.1, and it is the same gap in a different place. Every
             // column above is a wall-clock interval measured from inside this thread,
             // and a wall-clock interval cannot tell "we spent 4 ms doing something" from
-            // "we spent 4 ms descheduled waiting for somebody else". `perf-plan-part50.md`
+            // "we spent 4 ms descheduled waiting for somebody else". `docs/archive/perf-plan-part50.md`
             // §6cg made exactly that mistake in reverse — it read `outside`'s residual as
             // "guest simulation ~3 ms" when at 79% duty the pump was simply blocked — and
             // the plan's own item 4.1 asks for the split rather than another guess.
@@ -33786,7 +33786,7 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
 
             // ...and what the walk was WALKING. `pm4` above is a number of
             // milliseconds; on its own it supports no hypothesis about what to change,
-            // which is the state §2 of `docs/perf-cpu-plan.md` describes as
+            // which is the state §2 of `docs/archive/perf-cpu-plan.md` describes as
             // "completely uninstrumented inside". These two counts turn it into a cost
             // per packet and a cost per register-write dword, and `WriteRegister` — the
             // section's leading suspect, called once per dword of every SET_CONSTANT —
@@ -33845,7 +33845,7 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
             // against our 110-113, and 7.8 register dwords per packet against 9.4, so
             // they submit proportionally more non-register packets and per-PACKET cost
             // dominates their walk. Nothing in the runtime described that mix; this
-            // does, and `docs/perf-plan-part48.md` §3 ranks the walk items off it.
+            // does, and `docs/archive/perf-plan-part48.md` §3 ranks the walk items off it.
             //
             // Differenced per window like every other rate on these lines, so the
             // shares divide into the same `dPackets` the ns-per-packet above is
@@ -35731,7 +35731,7 @@ void VkRenderer_DumpStats()
     // THE STENCIL SKIP, ADDED IN PART 72's PREP — and it was COLLECTED SINCE PART 56 AND
     // NEVER PRINTED, which is the defect this project keeps rediscovering (a counter you
     // already pay for that no log carries). It is the deciding number for
-    // `perf-plan-part72.md` §3, the last named suspect for part 58's +1.3-1.6 ms: part 56
+    // `docs/archive/perf-plan-part72.md` §3, the last named suspect for part 58's +1.3-1.6 ms: part 56
     // clears `haveStencil` on EVERY pipeline bind, because binding a pipeline that
     // specifies state statically makes the corresponding dynamic state undefined — and
     // 26.4% of this title's draws bind a new pipeline. So the question is whether the

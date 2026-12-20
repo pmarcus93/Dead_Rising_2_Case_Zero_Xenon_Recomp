@@ -2,7 +2,7 @@
 //
 // THE STRATEGY, AND WHY IT IS NEITHER OF THE KICKOFF'S TWO
 // --------------------------------------------------------
-// docs/d3d-phase-c-kickoff.md offered a choice: read the device struct's register
+// docs/archive/d3d-phase-c-kickoff.md offered a choice: read the device struct's register
 // shadow lazily at draw time, or hook every state setter and keep host-side state.
 // Both require re-deriving what the XDK D3D library encodes — the shadow layout, the
 // constant staging scheme, the shader-variant selection, the copy-state setup — and

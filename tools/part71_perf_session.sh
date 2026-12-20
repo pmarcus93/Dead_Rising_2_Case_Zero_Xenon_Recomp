@@ -6,7 +6,7 @@
 # the frame at the operator's soak has not been measured since part 58, and thirteen parts
 # have shipped since (the fov slider, the settings panel, the wide culling fix, RT stage 2
 # and four RT sub-features, part 70's per-draw sun probe). Every item in
-# `docs/perf-state-parked.md` §2 is priced against a ~10.5 ms baseline that no longer
+# `docs/archive/perf-state-parked.md` §2 is priced against a ~10.5 ms baseline that no longer
 # exists. A recorded estimate has the same shelf life as a recorded measurement
 # (gotchas 13, 50/51/86: the control is the old binary run NOW, not its remembered
 # number). So arm 1 is not an experiment, it is a denominator.
@@ -41,7 +41,7 @@
 # was `ps.moduleRt` alone — so `CZ_VK_RT=0` leaves every one of those 9.5 M-per-100 s
 # fetch decodes in place and only makes two already-false predicates false slightly
 # sooner. `CZ_VK_NO_HOOK_FOLD` is the arm that actually brackets the cost. Corrected in
-# `docs/perf-plan-part71.md` §1.4 in place.
+# `docs/archive/perf-plan-part71.md` §1.4 in place.
 #
 # EVERY ARM PROVES IT ENGAGED OR THE HARNESS REFUSES TO REPORT IT (gotcha 408). The
 # summary at the end prints ENGAGED/**NOT ENGAGED** per arm from a line in the arm's own

@@ -2,7 +2,7 @@
 # Part 47: the standing gates, in one command, because a PERFORMANCE part runs them more
 # often than any other kind.
 #
-# WHY THIS EXISTS. `docs/perf-plan-part47.md` §6 requires the picture gates and the PM4
+# WHY THIS EXISTS. `docs/archive/perf-plan-part47.md` §6 requires the picture gates and the PM4
 # oracles after EVERY item, and several of its items touch code the picture depends on:
 # the texture cache's revalidation cadence, the command processor's register-write path,
 # and the command buffer's vertex/index bindings. Those are exactly the changes whose

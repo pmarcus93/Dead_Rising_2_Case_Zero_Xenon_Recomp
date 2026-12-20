@@ -1,7 +1,7 @@
 #!/bin/bash
 # PART 80 — HOW MUCH OF `record` IS THE DRIVER? The arithmetic before the work.
 #
-# `part80-kickoff.md` §1's item 1 is parallel command recording, its pre-registered kill is
+# `docs/archive/part80-kickoff.md` §1's item 1 is parallel command recording, its pre-registered kill is
 # 1.5 ms at the operator's load, and it is the riskiest item on the board. Three plans in a
 # row have priced it off a SHARE of the pump — "`DoDraw` plus the driver, ~40%" — and a
 # share is not the quantity the decision turns on. A secondary-command-buffer recorder can

@@ -6,7 +6,7 @@ inclusive column equal to the self column for every row — it does not fold the
 chains the way it folds frame-pointer ones here — while `perf script` shows the chains
 are complete (Draw Thread: fence wait <- sub_82845160 <- ... <- the thread entry). So
 this reads `perf script` directly and answers the two questions item 1 of
-docs/perf-plan-part116.md asks of a hot guest function:
+docs/archive/perf-plan-part116.md asks of a hot guest function:
 
   1. INCLUSIVE share: what fraction of the thread's samples have this function anywhere
      on the stack — which is how a flat profile of 2,000 engine functions at <5% each

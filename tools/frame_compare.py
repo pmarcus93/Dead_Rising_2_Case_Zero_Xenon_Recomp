@@ -31,7 +31,7 @@ THE TWO THINGS THAT DID NOT WORK, both worth knowing before trying them again:
 WHAT WORKS
 ----------
 Aggregate over the era instead of aligning within it — which is what
-`docs/phase5-kickoff.md` prescribed for the GPU gate all along (gotcha 38: gate on
+`docs/archive/phase5-kickoff.md` prescribed for the GPU gate all along (gotcha 38: gate on
 per-era aggregates, NEVER on frame index).
 
 The **median** over every frame that has scene content is stable, because several

@@ -1,6 +1,6 @@
 #!/bin/bash
 # NIGHT RUN 1 — the unattended overnight A/B campaign of 2026-08-19. Plan and
-# pre-registered claims: docs/perf-nightrun1.md. This is the HEADLESS sibling of
+# pre-registered claims: docs/archive/perf-nightrun1.md. This is the HEADLESS sibling of
 # tools/part55_chained_ab.sh: same one-variable-per-arm discipline, same CZ_FPS_LOG-only
 # instrumentation, same held debug flags — but the soak is the DebugJump route standing
 # still instead of an operator, because the operator is asleep and said to run it.
@@ -90,7 +90,7 @@ done
 
 # ---- pooled, draw-band-matched summary. Pooling is safe: the reader greps [fps] lines.
 {
-    echo "NIGHT RUN 1 — $(date)  (read docs/perf-nightrun1.md; N0 floor FIRST)"
+    echo "NIGHT RUN 1 — $(date)  (read docs/archive/perf-nightrun1.md; N0 floor FIRST)"
     for exp in "N0 nullA nullB" "N1 stock clip" "N2 budget3 guard4" "N3 memo nomemo"; do
         set -- $exp
         cat "$OUT/${1}"_*_"${2}.log" > "$OUT/pool_${1}_${2}.log" 2>/dev/null

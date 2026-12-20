@@ -325,7 +325,7 @@ needed**, and the renderer plan does not depend on cracking `.vo`.
 > `data/anim/cinematic/*.big` are **animation archives**. **A cinematic is an in-engine
 > scripted scene — camera and actor animation played through the ordinary renderer — not a
 > video.** There is no codec to write and no payload format to reverse. See
-> `docs/phase-av-plan.md`.
+> `docs/archive/phase-av-plan.md`.
 
 Both template ports hook `BinkDoFrame` — RAD's decoder linked into the XEX — and the
 runtime plan had a whole phase for it. **Case Zero contains no Bink and no `.bik` files.**

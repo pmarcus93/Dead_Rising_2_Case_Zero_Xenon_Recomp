@@ -225,7 +225,7 @@ Held local (undelivered): `cz_B2test/` (1.92 GiB save-load GPU variant). Possibl
 
 Seven **single-frame F4 GPU traces**, one per surface this port renders wrongly, each with
 a screenshot, plus the session's whole `dump_shaders` output. Request:
-`docs/xenia-capture-requests-round2.md`. Operator notes, including the deliberate method
+`docs/archive/xenia-capture-requests-round2.md`. Operator notes, including the deliberate method
 change and its justification: `R2_world/R2_WORLD_CAPTURE_NOTES.md`.
 
 Full game (`license_mask = 1`), 1280x720 native, canary fork `a635ac64f`.

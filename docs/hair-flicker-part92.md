@@ -109,7 +109,7 @@ Arms added this session (same-binary, off by default): `CZ_VK_NO_BLEND_DEPTH_WRI
 
 ## MSAA BUILT AND TESTED (2026-09-03, part 93) — IT WORKS BUT DOES NOT FIX THE FLICKER
 
-`CZ_VK_MSAA=4` (true multisampled EDRAM + resolves, `docs/msaa-plan.md` §9,
+`CZ_VK_MSAA=4` (true multisampled EDRAM + resolves, `docs/archive/msaa-plan.md` §9,
 commit c02d2cc) was built and put in front of the operator at DebugJump 0-2. The
 verdict, both arms same session, camera still:
 
@@ -143,7 +143,7 @@ an aliasing one. The remaining faithful fixes are the heavy ones this doc alread
 named — per-frame back-to-front depth sorting of the 178 hair cards, or
 order-independent transparency — and MSAA is not a substitute for them. What MSAA IS:
 a genuine, working, game-wide anti-aliasing feature that happens not to be the hair
-fix. Keep it as an arm on its own merits (`docs/msaa-plan.md` §9 has its cost:
+fix. Keep it as an arm on its own merits (`docs/archive/msaa-plan.md` §9 has its cost:
 +0.85 ms at 2x / +1.32 ms at 4x at 1440p, frame time unmoved on the dev machine).
 
 **The standing hair mitigation remains `CZ_VK_DEPTH_FLOAT=1 CZ_VK_NO_BLEND_DEPTH_WRITE=1`**

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Part 50: the CPU performance campaign, one pinned binary, one shared baseline.
 #
-# WHY A CAMPAIGN AND NOT ONE A/B PER ITEM. `docs/perf-plan-part50.md` §7 requires every
+# WHY A CAMPAIGN AND NOT ONE A/B PER ITEM. `docs/archive/perf-plan-part50.md` §7 requires every
 # item to have a same-binary arm, and each arm must be compared against a baseline of the
 # same binary. Running them separately measures the baseline once per item, which is the
 # waste part 48's driver was written to avoid — and worse, it measures it at a different

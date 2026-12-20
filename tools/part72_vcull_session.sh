@@ -2,7 +2,7 @@
 # PART 72'S CHAINED SESSION — what does the 21:9 culling over-widen ACTUALLY cost?
 # Four arms, one sitting, the operator drives, quitting one arm starts the next.
 #
-# WHY THIS EXISTS. `docs/perf-plan-part72.md` §1 opens with the wide-culling over-widen
+# WHY THIS EXISTS. `docs/archive/perf-plan-part72.md` §1 opens with the wide-culling over-widen
 # priced at "+1,930 draws of 9,817, ≈4.8 ms of 28 — the best-priced item in the plan". That
 # number came from part 71's `CZ_NO_GAME_FOV=1` arm, and part 72 found it is an UPPER
 # BOUND rather than the item's value: the arm turns off the WHOLE fov substitution, and the
@@ -40,7 +40,7 @@
 # object space by the camera matrix and read 98.1% of the world off-screen); that is fixed,
 # and the census now REFUSES to print a headline when its own on-screen invariant fails, so
 # a second failure names itself instead of hiding in a plausible number.
-# `docs/part72-fix-plan.md` §4.
+# `docs/archive/part72-fix-plan.md` §4.
 #
 # The two mechanical arms need ~30 s each, not a soak — they are asking whether the
 # predicate fires at all, and that is answered by the first `[vcull]` dump.

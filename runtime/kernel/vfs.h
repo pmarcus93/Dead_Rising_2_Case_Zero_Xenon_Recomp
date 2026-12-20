@@ -2,7 +2,7 @@
 //
 // WHY THIS IS IN PHASE 1 AND NOT PHASE 2
 // --------------------------------------
-// docs/runtime-plan.md puts the VFS in phase 2, and phase 1's gate is that our
+// docs/archive/runtime-plan.md puts the VFS in phase 2, and phase 1's gate is that our
 // kernel-call sequence prefix-matches A1 out to the title screen. Those two cannot
 // both be true: A1's 22nd distinct kernel call is `NtCreateFile`, and with it left
 // as an honest-failure stub the title concludes it cannot read the disc and takes

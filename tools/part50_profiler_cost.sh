@@ -4,7 +4,7 @@
 #
 # WHY THIS EXISTS. Part 50 found that a `ProfScope` reads the clock twice and that the
 # reads land in the residual of the scope AROUND them — so `other`'s 206 ns/draw residual,
-# which `docs/perf-plan-part50.md` §4 calls "the highest-yield-per-hour item in the
+# which `docs/archive/perf-plan-part50.md` §4 calls "the highest-yield-per-hour item in the
 # document", may be the profiler measuring itself. That would make it not an item at all.
 #
 # But the consequence is larger than one item, and it is the reason this is its own

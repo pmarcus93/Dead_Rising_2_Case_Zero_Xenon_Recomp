@@ -13,7 +13,7 @@
 # play.bat.pre-part10 is the original). BOTH MACHINES MUST BE ON THE SAME COMMIT — the
 # joiner's copy of the trace has to exist or its half of the log is empty.
 #
-# THE TWO LINES, and what each value means (docs/coop-part10-kickoff.md section 1 is the
+# THE TWO LINES, and what each value means (docs/archive/coop-part10-kickoff.md section 1 is the
 # full version):
 #
 #   [place] STATE 34 ... ctx+0x10 = N     whose Chuck the response runs for.

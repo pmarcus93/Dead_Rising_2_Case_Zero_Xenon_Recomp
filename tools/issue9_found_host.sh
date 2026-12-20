@@ -45,7 +45,7 @@
 #
 # BOTH MACHINES MUST BE ON THE SAME COMMIT, and the joiner needs the same two arms —
 # the joiner's launcher is C:\cz\play.bat on czwin and its patch is in
-# docs/coop-part12-kickoff.md section 3. Without them the joiner's half of the log is
+# docs/archive/coop-part12-kickoff.md section 3. Without them the joiner's half of the log is
 # empty, which has already happened once in this investigation.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

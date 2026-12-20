@@ -64,7 +64,7 @@ retail key and returns an **empty image with no diagnostic** when it is wrong. S
       **80.0% frame-exact**, so phase 4 must gate on per-era aggregates rather than on
       frame index. Both captures intact, zero desyncs, all 21 type-3 opcodes named.
       `docs/xtr-decoder.md`, finding 10.
-- [ ] Runtime (kernel HLE, GPU command processor, renderer, audio) — `docs/runtime-plan.md`.
+- [ ] Runtime (kernel HLE, GPU command processor, renderer, audio) — `docs/archive/runtime-plan.md`.
 
 ## Game intel
 

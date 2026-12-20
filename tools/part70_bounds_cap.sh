@@ -3,7 +3,7 @@
 #
 # WHY THIS EXISTS
 # ---------------
-# `docs/part69-night-plan.md` §2 named this and then shelved it: "IF THE RECEIVER IS A
+# `docs/archive/part69-night-plan.md` §2 named this and then shelved it: "IF THE RECEIVER IS A
 # PLANE — find the mesh that is standing in front of the camera... The likeliest mechanism
 # is ONE ENORMOUS ADMITTED MESH." It was set aside because `CZ_VK_RT_FACTOR_DEBUG=18`
 # rendered a correct depth image of the world, which was read as exonerating the occluder

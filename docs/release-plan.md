@@ -16,7 +16,7 @@
 >
 > The predecessor of this file was a decision document weighing three release shapes. That
 > comparison is gone now the decision is made — it survives in git history and in
-> `docs/part82-kickoff.md`.
+> `docs/archive/part82-kickoff.md`.
 
 ---
 
@@ -441,7 +441,7 @@ had to answer the second.
 8. **The part-81 bisection knobs are in the README's troubleshooting section**:
    `CZ_VK_NO_BIND_BATCH=1` and `CZ_VK_NO_DEVICE_PFN=1` are live by default with their
    milliseconds never measured, and a release is the first time a stranger runs them
-   (`docs/part82-kickoff.md` §0). **Either price them before the first release, or document
+   (`docs/archive/part82-kickoff.md` §0). **Either price them before the first release, or document
    them as the first thing to try.**
 
 ---

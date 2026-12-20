@@ -1,5 +1,5 @@
 // RT stage 2 (part 64) — the shadow-atlas TRACE pass, route (a) of
-// rt-and-fov-plan.md §3: replace the rasterized cascade's DEPTHS with ray-traced
+// docs/archive/rt-and-fov-plan.md §3: replace the rasterized cascade's DEPTHS with ray-traced
 // ones, so the title's own shadow comparison — which this renderer already serves
 // through the atlas snapshot — produces ray-traced shadows without touching a
 // single translated shader.

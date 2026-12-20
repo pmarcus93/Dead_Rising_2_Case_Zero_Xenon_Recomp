@@ -21,7 +21,7 @@
 // predictable branch (the standard from guest_probe.cpp — gotcha 7).
 //
 // NAMING: hook names ending in '?' in the table below are TENTATIVE — recorded in
-// docs/d3d-kickoff.md's Phase A table with per-row evidence. The per-frame stream
+// docs/archive/d3d-kickoff.md's Phase A table with per-row evidence. The per-frame stream
 // summary this file prints is what confirms or retracts each of them.
 // REPLACE mode (CZ_D3D=1, phase B) services a subset of the hooks instead of
 // calling through: the draws, clears, resolves, flushes and fences become no-ops
@@ -52,7 +52,7 @@
 // ---------------------------------------------------------------------------------
 // The Phase A hook table. One X-macro row per identified function:
 //   X(address, Name, confirmed-or-tentative)
-// Evidence per row lives in docs/d3d-kickoff.md; do not rename here without
+// Evidence per row lives in docs/archive/d3d-kickoff.md; do not rename here without
 // updating there.
 // ---------------------------------------------------------------------------------
 #define CZ_D3D_HOOKS(X)                                                              \

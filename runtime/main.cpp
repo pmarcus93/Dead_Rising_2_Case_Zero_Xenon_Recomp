@@ -1,6 +1,6 @@
 // Host runtime for the Dead Rising 2: Case Zero XenonRecomp port.
 //
-// Phase 1 boot sequence (docs/runtime-plan.md, docs/phase1-notes.md):
+// Phase 1 boot sequence (docs/archive/runtime-plan.md, docs/phase1-notes.md):
 //   reserve guest memory + register the 57,822 recompiled functions (Memory::Init)
 //   -> carve the guest heaps (GuestHeap::Init)
 //   -> load the XEX image at its link base

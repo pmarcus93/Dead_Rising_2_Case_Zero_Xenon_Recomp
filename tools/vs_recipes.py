@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build `vs_recipes.bin` — how to regenerate every runtime VERTEX shader from the disc.
 
-WHY THIS EXISTS (docs/part102-no-popin-plan.md §2). The disc's vertex-shader bank holds
+WHY THIS EXISTS (docs/archive/part102-no-popin-plan.md §2). The disc's vertex-shader bank holds
 142 TEMPLATES, and the title patches each one's vertex-fetch instructions at bind time out
 of the vertex declaration (release-plan §1.4's retraction: 0 of 104 runtime vertex shaders
 appear verbatim on disc). The bind is lazy — it runs inside the draw flush, `sub_8284F300`,

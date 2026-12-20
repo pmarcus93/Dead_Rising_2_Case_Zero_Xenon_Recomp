@@ -28,7 +28,7 @@
 // exist", physical cores for "how much machine is left", and it is the second question
 // this budget is spending. Gotchas 358 and 359.
 //
-// THE POLICY, stated so it can be argued with (docs/perf-plan-part55.md §0b):
+// THE POLICY, stated so it can be argued with (docs/archive/perf-plan-part55.md §0b):
 //
 //     physical  = counted from the machine, never divided by an assumed SMT factor
 //     reserved  = 2      # one for the OS/compositor, one for the user's own software

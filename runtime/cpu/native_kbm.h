@@ -1,6 +1,6 @@
 #pragma once
 // Native keyboard/mouse through the title's OWN input layer (part 92).
-// See native_kbm.cpp for the design and docs/native-kbm-phaseA.md for the recon
+// See native_kbm.cpp for the design and docs/archive/native-kbm-phaseA.md for the recon
 // every address in it comes from. CZ_NO_NATIVE_KBM=1 is the whole-feature arm.
 
 #include <cstdint>
