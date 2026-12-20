@@ -170,6 +170,9 @@ game folder at any time without losing progress.
 - **Steam Deck**: use the dedicated Steam Deck download. The Windows build under
   Proton is the fallback, not the path to try first.
 
+The full list of what is still open, with the record for each, is at the top of
+`docs/open-items.md`.
+
 ## Debug menu (optional)
 
 The retail disc still carries Blue Castle's own development menu, and this port can
@@ -214,9 +217,9 @@ change a value and **F4** to close. The game window has to have keyboard focus.
 ## Building from source
 
 The repository contains no game data, so a build needs your own package plus
-sibling checkouts of the (patched) recompilers — see
-`docs/xenonrecomp-upstream-bugs.md` for the local patches and
-`docs/windows-build-setup.md` for the Windows toolchain. The short form
+sibling checkouts of the (patched) recompilers — `patches/README.md` has the
+patches and the upstream commit each applies to, and
+`docs/windows-build-setup.md` covers the Windows toolchain. The short form
 (Linux, after unpacking the game and regenerating `ppc/` per `CLAUDE.md`):
 
 ```
