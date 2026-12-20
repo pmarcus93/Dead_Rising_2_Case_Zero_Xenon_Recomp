@@ -1288,6 +1288,18 @@ CZ_VK_SNAPSHOT_MAX_AGE=N   how many frames old a resolve snapshot may be and sti
                    §6s already proved a black LUT is a black frame. With the guest's own
                    fade patched out to make the frame visible at all, the prologue reads
                    0.00% non-black at MAX_AGE=1 against 99.99% with no limit
+CZ_VK_SNAPSHOT_ANY_FORMAT=1  serve a resolve snapshot to a fetch of ANY format again —
+                   the pre-issue-#21 renderer and the control arm for the refusal. By
+                   default a BLOCK-COMPRESSED fetch (DXT1/2_3/4_5, DXN, DXT3A, DXT5A, CTX1
+                   and their AS_ variants) at a resolve-snapshot address is served from
+                   guest memory instead, 2D and cube alike, because a resolve can only
+                   write render formats: such a fetch is a texture the title uploaded into
+                   a former resolve destination, and the snapshot would paint a captured
+                   scene on it (the crowbar report, issue #21). Counted as "texture:
+                   compressed fetch at a resolve-snapshot address served from guest
+                   memory" (and a CUBE twin); the first eight print their address, size
+                   and snapshot age. It cannot catch an UNCOMPRESSED texture reusing a
+                   resolve destination. 0 refusals on the DebugJump crowd route
 CZ_VK_WINDOW_COORDS_FRONT_BUFFER=1  map a window-coordinate draw (VTE disabled) through
                    the PRESENTED FRAME's 1280x720 rather than the EDRAM's 1280x1024 —
                    the pre-part-15 renderer. The arithmetic is an identity either way,
@@ -3617,6 +3629,15 @@ CZ_VK_NO_TEX_LRU=1  **the control arm for bindless texture-slot recycling** (imp
                   Validated here at CZ_VK_MAX_TEXTURES=256 on the DebugJump crowd
                   route under CZ_VK_SYNC_VALIDATION=1: 215 recycles, 215 deferred
                   destroys (exact pairing), 0 hazards; 0 recycles at the default cap.
+                  **Issue #21 (2026-12-19): a recycled slot whose new texture then failed
+                  to build used to be returned by `--nextSlot`, which re-issued slot
+                  g_maxDescriptors-1 while a live texture or snapshot still owned it.**
+                  The staging-size refusal now runs before a slot is chosen, and a
+                  recycled slot after a CreateImage failure goes to a free list, counted
+                  as "texture: slot reused from the failed-build free list" when reused.
+                  Re-measured at CZ_VK_MAX_TEXTURES=256 on the DebugJump route, windowed
+                  at 720p/30 fps: 277 recycles, no fault (the picture is broken at that
+                  cap because resolve snapshots share the counter and are refused).
 
 CZ_XMA_NO_LOOP=1  **the control arm for XMA hardware loops** (imported from Case West
                   7811618). By default a consumed input buffer whose context carries
