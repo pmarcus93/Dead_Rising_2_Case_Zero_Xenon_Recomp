@@ -3629,6 +3629,15 @@ CZ_VK_NO_TEX_LRU=1  **the control arm for bindless texture-slot recycling** (imp
                   Validated here at CZ_VK_MAX_TEXTURES=256 on the DebugJump crowd
                   route under CZ_VK_SYNC_VALIDATION=1: 215 recycles, 215 deferred
                   destroys (exact pairing), 0 hazards; 0 recycles at the default cap.
+                  **Issue #21 (2026-12-19): a recycled slot whose new texture then failed
+                  to build used to be returned by `--nextSlot`, which re-issued slot
+                  g_maxDescriptors-1 while a live texture or snapshot still owned it.**
+                  The staging-size refusal now runs before a slot is chosen, and a
+                  recycled slot after a CreateImage failure goes to a free list, counted
+                  as "texture: slot reused from the failed-build free list" when reused.
+                  Re-measured at CZ_VK_MAX_TEXTURES=256 on the DebugJump route, windowed
+                  at 720p/30 fps: 277 recycles, no fault (the picture is broken at that
+                  cap because resolve snapshots share the counter and are refused).
 
 CZ_XMA_NO_LOOP=1  **the control arm for XMA hardware loops** (imported from Case West
                   7811618). By default a consumed input buffer whose context carries
