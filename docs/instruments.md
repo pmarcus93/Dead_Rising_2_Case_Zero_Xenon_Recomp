@@ -1288,6 +1288,18 @@ CZ_VK_SNAPSHOT_MAX_AGE=N   how many frames old a resolve snapshot may be and sti
                    §6s already proved a black LUT is a black frame. With the guest's own
                    fade patched out to make the frame visible at all, the prologue reads
                    0.00% non-black at MAX_AGE=1 against 99.99% with no limit
+CZ_VK_SNAPSHOT_ANY_FORMAT=1  serve a resolve snapshot to a fetch of ANY format again —
+                   the pre-issue-#21 renderer and the control arm for the refusal. By
+                   default a BLOCK-COMPRESSED fetch (DXT1/2_3/4_5, DXN, DXT3A, DXT5A, CTX1
+                   and their AS_ variants) at a resolve-snapshot address is served from
+                   guest memory instead, 2D and cube alike, because a resolve can only
+                   write render formats: such a fetch is a texture the title uploaded into
+                   a former resolve destination, and the snapshot would paint a captured
+                   scene on it (the crowbar report, issue #21). Counted as "texture:
+                   compressed fetch at a resolve-snapshot address served from guest
+                   memory" (and a CUBE twin); the first eight print their address, size
+                   and snapshot age. It cannot catch an UNCOMPRESSED texture reusing a
+                   resolve destination. 0 refusals on the DebugJump crowd route
 CZ_VK_WINDOW_COORDS_FRONT_BUFFER=1  map a window-coordinate draw (VTE disabled) through
                    the PRESENTED FRAME's 1280x720 rather than the EDRAM's 1280x1024 —
                    the pre-part-15 renderer. The arithmetic is an identity either way,

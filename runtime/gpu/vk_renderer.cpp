@@ -11207,6 +11207,38 @@ struct TexSlotMemo
 TexSlotMemo g_texMemo[32];
 uint64_t g_texMemoHits = 0, g_texMemoMiss = 0, g_texMemoDisagree = 0;
 
+
+// Formats a resolve can never produce: the block-compressed families. Used to keep a
+// texture uploaded into a former resolve destination from being served the snapshot.
+static bool IsBlockCompressedFetch(uint32_t fmt)
+{
+    switch (fmt)
+    {
+        case xenos::kFmt_DXT1:
+        case xenos::kFmt_DXT2_3:
+        case xenos::kFmt_DXT4_5:
+        case xenos::kFmt_DXN:
+        case xenos::kFmt_DXT1_AS_16_16_16_16:
+        case xenos::kFmt_DXT2_3_AS_16_16_16_16:
+        case xenos::kFmt_DXT4_5_AS_16_16_16_16:
+        case xenos::kFmt_DXT3A:
+        case xenos::kFmt_DXT5A:
+        case xenos::kFmt_CTX1:
+        case xenos::kFmt_DXT3A_AS_1_1_1_1:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// CZ_VK_SNAPSHOT_ANY_FORMAT=1 — serve a resolve snapshot to a fetch of any format again,
+// the pre-issue-#21 renderer. The control arm for the block-compressed refusal below.
+static bool SnapshotAnyFormat()
+{
+    static const bool on = EnvOn("CZ_VK_SNAPSHOT_ANY_FORMAT");
+    return on;
+}
+
 uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t constIdx,
                                uint32_t shaderDim);
 
@@ -11534,7 +11566,12 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
             }
         }
         static const bool cubeFromGuest = EnvOn("CZ_VK_CUBE_FROM_GUEST");
-        if (!cubeFromGuest)
+        // A block-compressed cube fetch is a texture the title uploaded there, never the
+        // cube it renders (a resolve writes only render formats; see the 2D refusal below).
+        if (IsBlockCompressedFetch(t.format) && !SnapshotAnyFormat())
+            COUNT("texture: compressed CUBE fetch at a resolve destination uploaded from "
+                  "guest memory, not assembled from snapshots");
+        else if (!cubeFromGuest)
             cubeAtResolveDest = true;
         else
             COUNT("texture: CUBE fetch at a resolve destination, uploaded from guest "
@@ -11595,6 +11632,40 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
                 else
                     s.snapshotTooOld++;
             }
+        }
+        // A BLOCK-COMPRESSED FETCH IS NEVER A RESOLVE'S CONTENT (issue #21). A resolve
+        // (RB_COPY) writes only render-target formats, so a DXT/DXN/CTX fetch at an
+        // address the snapshot map holds is a texture the title uploaded into memory
+        // that was once a resolve destination. Serving the snapshot there shows a
+        // captured scene image on the textured object, which is what the crowbar report
+        // looks like; a snapshot is served at any age by default (see SnapshotUsable)
+        // and is replaced only when that address is resolved again, so nothing else
+        // would catch it. Serve such fetches from guest memory and say so. It cannot
+        // catch the same reuse by an UNCOMPRESSED texture, which is indistinguishable
+        // from a real resolve read by format alone.
+        //
+        // After the census on purpose, so CZ_VK_TEX_CENSUS still records the address as
+        // ever-resolved with its age; and only for a snapshot that would have been
+        // served, so CZ_VK_SNAPSHOT_MAX_AGE's "too old" counter keeps its meaning.
+        if (snap != R->snapshots.end() && SnapshotUsable(snap->second) &&
+            IsBlockCompressedFetch(t.format) && !SnapshotAnyFormat())
+        {
+            COUNT("texture: compressed fetch at a resolve-snapshot address served from "
+                  "guest memory, not the snapshot");
+            static int printed = 0;
+            if (printed < 8)
+            {
+                ++printed;
+                fprintf(stderr,
+                        "[vk] texture %08X %ux%u fmt=%u is block-compressed but sits at a "
+                        "resolve-snapshot address (snapshot %ux%u, %llu frames old): "
+                        "serving guest memory, not the snapshot "
+                        "(CZ_VK_SNAPSHOT_ANY_FORMAT=1 is the control)\n",
+                        t.address & 0x1FFFFFFF, t.width, t.height, t.format,
+                        snap->second.guestW, snap->second.guestH,
+                        (unsigned long long)(R->frame - snap->second.frameSeen));
+            }
+            snap = R->snapshots.end();
         }
         // CZ_VK_NO_DEPTH_FETCH=1 — serve EVERY depth-format fetch the 1x1 white dummy.
         // An ARM, never a fix. It is the cheap way to ask whether a dark mark in the
