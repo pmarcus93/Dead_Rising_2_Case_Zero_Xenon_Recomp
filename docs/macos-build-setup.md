@@ -4,6 +4,10 @@ The macOS counterpart of `windows-build-setup.md`. Set up 2026-10-09 on the oper
 **M1 MacBook Air (8 GB, 16 KB pages, 4P+4E cores, macOS 15.7.3)**. Release plan
 milestone C; this records C.0 (the arm64 build) and what C.1-C.3 turned out to be.
 
+**Since 2026-10-19 the fork continues on an M4 Pro** (not over `ssh czmac`; built
+locally). "Still owed" and the log at the end are the current state; the sections before
+them are the original bring-up and the v1.1.3 release.
+
 ## Access
 
 - `~/.ssh/config` on the Linux box: `Host czmac`, key `~/.ssh/id_cz_macbuild`
@@ -122,11 +126,53 @@ unzip with only the bundled MoltenVK (`VK_DRIVER_FILES`) through the whole first
 it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and SIP strips
 `DYLD_*` variables through `/usr/bin/perl`, so `DYLD_PRINT_LIBRARIES` reads nothing there.
 
-## Owed (as of the end of the project)
+## Still owed (2026-12-19)
 
-- gameplay on the Mac: input, audio, saves, the crowd's frame time;
-- DXC on macOS (first-sight vertex-shader translation; the cache built on Linux is
-  complete for the shipped game, so this is a release item, not a blocker to play);
+What is left on macOS, as of master `23de27e`. Every number in the log below was taken on
+an M4 Pro, not on the original M1.
+
+- **The M1 frame rate** (open item 0zk(b), ~40 fps at 1440x900 MSAA 2x on 8 GB) was never
+  re-measured.
+- **Present pacing does not always hold at the title screen** (the UNEXPLAINED entry under
+  present pacing below): the same pair on the crowd route, then `CZ_VK_PRESENT_PACING=0`.
+- **Two cz-draw items owe an idle-machine A/B/A** (`perf-plan-macos-cz-draw.md` items 2
+  and 3, entries below): both campaigns ran on a loaded machine.
+- **Memory growth in long play** is open; resolution changes are ruled out (entry below).
+- **Notarisation.** v1.1.3's app is ad-hoc signed; players run
+  `xattr -dr com.apple.quarantine` once (issue #8). It needs the paid account.
+- **The gates on this platform (C.5)**, in part: the release gates (below) were run for
+  v1.1.3, but the PM4 oracles and the A5 kernel-call gate have never run on a Mac (no
+  Xenia captures there).
+- A dev `.app` for Game Mode is not automated (entry below).
+
+## Closed from the original owed list (end of project, 2026-10-14)
+
+- **Gameplay on the Mac:** the operator played Still Creek on the M1 on 2026-10-10
+  (picture, sound, keyboard and mouse); the crowd route is measured on the M4 Pro below.
+- **DXC on macOS:** shipped in v1.1.3; the first run translates 1,367 shaders through
+  the bundled DXC (Release section above).
+- **The fence park:** done 2026-12-15 (first entry below).
+- **Packaging (C.4):** the `.app` with bundled MoltenVK, SDL2 and ffmpeg shipped in
+  v1.1.3, ad-hoc signed after strip (Release section above).
+- **The XenonRecomp arm64 commit** is no longer local only: it is
+  `patches/XenonRecomp/0014-arm64-real-fences-...patch` (with 0012), applied on a fresh
+  clone per `patches/README.md`.
+- **czwin had not built the heap-sizing and cube-clamp changes:** the v1.1.3 Windows
+  artifact (built at `b3895ad`, after `1dfc48d`) carries both.
+
+## Log since the project ended (2026-10-15 on)
+
+Each entry is a change or a measurement, with its control arm and its numbers.
+
+- **FIXED (2026-10-19, ALL arm64): the idle freeze, open item 0zk(a)** (`e9e0766`). The
+  guest's kick site stores the write-pointer MIRROR, then `sync`, then CP_RB_WPTR, and the
+  pump read the mirror, which is safe only under x86 TSO. On arm64 the mirror could be
+  visible before the packets it covers, so the walk read ring memory the guest had not
+  finished writing: on an M4 Pro the old binary failed 4 of 5 crowd runs (one truncated
+  indirect buffer and guest null read, three freezes matching 0zk: the Draw Thread
+  spinning in `sub_8283C6C8`, the pump caught up). The pump now reads CP_RB_WPTR with an
+  acquire.
+
 - ~~fence park / wait-any on macOS~~ — **the FENCE PARK is done (2026-12-15)**:
   `ParkOn`/`WakeOne` in `runtime/cpu/fence_wait.cpp` use `os_sync_wait_on_address_with_timeout`
   / `os_sync_wake_by_address_any` (macOS 14.4+, `__builtin_available`, older keeps the spin).
@@ -446,10 +492,3 @@ it windowed. macOS has no `timeout` (use `perl -e 'alarm N; exec @ARGV'`), and S
   control arm; **owed: an idle-machine A/B/A**, with item 2's re-run. Not run here: the PM4
   oracles and the A5 kernel-call gate (no Xenia captures on this machine). Logs:
   `log_i3{base,new}{1,2}.txt`.
-- packaging (`.app`, bundled MoltenVK/SDL/ffmpeg, ad-hoc `codesign` AFTER strip — C.4);
-- the gates on this platform (C.5);
-- the XenonRecomp arm64 commit is LOCAL ONLY (Linux and the Mac's rsynced copy): a Mac
-  build from a fresh clone of the recompiler does not build (the `__rdtsc` clash) and
-  would lack the arm64 barriers, until it is pushed;
-- czwin has not built master since these changes (the heap sizing and the cube clamp
-  change the Windows renderer too).
