@@ -4,6 +4,48 @@
 > this maintainer. `docs/final-state.md` §3 is the short list of what is still open and
 > points back into this file; the rest of this file is the record.
 
+## Status (2026-12-19)
+
+Audited against master `23de27e` (the fork's work since 2026-10-19 included). Every
+item below the table keeps its body as written; each audited item carries a bracketed
+`[CLOSED ...]`, `[SUPERSEDED ...]`, `[PARTLY CLOSED ...]` or `[STILL OPEN ...]` tag on its
+first line. Three ids are used twice in this file; the table tells them apart as 0z(a)/(b),
+1b(a)/(b) and 2(a)/(b), in file order.
+
+**Open**
+
+| item | what | state | record |
+|---|---|---|---|
+| 0zk(b) | macOS frame rate on an M1 (~40 fps at 1440x900, MSAA 2x) | never re-measured on an M1; the M4 Pro runs the crowd at ~8 ms | `macos-build-setup.md`, issue #7 |
+| 0zj | the "LAS VEGAS 46" sign shows holes while the camera moves | parked; next step a draw-ID F9 of a bad frame | `las-vegas-sign-holes.md`, issue #6 |
+| 0zi | props and sign lettering pop at streaming boundaries | never compared at WORLD DETAIL 1.0 | `lod-and-quality-options.md` §5, issue #5 |
+| 0ze | co-op guest arrives unloaded; the repair is a backstop, nothing upstream asks for his files | cure open | `coop-plan.md` Part 13, issue #11 |
+| 0zc | highlights measure ~half the brightness the engine expects | open | `lighting-plan-part120.md`, `phase5-notes.md` §6fc/§6fe, issue #9 |
+| 0za #5 | loud audio near the gas station after ~40 min (one report) | parked, needs a live capture | 0za below, issue #14 |
+| 0zb | joining a friend through the title's own path | parked, two title bugs deep | `coop-plan.md` Part 7, issue #12 |
+| 0z(b) | a killed zombie's torso drawn as a black faceted mesh | never investigated | "Item 0z" below |
+| 0v | RT shadows | parked (menu hidden, `CZ_VK_RT_MENU=1`) | `rt-remix-plan.md`, `phase5-notes.md` §6cv-§6cy, issue #17 |
+| 0u | DoF composite: two bounded residues | parked | 0u below |
+| 00d | Vulkan validation: `topology-08773` remains | open | 00d below |
+| 3c | pause menu sheared in Still Creek only | never re-tested | 3c below |
+| 4b | snapshots served at the surface pitch, not the fetch size | never re-measured | 4b below |
+| 6 | colour flat and green-shifted (grading LUT) | open | 6 below, `phase5-notes.md` §6ad |
+| 0ac | Chuck stretched by the close-camera fade | open; notes on branch `docs/chuck-fade-0ac` | "0ac" below |
+| 0af | AMD in-game black square, clears on a compositor event | AMD only | "Item 0af" below |
+| 0aa 4 | audio off in the last cutscenes (one report) | parked, awaiting a player log | "Item 0aa" below |
+| 0aa 5 | chainsaw dismemberment "not working properly" | engine-side, also in Case West | "Item 0aa" below |
+
+Open items with no entry in this file (macOS notarisation, issues #3, #4, #13, #15, #16,
+#18, the performance to-do, the texture-memo soak) are listed in `final-state.md` §3.
+
+**Superseded or likely solved, not re-verified:** 0w, 0s, 0t, 00f, 00l, 00m (became
+00r's decal flicker, which waits on a sighting), 0ab (the 0za #3 fixes), 7, 8, 9, 11.
+
+**Closed by this audit:** 0zk(a) freeze (`e9e0766`), 0zh, 0za #1-#4/#6, 0z(a), 0x, 0b,
+00n, 5, 3b, 3z, 4, 10, 12, 2(b), 00q. **Already closed in their bodies:** 0zm, 0zl, 0zg,
+0zf, 0zd, 0y, 0ad, 0ae, 00, 00c, 00e, 00j, 00k, 00r, 0a, 0, 1, 1b(a), 1b(b), 1c, 1d, 2(a),
+3, 3d, 3e, 3f; 00b, 00g, 00h, 00i and 00o/00p are records of what was settled.
+
 **Split out of `CLAUDE.md` on 2026-08-08.** The actionable backlog. Items struck through
 are closed or retracted and are kept because a retraction is worth as much as a finding
 — several of these were "fixed" by something else entirely, and the record of what was
@@ -81,7 +123,7 @@ Next, in order:
     enhancement like 0zh/0zi. Also accounts for part of the parked shadow-distance request
     (`docs/shadow-distance-investigation.md`). Gotcha 640.
 
-0zk. **macOS (milestone C) RUNS AND IS PLAYABLE ON AN M1 — two things are open.**
+0zk. **[PARTLY CLOSED 2026-12-19 audit: (a) the idle freeze is FIXED by `e9e0766` (the pump walks to CP_RB_WPTR with an arm64 acquire, not to the mirror; 4 of 5 crowd runs failed before it on an M4 Pro). (b) the ~40 fps on an M1 was never re-measured; the fork's M4 Pro numbers are in `macos-build-setup.md`]** **macOS (milestone C) RUNS AND IS PLAYABLE ON AN M1 — two things are open.**
     **PARKED 2026-10-10 (operator: the MacBook "won't be there for a while").** Resume
     here when `ssh czmac` answers: first read `/tmp/cz_run.log` on the Mac for the freeze
     trace (it may be gone after a reboot), then ask before profiling (b), and ask whether
@@ -140,7 +182,7 @@ Next, in order:
     - a frame-time number at 2.0 and 4.0;
     - a ceiling: whether a large scale overruns the zone streamer's memory.
 
-0zh. **ZOMBIES STAY ON THE FAR MODEL UNTIL CHUCK IS NEARLY TOUCHING THEM — ZOMBIE DETAIL
+0zh. **[CLOSED 2026-12-19 audit: ZOMBIE DETAIL shipped in v1.1.3 (default 2.0, 1.0 on the Deck); `lod-and-quality-options.md`]** **ZOMBIES STAY ON THE FAR MODEL UNTIL CHUCK IS NEARLY TOUCHING THEM — ZOMBIE DETAIL
     SHIPPED 2026-10-08, OPERATOR-VERIFIED BY EYE ("looks way better").** The title's own
     behaviour: the crowd renderer gives the close model to at most 30 zombies whose
     on-screen size clears 0.13, and both numbers are scaled by `ZOMBIE_COUNTS_*`. That is
@@ -386,7 +428,7 @@ Next, in order:
     against the Series X, and the Xenia oracle (`readback_resolve = "fast"`, capture
     request Round O). The Gamma meter (§4) waits on that verdict.**
 
-0za. **THE OPERATOR'S SIX F9 REPORTS OF 2026-09-13 (`~/XenonLive/Player Issues/#1-#6`),
+0za. **[PARTLY CLOSED 2026-12-19 audit: #1/#3/#4/#6 operator-verified 2026-09-15 and shipped in v1.1.1; #2 (hair) fixed 2026-10-08, shipped v1.1.3. Only #5 (loud audio after ~40 min) is open, issue #14]** **THE OPERATOR'S SIX F9 REPORTS OF 2026-09-13 (`~/XenonLive/Player Issues/#1-#6`),
     worked 2026-09-14 in order of ease.** Fixed in-tree, each with its control arm:
     **#6** the struggle prompt said MASH on the pad in French — the string device-follow
     read str_en's offsets whatever bank loaded (898e35d); **#4** the PP leaderboard
@@ -432,7 +474,7 @@ Next, in order:
    unchanged: the part-5 filtered search, which LOOKS like a random search. Cheapest
    improvement: rename the search dialog's text for a friend join. `coop-plan.md` Part 7.
 
-0z. **REBUILD THE WINDOWS RELEASE LEG WITH `timeBeginPeriod(1)` (part 118).** The
+0z. **[CLOSED 2026-12-19 audit: this is 0z(a). `timeBeginPeriod(1)` shipped in the v1.1.0 Windows leg and every Windows build since (`release-notes-v1.1.0.md`)]** **REBUILD THE WINDOWS RELEASE LEG WITH `timeBeginPeriod(1)` (part 118).** The
     shipped Windows binary never asks for the 1 ms timer; on a machine where nothing
     else holds it (czamd tonight, and any Windows 11 game behind another window) every
     1 ms sleep in the frame path is 15.6 ms and the frame reads a flat 46.8 ms at any
@@ -455,7 +497,7 @@ Next, in order:
     CPU columns on czwin, three runs a side. Then the six-core and no-SMT shapes, where
     the default is OFF unmeasured. `docs/archive/part118-kickoff.md` §2.
 
-0x. **v1.0.1 — SHIP PART 98'S STUTTER FIX TO THE PUBLIC RELEASE.** ~~Next in line~~ —
+0x. **[CLOSED 2026-12-19 audit: v1.0.1 was published with the stutter fix, the subtitle language and the logo skip (`release-notes-v1.0.1.md`)]** **v1.0.1 — SHIP PART 98'S STUTTER FIX TO THE PUBLIC RELEASE.** ~~Next in line~~ —
     ~~the operator queued two more fixes ahead of the release~~ — **BOTH QUEUED FIXES
     ARE IN-TREE AS OF PART 99 (subtitle language from the launcher, the
     skip-intro-logos toggle) and v1.0.1 IS NEXT IN LINE AGAIN, now carrying all
@@ -477,7 +519,7 @@ Next, in order:
     `part98-kickoff.md` §1. A parked lever if reports persist: a second async worker
     for the area-arrival burst (757 k session-one skips concentrate there).
 
-0w. **THE STUTTER REMAINDER — PART 73 SPLIT IT INTO TWO POPULATIONS AND ONE OF THEM IS
+0w. **[SUPERSEDED, NOT RE-VERIFIED (2026-12-19 audit): the stutter classes it splits were addressed by v1.0.1's async pipelines and pre-warm, part 77's texture allocation and the later performance parts; no stutter report since v1.1.0 names this population]** **THE STUTTER REMAINDER — PART 73 SPLIT IT INTO TWO POPULATIONS AND ONE OF THEM IS
     NOT IN THE RENDERER.** The slow-frame table ran for the first time (after its texture
     column had to be retracted — it counted CALLS to `UploadTexture`, gotcha 435). Rebuilt
     to count, weigh and time real uploads, the worst frames of the autonomous route say:
@@ -793,7 +835,7 @@ Next, in order:
    reason to prefer the title's own casters was a property of writing the map).
    `CZ_VK_RT_ROUTE=a` restores part 64's atlas trace as the control arm.
 
-0u. **THE DoF COMPOSITE — DOWNGRADED IN PART 42: the "hardware contradiction"
+0u. **[STILL OPEN (2026-12-19 audit): two bounded residues, parked]** **THE DoF COMPOSITE — DOWNGRADED IN PART 42: the "hardware contradiction"
    mostly dissolved, and what remains is two bounded residues.** Part 41's
    framing ("hardware runs the same shader/constants yet its 40-60 m storefront
    is legible — a compensating term is unlocated") was measured in part 42 and
@@ -818,7 +860,7 @@ Next, in order:
    Do not clamp CoC or hack constants; the composite is behaving as designed
    on both platforms.
 
-0s. **THE STRIPED-MATERIAL CLASS — the top picture item as of part 35, fully
+0s. **[SUPERSEDED, NOT RE-VERIFIED (2026-12-19 audit): part 37 found the striped-material class was the texcoord swap mask compensating twice (`phase5-notes.md` §6bo, gotchas 291-292); the mask defaults to zero]** **THE STRIPED-MATERIAL CLASS — the top picture item as of part 35, fully
    evidence-bounded, and the next move is named: TRACE THE WRITER.** One streamed
    quality level of an asset renders as black/white banded garbage — the tanker up
    close, Dick at distance, the pawnshop's window boards — stable, stuck to the
@@ -909,7 +951,7 @@ Next, in order:
    pawnshop clean (part-37 mechanism). What remains of 0s: the 16 small colour
    resolves / resolve write-back lead, and the 231 depth-fed colour fetches.
 
-0t. **THE SHARD TREES — foliage renders leaf cards as solid plates; the cutout never
+0t. **[SUPERSEDED, NOT RE-VERIFIED (2026-12-19 audit): alpha-to-mask is emulated as Vulkan alpha-to-coverage on the MSAA EDRAM, ON by default since `60c887f`]** **THE SHARD TREES — foliage renders leaf cards as solid plates; the cutout never
    happens.**
 
    **PART 46 — THE REMAINING HALF IS ALPHA-TO-MASK, AND IT IS EXACTLY EMULABLE HERE.**
@@ -1342,7 +1384,7 @@ Next, in order:
    in the whole bank are >= 16. That skip is still a silent drop with no counter and
    should get one, but it is not a defect anyone is seeing.
 
-00d. **THREE OF THE FIVE VULKAN VALIDATION DEFECTS ARE CLOSED (part 26); TWO REMAIN.**
+00d. **[STILL OPEN (2026-12-19 audit): `topology-08773` still appears under validation (seen again in the fork's 2026-12-16 validation run, `macos-build-setup.md`)]** **THREE OF THE FIVE VULKAN VALIDATION DEFECTS ARE CLOSED (part 26); TWO REMAIN.**
    The tally on the outdoor route is now **20 `VkGraphicsPipelineCreateInfo-Input-08733`
    and 6 `VkGraphicsPipelineCreateInfo-topology-08773`, and nothing else** — quote that as
    the standing gate.
@@ -1996,7 +2038,7 @@ Next, in order:
    they said "everything works fine", but took no captures and the sentence
    equally reads as "no defects other than the trees". Ask before recording.
 
-00l. **PERFORMANCE — EXECUTED IN PART 47 AND CONFIRMED BY THE OPERATOR ON THEIR OWN
+00l. **[SUPERSEDED, NOT RE-VERIFIED (2026-12-19 audit): every later performance plan superseded `perf-plan-part48.md`; the live to-do is `perf-plan-part122.md` §7]** **PERFORMANCE — EXECUTED IN PART 47 AND CONFIRMED BY THE OPERATOR ON THEIR OWN
    MACHINE. The live plan is now `docs/archive/perf-plan-part48.md`.**
    **Their two-arm A/B, one binary, their route, matched on draw count: 64.1 ->
    42.8 ms, 15.6 -> 23.4 fps, `textures` 25.19 -> 4.45 ms**, with the picture
@@ -2068,7 +2110,7 @@ Next, in order:
    (gotchas 237/238). Noise floor 10-13% at one run a side; sample the GPU clock
    with `tools/gpu_clock_sample.py` rather than assuming it.
 
-00m. **DECALS — operator-reported, part 47, NOT investigated and NOT introduced by
+00m. **[SUPERSEDED, NOT RE-VERIFIED (2026-12-19 audit): became 00o/00r's decal flicker, which waits on a sighting]** **DECALS — operator-reported, part 47, NOT investigated and NOT introduced by
    the performance work.** Their words: *"still has the issue with decals that I
    think I didn't warn you about"* — i.e. a standing defect that had never been
    filed, reported alongside the confirmation that part 47's performance changes
@@ -2082,7 +2124,7 @@ Next, in order:
    screen / menu backdrop is worth checking first for a self-servable repro
    (gotcha 319).
 
-00n. **A SIGN AND SOME ITEMS STILL WRONG AT DISTANCE — operator-reported, part 47.**
+00n. **[CLOSED 2026-12-19 audit: the distance class was fixed by 00r's packed small textures (`cf62229`, operator: "Work really well now") and the gas-station roof by 0za #1 (`b37f8f7`)]** **A SIGN AND SOME ITEMS STILL WRONG AT DISTANCE — operator-reported, part 47.**
    *"some sign and item that still got issue with distance but this is not
    introduced by your performance fix."* This is the tail of item 00i's
    flat-at-range class, most of which part 45's interpolant-liveness fix closed
@@ -2093,7 +2135,7 @@ Next, in order:
    re-run since part 45 — that is the first measurement to make here, not a new
    investigation.
 
-00f. **WHITE PATCHES ON WORLD SURFACES — an operator session's evidence, and it is at
+00f. **[SUPERSEDED, NOT RE-VERIFIED (2026-12-19 audit): the main mechanism was solved in part 33 (`phase5-notes.md` §6bg); the residues were never re-surveyed]** **WHITE PATCHES ON WORLD SURFACES — an operator session's evidence, and it is at
    least TWO defects.** Reported part 26 and reproducible on every run: large blown-out
    patches of ground with hard polygon edges (spawn area, gas-station forecourt), fully
    white newspaper boxes, white parts of a cactus, a blown-out bathroom window, a mirror,
@@ -3148,7 +3190,7 @@ Next, in order:
    Note 22.9% of calls take the DEPTH-snapshot path, which has its own lookup, so a memo
    has to cover both or it will move the cost rather than remove it.
 
-0b. **A FIRST-VISIT STUTTER, found only because an operator played (§6as).** `other` —
+0b. **[CLOSED 2026-12-19 audit: first-visit stutter fixed by part 98's async pipeline creation and pre-warm chain (v1.0.1) and part 77's texture allocation fix]** **A FIRST-VISIT STUTTER, found only because an operator played (§6as).** `other` —
    `DoDraw`'s untimed work — sits at ~6% of a crowd frame and spikes to 20-26% (16.7 ms
    a frame) on first arrival at new material, taking the frame from 20.1 to 15.5 fps.
    **It does not recur**: revisiting the same spot 11 minutes later reads 6.1-6.3% across
@@ -3376,7 +3418,7 @@ Next, in order:
    block showed all zeros, and the probe then named a DIFFERENT overlapped. A backtrace
    names the branch, not the datum it branched on.
 
-2. **XAM ordinal `0x271` is resolved on the save-LOAD path and we answer NOT_FOUND** —
+2. **[CLOSED 2026-12-19 audit: this is 2(b). Moot: saves are written and loaded on every platform (`phase3-notes.md` finding 52; `XamContentCreateInternal` implemented)]** **XAM ordinal `0x271` is resolved on the save-LOAD path and we answer NOT_FOUND** —
    **and part 19 removed this item's biggest confound.** The only save this port had ever
    been able to test against was A3's, made under the fork's profile GUID, and a 360 save
    is signed per profile — so `Damaged Content` may have been the correct answer to that
@@ -3478,14 +3520,14 @@ Next, in order:
    free: the consumer's fetch coordinates say which part of the map it reads
    (`CZ_VK_DRAW_PROBE` on the pass that fetches `1439B000(depth)`, 629,023 fetches a
    boot). Do NOT judge the shadow lookup until the map is right.
-3b. **THE BINDLESS HEAP — MITIGATED (4096 -> 65536), NOT YET FIXED.** Confirmed
+3b. **[CLOSED 2026-12-19 audit: the heap is sized from the device's update-after-bind limit (gotcha 637) and texture slots are recycled LRU (v1.0.0)]** **THE BINDLESS HEAP — MITIGATED (4096 -> 65536), NOT YET FIXED.** Confirmed
    working: a Still Creek session that reached **4,522 slots** reports `bindless heap
    full` ZERO times and the white buildings are gone. That is past the old cap, so the
    same session would have been serving dummies before. Slot recycling is still the
    real fix; a cap is only ever a bigger number. NB the operator's white BLOOD SPLATTER
    is NOT this — it keeps its splatter shape and only the colour is wrong, and the heap
    is healthy — so it is a separate texture/shading defect.
-3z. **THE BINDLESS HEAP WAS EXHAUSTED IN STILL CREEK — MEASURED.** White buildings,
+3z. **[CLOSED 2026-12-19 audit: see 3b: slots are recycled and the heap is sized from the device limit]** **THE BINDLESS HEAP WAS EXHAUSTED IN STILL CREEK — MEASURED.** White buildings,
    white NPCs, white blood, white button glyphs, and `R->nextTextureSlot` read
    **4096** — exactly `kMaxDescriptors` — out of the operator's LIVE process with
    `gdb -p ... print`. Texture slots are handed out monotonically and NEVER RECYCLED
@@ -3538,7 +3580,7 @@ Next, in order:
    missing: Dick rendered as a head and one hand; Fausto had no legs; Gemini no hair.
    Assembled from separate part meshes (`childface`, `childhand`, `childupperbdy`,
    `childfullbody`).
-3c. **The pause menu is sheared and broken in STILL CREEK and perfect in the
+3c. **[STILL OPEN (2026-12-19 audit): never re-tested]** **The pause menu is sheared and broken in STILL CREEK and perfect in the
    SAFEHOUSE.** Same menu, same shaders, different world state — so it arrives with its
    own control, which is rare. The paper becomes a trapezoid with stray white polygons
    and thin black lines, i.e. garbage GEOMETRY rather than a texture fault. Part 13
@@ -3614,10 +3656,10 @@ Next, in order:
    10-13% in the crowd bins** (gotcha 229), so a frame-time claim here needs three runs
    an arm, alternated. `tools/frame_perf_bins.py` bins frames by draw count and pools
    runs; `docs/measurement.md` has the recipe.
-4. **No mipmaps have ever been uploaded** — `ci.mipLevels = 1` in `CreateImage`, every
+4. **[CLOSED 2026-12-19 audit: the mip chain is uploaded since part 39, the packed mip tail since `409777d` (`port-history.md` part 39)]** **No mipmaps have ever been uploaded** — `ci.mipLevels = 1` in `CreateImage`, every
    texture, every phase. This is the operator's "all textures seem weird grainy", and it
    is real work rather than a one-liner: the Xenos mip chain has its own address layout.
-4b. **A KNOWN-WRONG TEXTURE PATH FIRES 1,337,658 TIMES IN ONE OUTDOOR RUN, and it has been
+4b. **[STILL OPEN (2026-12-19 audit): never re-measured]** **A KNOWN-WRONG TEXTURE PATH FIRES 1,337,658 TIMES IN ONE OUTDOOR RUN, and it has been
    counting quietly the whole time.** The counter names its own defect:
    `texture: snapshot served at the surface PITCH, not the fetch's declared size — texture
    coordinates would be scaled wrong`. Found incidentally while running
@@ -3630,12 +3672,12 @@ Next, in order:
    and a wrongly scaled texture coordinate is exactly the kind of defect that reads as
    "the art looks a bit off" rather than as a bug. **Read this before working 3, 4 or 6**:
    it may be the mechanism behind one of them rather than a fourth separate thing.
-5. **The Still Creek sign's dark smear and the GAS roundel.** Neither has an identity.
+5. **[CLOSED 2026-12-19 audit: the GAS roundel and the sign at distance were fixed by 00r's packed small textures (`cf62229`) and 0za #1 (`b37f8f7`)]** **The Still Creek sign's dark smear and the GAS roundel.** Neither has an identity.
    Both are `CZ_VK_SKIP_TEX` to name the address, then `CZ_VK_TEX_DUMP` to separate "our
    decode scrambled this" from "the texture is fine and the draw shades it wrong". The
    smear is NOT the untiler (0 skips in 925 textures) and NOT a shadow
    (`CZ_VK_NO_DEPTH_FETCH=1` leaves it).
-6. **The last picture difference: colour is flat and green-shifted** (§6ad item 2).
+6. **[STILL OPEN (2026-12-19 audit): the grading LUT colour difference was never closed]** **The last picture difference: colour is flat and green-shifted** (§6ad item 2).
 
    **PART 27: THE GRADING LUT IS REAL, IT IS APPLIED, AND THE INDEX RESPONDS TO THE
    CLOCK.** The whole chain was walked end to end for the first time.
@@ -3677,16 +3719,16 @@ Next, in order:
 
    Much improved by part 14 and not closed. The tone map's LUT is what §6s proved this
    frame depends on completely.
-7. **The conservative screen extent is still a placeholder** (part 11). Both tiles
+7. **[SUPERSEDED, NOT RE-VERIFIED (2026-12-19 audit): never shown to matter; the frame's bound moved elsewhere]** **The conservative screen extent is still a placeholder** (part 11). Both tiles
    execute ~975,000 draws where hardware executes ~573,000 each. **Do not do this
    speculatively** — the cost has still not been shown to matter.
-8. **A1 is exhausted as an oracle.** Its position 93 is NOT the next piece of work —
+8. **[SUPERSEDED, NOT RE-VERIFIED (2026-12-19 audit): a note, not work: the game is completable, so the boot oracle is no longer the gate]** **A1 is exhausted as an oracle.** Its position 93 is NOT the next piece of work —
    `KeQueryBasePriorityThread` has been implemented since phase 1, and reaching it
    means reproducing an audio-subsystem FAILURE that hardware had once, late, on a
    path we do not drive (finding 49, gotcha 107). Going further needs a gameplay
    comparison built from A2 — and the run that reaches the prologue is the first this
    port has had that would exercise one.
-9. **Prove the still-unexercised imports** (gotcha 67 — implemented is a prediction,
+9. **[SUPERSEDED, NOT RE-VERIFIED (2026-12-19 audit): the game is completed end to end, solo and co-op, which exercises the import set in practice]** **Prove the still-unexercised imports** (gotcha 67 — implemented is a prediction,
    not a result). Four of finding 34's eight have now RUN — `XamTaskSchedule`,
    `XamGetOverlappedResult`, `XMsgInProcessCall`, `XMsgCompleteIORequest`, all on the
    save-data path. **Part 19 cleared the save layer's own
@@ -3695,19 +3737,19 @@ Next, in order:
    operator drove end to end. Still unrun: the rest of finding 34, both of finding 36's
    teardown paths (`XAudioUnregisterRenderDriverClient`, `XMAReleaseContext` — the boot
    never shuts audio down), and part 13's `XeCryptSha` one-shot.
-10. Audio output and XMA decoding (phase 6). **DEMOTED by part 16** — it is no longer
+10. **[CLOSED 2026-12-19 audit: audio and XMA decoding shipped in phase A/V (item 00e)]** Audio output and XMA decoding (phase 6). **DEMOTED by part 16** — it is no longer
    a candidate for the prologue blocker, so it is back to being "the game is silent".
    The kick bitmap at `0x7FEA1A80` lands in ordinary flat memory and is inert; a real
    decoder needs that aperture trapped as MMIO or the kick is written and never
    noticed. `CZ_XMA_NULL_DECODER` is the half-implementation to build on: it already
    models input consumption at a rate.
-11. **A VFS gap, recorded rather than fixed** (§6ah(vi)). `VfsTranslate` returns empty
+11. **[SUPERSEDED, NOT RE-VERIFIED (2026-12-19 audit): nothing was ever lost through it, and no later report traced to it]** **A VFS gap, recorded rather than fixed** (§6ah(vi)). `VfsTranslate` returns empty
    for any guest path with no `:`, so a path with no device prefix can never resolve.
    A boot makes 29 such opens; none of those files exist under any prefix either, so
    nothing is currently lost. On console a relative path resolves against the title's
    own directory, and CLAUDE.md already warns that at least one path here is built at
    runtime (`anm_%s.big`).
-12. **The keyboard is XInput user 2, so a machine with no gamepad cannot drive player 1**
+12. **[CLOSED 2026-12-19 audit: keyboard and mouse drive player 1 out of the box since part 91 (KB/M merged into pad 0) and the native KB/M of part 92]** **The keyboard is XInput user 2, so a machine with no gamepad cannot drive player 1**
    (part 24). Deliberate: the title's own controller-2 debug route consumes the keyboard
    without stealing the gameplay pad, and `runtime/kernel/imports.cpp` states that
    policy where the pad count is set. The cost is that keyboard-only play, which worked
@@ -3903,6 +3945,8 @@ surviving a resolve.
 ## 00q. PART 58: the slicing residuals' space hypothesis is REFUTED offline; the margin
 ## probe is rebuilt correctly and waits on one operator ladder
 
+**[CLOSED 2026-12-19 audit: closed 2026-09-23 (see the end of this section); the clip-plane fix shipped in v1.1.2 and the slab watch is retired with it]**
+
 * **THE DOT SPACE IS SETTLED — IT WAS ALREADY RIGHT.** 00p's "derive the correct dot
   SPACE from the ten captures" is done (`tools/clip_plane_space.py`) and the answer is
   that no space error exists: all 88 distinct captured planes are UNIT VIEW-SPACE
@@ -3990,6 +4034,8 @@ F8 burst + CZ_VK_NO_PARALLEL_GUARD=1 A/B ready) and the doubled-slab watch (00q)
 
 ## Item 0z — a killed zombie's body drawn as a BLACK, FACETED mesh (operator, 2026-09-09; NOT the mirror)
 
+**[STILL OPEN (2026-12-19 audit): this is 0z(b); never investigated]**
+
 Reported during part 106's mirror eye test: after a dismemberment kill (katana) or a kill
 by Bob, the corpse on the ground renders its torso as a black, faceted blob while the
 arm, hand and shoes are lit normally, for as long as it lies there
@@ -4005,6 +4051,8 @@ textures against a capture of the same material in Xenia (gotcha: ask the oracle
 does Xenia draw the corpse black too?).
 
 ## Item 0ab — NEAR actors black from the screen's horizontal CENTRE rightward (operator, 2026-09-09; long-standing)
+
+**[SUPERSEDED, NOT RE-VERIFIED (2026-12-19 audit): the 0za #3 tile-replay fixes (`3aee6a0`, `60c887f`) target exactly this centre-rightward shading, operator-verified 2026-09-15; this report was not re-checked against them]**
 
 *"Another bug that has happened for a long time where zombie close to screen is
 shadowed black and only from middle of screen."* Evidence: the operator's F9 at frame
@@ -4040,6 +4088,8 @@ view-projection constants, so a camera's aspect cannot be read off them (checked
 `bvc0/bvc1` give 0.26-2.04 across the five, i.e. rotation, not aspect).
 
 ### 0ac — Chuck STRETCHED when the camera sits in certain spots (`capture_009604`)
+
+**[STILL OPEN (2026-12-19 audit): not fixed on master; a `docs/chuck-fade-0ac` branch on the fork's remote carries later notes]**
 
 *"When you place the camera in some spot sometimes it does weird stretch to Chuck."*
 The capture: camera close behind Chuck at the safehouse save door (the SAVE prompt is
@@ -4118,6 +4168,8 @@ window offsets. The oracle: capture E and the R2 traces show the neon lit where 
 is; this is ours.
 
 ## Item 0af — the AMD in-game BLACK SQUARE survives v1.0.2, and it CLEARS ON A COMPOSITOR EVENT (operator, 2026-09-09)
+
+**[STILL OPEN (2026-12-19 audit): AMD only, never reproduced elsewhere]**
 
 The operator's verdict on the v1.0.2 cold run on czamd was "everything is perfect... no
 longer any stutter", then, asked specifically: **"The in game black square is still
