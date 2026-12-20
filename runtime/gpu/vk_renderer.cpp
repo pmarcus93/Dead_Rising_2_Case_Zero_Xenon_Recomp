@@ -6045,6 +6045,13 @@ struct Renderer
     // 2D heap fill mid-session and serve white (gotcha 192), so the two counters are kept
     // apart to keep that failure legible.
     uint32_t nextCubeSlot = 1;   // slot 0 is the 1x1 white cube dummy
+    // Slots the LRU reclaimer freed whose new texture then failed to build (issue #21).
+    // The counters above only ever describe never-used slots, so a recycled slot that
+    // goes unused comes back HERE, never by decrementing a counter: once the heap is
+    // full the counter sits at g_maxDescriptors, and `--nextSlot` would re-issue
+    // g_maxDescriptors-1 while a live texture or snapshot still owns it.
+    std::vector<uint32_t> freeTextureSlots;
+    std::vector<uint32_t> freeCubeSlots;
 
     // CZ_VK_DRAW_CENSUS — the frame whose every draw is being listed, and the file it
     // goes to. Zero means disarmed, which is every frame until F9 is pressed.
@@ -11200,6 +11207,38 @@ struct TexSlotMemo
 TexSlotMemo g_texMemo[32];
 uint64_t g_texMemoHits = 0, g_texMemoMiss = 0, g_texMemoDisagree = 0;
 
+
+// Formats a resolve can never produce: the block-compressed families. Used to keep a
+// texture uploaded into a former resolve destination from being served the snapshot.
+static bool IsBlockCompressedFetch(uint32_t fmt)
+{
+    switch (fmt)
+    {
+        case xenos::kFmt_DXT1:
+        case xenos::kFmt_DXT2_3:
+        case xenos::kFmt_DXT4_5:
+        case xenos::kFmt_DXN:
+        case xenos::kFmt_DXT1_AS_16_16_16_16:
+        case xenos::kFmt_DXT2_3_AS_16_16_16_16:
+        case xenos::kFmt_DXT4_5_AS_16_16_16_16:
+        case xenos::kFmt_DXT3A:
+        case xenos::kFmt_DXT5A:
+        case xenos::kFmt_CTX1:
+        case xenos::kFmt_DXT3A_AS_1_1_1_1:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// CZ_VK_SNAPSHOT_ANY_FORMAT=1 — serve a resolve snapshot to a fetch of any format again,
+// the pre-issue-#21 renderer. The control arm for the block-compressed refusal below.
+static bool SnapshotAnyFormat()
+{
+    static const bool on = EnvOn("CZ_VK_SNAPSHOT_ANY_FORMAT");
+    return on;
+}
+
 uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t constIdx,
                                uint32_t shaderDim);
 
@@ -11527,7 +11566,12 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
             }
         }
         static const bool cubeFromGuest = EnvOn("CZ_VK_CUBE_FROM_GUEST");
-        if (!cubeFromGuest)
+        // A block-compressed cube fetch is a texture the title uploaded there, never the
+        // cube it renders (a resolve writes only render formats; see the 2D refusal below).
+        if (IsBlockCompressedFetch(t.format) && !SnapshotAnyFormat())
+            COUNT("texture: compressed CUBE fetch at a resolve destination uploaded from "
+                  "guest memory, not assembled from snapshots");
+        else if (!cubeFromGuest)
             cubeAtResolveDest = true;
         else
             COUNT("texture: CUBE fetch at a resolve destination, uploaded from guest "
@@ -11588,6 +11632,40 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
                 else
                     s.snapshotTooOld++;
             }
+        }
+        // A BLOCK-COMPRESSED FETCH IS NEVER A RESOLVE'S CONTENT (issue #21). A resolve
+        // (RB_COPY) writes only render-target formats, so a DXT/DXN/CTX fetch at an
+        // address the snapshot map holds is a texture the title uploaded into memory
+        // that was once a resolve destination. Serving the snapshot there shows a
+        // captured scene image on the textured object, which is what the crowbar report
+        // looks like; a snapshot is served at any age by default (see SnapshotUsable)
+        // and is replaced only when that address is resolved again, so nothing else
+        // would catch it. Serve such fetches from guest memory and say so. It cannot
+        // catch the same reuse by an UNCOMPRESSED texture, which is indistinguishable
+        // from a real resolve read by format alone.
+        //
+        // After the census on purpose, so CZ_VK_TEX_CENSUS still records the address as
+        // ever-resolved with its age; and only for a snapshot that would have been
+        // served, so CZ_VK_SNAPSHOT_MAX_AGE's "too old" counter keeps its meaning.
+        if (snap != R->snapshots.end() && SnapshotUsable(snap->second) &&
+            IsBlockCompressedFetch(t.format) && !SnapshotAnyFormat())
+        {
+            COUNT("texture: compressed fetch at a resolve-snapshot address served from "
+                  "guest memory, not the snapshot");
+            static int printed = 0;
+            if (printed < 8)
+            {
+                ++printed;
+                fprintf(stderr,
+                        "[vk] texture %08X %ux%u fmt=%u is block-compressed but sits at a "
+                        "resolve-snapshot address (snapshot %ux%u, %llu frames old): "
+                        "serving guest memory, not the snapshot "
+                        "(CZ_VK_SNAPSHOT_ANY_FORMAT=1 is the control)\n",
+                        t.address & 0x1FFFFFFF, t.width, t.height, t.format,
+                        snap->second.guestW, snap->second.guestH,
+                        (unsigned long long)(R->frame - snap->second.frameSeen));
+            }
+            snap = R->snapshots.end();
         }
         // CZ_VK_NO_DEPTH_FETCH=1 — serve EVERY depth-format fetch the 1x1 white dummy.
         // An ARM, never a fix. It is the cheap way to ask whether a dark mark in the
@@ -12787,15 +12865,40 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
         return cached->slot;
     }
 
+    const bool isCube = layers == 6;
+
+    // Stage through the upload buffer. Sized once at init; a texture larger than it
+    // is counted and dropped rather than silently truncated. Checked BEFORE a slot is
+    // chosen (issue #21): `pixels` is final here, and refusing now means this path can
+    // never hold a slot or an image it then has to give back.
+    if (pixels.size() > StagingUsableBytes())
+    {
+        Count(isCube ? "texture: CUBE larger than the staging buffer"
+                     : "texture: larger than the staging buffer");
+        return 0;
+    }
+
     // Set 2 has its own array of TextureCube views and therefore its own slot space; the
     // two counters are never interchangeable, because a slot number is only meaningful
     // against the heap it was allocated from.
-    const bool isCube = layers == 6;
     uint32_t& nextSlot = isCube ? R->nextCubeSlot : R->nextTextureSlot;
+    std::vector<uint32_t>& freeSlots = isCube ? R->freeCubeSlots : R->freeTextureSlots;
     uint32_t useSlot;
+    bool slotFromCounter = false;
     if (nextSlot < g_maxDescriptors)
     {
         useSlot = nextSlot++;
+        slotFromCounter = true;
+    }
+    else if (!freeSlots.empty())
+    {
+        // A slot an earlier reclaim freed and a failed build handed back. It was already
+        // outside every in-flight frame when it was reclaimed, and nothing has bound it
+        // since, so it is as safe to reuse as a fresh reclaim.
+        useSlot = freeSlots.back();
+        freeSlots.pop_back();
+        Count(isCube ? "texture: CUBE slot reused from the failed-build free list"
+                     : "texture: slot reused from the failed-build free list");
     }
     else
     {
@@ -12906,22 +13009,18 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
                      levelCount, /*poolMemory=*/true))
     {
         Count("texture: image creation failed");
-        --nextSlot;
+        // Give the slot back the way it came. Only a slot taken from the counter can be
+        // returned by decrementing it; a recycled one goes to the free list (issue #21).
+        if (slotFromCounter)
+            --nextSlot;
+        else
+            freeSlots.push_back(useSlot);
         return 0;
     }
     NameImage(entry.image, "texture %08X %ux%u fmt=%u %s slot %u", t.address, t.width,
               t.height, t.format, isCube ? "CUBE" : "2D", entry.slot);
     g_texDecImageNs += CycNow() - decImageT0;
 
-    // Stage through the upload buffer. Sized once at init; a texture larger than it
-    // is counted and dropped rather than silently truncated.
-    if (pixels.size() > StagingUsableBytes())
-    {
-        Count(isCube ? "texture: CUBE larger than the staging buffer"
-                     : "texture: larger than the staging buffer");
-        --nextSlot;
-        return 0;
-    }
     ++R->guestTexturesThisPass;
     // OPEN ITEM 0w's real measurement. The staging memcpy and the RunImmediate below are
     // the cost; the clock spans both because RunImmediate submits and waits on a fence and
