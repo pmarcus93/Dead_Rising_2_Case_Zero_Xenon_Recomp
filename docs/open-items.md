@@ -4041,6 +4041,14 @@ view-projection constants, so a camera's aspect cannot be read off them (checked
 
 ### 0ac — Chuck STRETCHED when the camera sits in certain spots (`capture_009604`)
 
+**2026-12-19 update: `docs/chuck-near-camera-fade.md` is the record.** A new report of
+translucent facets around Chuck's neck at close camera (reproduced in the safehouse
+bathroom) is the title's own fade: the shader's alpha is `c1.w` times the texture alpha,
+and `c1.w` is set by the title's CPU code. The three suspects named below
+(`CZ_VK_CONST_GATHER=0`, `CZ_VK_NO_STORE_MIRROR=1`, `CZ_VK_NO_PARALLEL_GUARD=1`) were
+each run and none changed it, and a depth-only prepass prototype engaged and changed
+nothing. The STRETCH described here was not reproduced. A reference comparison is owed.
+
 *"When you place the camera in some spot sometimes it does weird stretch to Chuck."*
 The capture: camera close behind Chuck at the safehouse save door (the SAVE prompt is
 up); his jacket is drawn twice — the normal mesh and a translucent copy smeared to the
