@@ -4092,6 +4092,14 @@ view-projection constants, so a camera's aspect cannot be read off them (checked
 
 ### 0ac — Chuck STRETCHED when the camera sits in certain spots (`capture_009604`)
 
+**FIXED 2026-12-20 (XenonRecomp patch 0017, `docs/xenonrecomp-upstream-bugs.md`
+"`vmaddfp` / `vnmsubfp` must round once").** The streaks were not the fade copy and not
+any renderer data path. They were the title's object motion blur, drawn from a vertex
+buffer the title skins on the CPU. The recompiler rounded `vmaddfp` twice, which
+truncated the bone weights, so 2.5% of the vertices sat ~0.6 m out of place. The
+hypotheses below are the pre-fix record: the store, the guard and same-key reuse were
+each measured innocent.
+
 **[STILL OPEN (2026-12-19 audit): not fixed on master; a `docs/chuck-fade-0ac` branch on the fork's remote carries later notes]**
 
 *"When you place the camera in some spot sometimes it does weird stretch to Chuck."*
