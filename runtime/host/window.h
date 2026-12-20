@@ -324,6 +324,14 @@ int Host_DisplayModeList(uint32_t* wh, int maxPairs);
 bool Host_DebugOverlayRender(std::vector<uint8_t>& rgba, uint32_t& width, uint32_t& height,
                              uint32_t& x, uint32_t& y, uint32_t& baseW, uint32_t& baseH);
 
+// The host's 5x7 bitmap font: 35 '0'/'1' characters, row-major, for an upper-case letter,
+// digit or the punctuation the panels use; nullptr for anything else.
+const char* Host_Glyph5x7(char c);
+
+// The refresh rate of the display the window is on, in whole Hz (0 = not known yet).
+// Re-read once a second by the window thread; safe to call from any thread.
+int Host_DisplayRefreshHz();
+
 // Host-rendered replacement for the retail build's missing blue debug-menu layer.
 // The labels still come from the genuine guest cDebugMenu nodes.
 void Host_DebugMenuSetItems(const std::vector<std::string>& items);

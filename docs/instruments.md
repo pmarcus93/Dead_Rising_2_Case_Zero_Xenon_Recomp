@@ -5352,3 +5352,31 @@ CZ_SHADOW_BIAS=<x>           overrides the SHADOW BIAS setting (the scale on the
                              `shadow bias scaled on a pixel constant copy` shows it engaged.
 CZ_COOP_BIKE_SERIALIZE=1     the control for a3ade42: the CoopOnly bike spawn serializes as
                              shipped, so pre-v7 saves read as damaged again on v7 data.
+
+## The F6 frame pacing graph (`runtime/host/pacing_graph.cpp`)
+
+A small panel in the window's top-left corner that plots how long each frame stayed on
+screen, one connected line over guide lines at 1, 2, 3... display refreshes. A flat line
+on one guide line is even pacing; a line stepping between two guide lines is judder (a
+60 fps cap on a 144 Hz display reads as a 2-3-2-3 square wave). The header shows the
+sample source, the display's refresh and the frame cap; under it, fps, the median and
+standard deviation of the interval, and the share of frames held each number of
+refreshes. Green segments held the most common number of refreshes, red ones any other.
+
+The intervals are DISPLAY times from `VK_KHR_present_wait`, not present-call times: a
+capped game calls present on a perfectly even beat while the display shows those frames
+unevenly, so a present-call graph would draw a flat line over exactly the defect it is
+for. Without present_wait (a driver that does not offer it, or the control below) the
+graph falls back to present-call intervals and says CPU in its header. The guide lines use
+the refresh SDL reports for the window's display, in whole Hz.
+
+```
+F6                           toggle the graph (edge-triggered, while the window has focus)
+CZ_PACING_GRAPH=1            start with the graph shown
+CZ_VK_NO_PRESENT_WAIT=1      the control: do not enable VK_KHR_present_id/present_wait;
+                             the graph plots present-call intervals and says CPU. Prints
+                             `[pacing] present_wait ON` (or why not) at device creation.
+```
+The panel is drawn on the CPU and copied into the swapchain image, so it costs one
+~300x128 upload a frame while shown and nothing while hidden; the draw counter
+`swap: pacing graph drawn` counts frames that carried it.

@@ -1,0 +1,239 @@
+#include "pacing_graph.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "window.h"   // Host_Glyph5x7, the shared 5x7 font
+
+namespace PacingGraph
+{
+namespace
+{
+
+// One sample per graph column: the graph area is kLogicalW - 8 wide.
+constexpr int kHistory = kLogicalW - 8;
+
+struct Ring
+{
+    double ms[kHistory] = {};
+    int next = 0;
+    int count = 0;
+    std::chrono::steady_clock::time_point last{};
+    void Add(double v)
+    {
+        ms[next] = v;
+        next = (next + 1) % kHistory;
+        count = std::min(count + 1, kHistory);
+        last = std::chrono::steady_clock::now();
+    }
+    // Oldest first.
+    void Copy(std::vector<double>& out) const
+    {
+        out.clear();
+        for (int i = 0; i < count; ++i)
+            out.push_back(ms[(next - count + i + kHistory) % kHistory]);
+    }
+};
+
+std::mutex g_mutex;
+Ring g_cpu, g_display;
+std::atomic<bool> g_visible{ getenv("CZ_PACING_GRAPH") != nullptr };
+
+struct Rgb
+{
+    uint8_t r, g, b;
+};
+
+struct Canvas
+{
+    uint8_t* px;
+    int w, h, scale;
+    bool bgra;
+    // A logical-unit rectangle, scaled.
+    void Fill(int x, int y, int rw, int rh, Rgb c)
+    {
+        const int x0 = std::max(0, x * scale), y0 = std::max(0, y * scale);
+        const int x1 = std::min(w, (x + rw) * scale), y1 = std::min(h, (y + rh) * scale);
+        for (int yy = y0; yy < y1; ++yy)
+        {
+            uint8_t* row = px + size_t(yy) * w * 4;
+            for (int xx = x0; xx < x1; ++xx)
+            {
+                uint8_t* p = row + xx * 4;
+                p[0] = bgra ? c.b : c.r;
+                p[1] = c.g;
+                p[2] = bgra ? c.r : c.b;
+                p[3] = 255;
+            }
+        }
+    }
+    void Text(int x, int y, const char* s, Rgb c)
+    {
+        for (; *s; ++s, x += 6)
+            if (const char* bits = Host_Glyph5x7(*s))
+                for (int gy = 0; gy < 7; ++gy)
+                    for (int gx = 0; gx < 5; ++gx)
+                        if (bits[gy * 5 + gx] == '1')
+                            Fill(x + gx, y + gy, 1, 1, c);
+    }
+};
+
+}   // namespace
+
+void AddSample(double ms, Source src)
+{
+    if (!(ms > 0.0) || ms > 1000.0)
+        return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    (src == Source::Display ? g_display : g_cpu).Add(ms);
+}
+
+bool Visible()
+{
+    return g_visible.load(std::memory_order_relaxed);
+}
+
+void Toggle()
+{
+    const bool now = !g_visible.load(std::memory_order_relaxed);
+    g_visible.store(now, std::memory_order_relaxed);
+    fprintf(stderr, "[pacing] graph %s (F6)\n", now ? "shown" : "hidden");
+}
+
+void Render(uint8_t* px, int w, int h, int scale, bool bgra, const Info& info)
+{
+    Canvas cv{ px, w, h, scale, bgra };
+    const Rgb bg{ 16, 16, 20 }, grid{ 60, 60, 70 }, text{ 220, 220, 220 },
+        dim{ 140, 140, 150 }, good{ 80, 220, 110 }, bad{ 240, 80, 70 };
+    cv.Fill(0, 0, kLogicalW, kLogicalH, bg);
+
+    // Display samples win whenever they are flowing (seen in the last second).
+    std::vector<double> s;
+    bool display = false;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const auto now = std::chrono::steady_clock::now();
+        display = g_display.count > 0 && now - g_display.last < std::chrono::seconds(1);
+        (display ? g_display : g_cpu).Copy(s);
+    }
+
+    const double refreshMs = info.refreshHz > 0 ? 1000.0 / info.refreshHz : 0.0;
+    char line[64];
+    if (info.capFps > 0)
+        snprintf(line, sizeof line, "%s %.2fHZ CAP %d", display ? "DISPLAY" : "CPU",
+                 info.refreshHz, info.capFps);
+    else
+        snprintf(line, sizeof line, "%s %.2fHZ CAP OFF", display ? "DISPLAY" : "CPU",
+                 info.refreshHz);
+    cv.Text(4, 3, line, display ? text : bad);
+
+    if (s.empty())
+    {
+        cv.Text(4, 13, "NO FRAMES YET", dim);
+        return;
+    }
+
+    // Statistics over the window: mean (as fps), median, standard deviation, and how
+    // many refreshes each frame was held for.
+    std::vector<double> sorted = s;
+    std::sort(sorted.begin(), sorted.end());
+    const double med = sorted[sorted.size() / 2];
+    double mean = 0;
+    for (double v : s)
+        mean += v;
+    mean /= double(s.size());
+    double var = 0;
+    for (double v : s)
+        var += (v - mean) * (v - mean);
+    const double sd = std::sqrt(var / double(s.size()));
+    snprintf(line, sizeof line, "FPS %.1f MED %.2f SD %.2f MS", 1000.0 / mean, med, sd);
+    cv.Text(4, 13, line, text);
+
+    int held[8] = {};   // held[k]: frames held k refreshes (k = 1..6, 7 = more)
+    int modeK = 0;
+    if (refreshMs > 0)
+    {
+        for (double v : s)
+        {
+            const int k = std::clamp(int(std::lround(v / refreshMs)), 1, 7);
+            ++held[k];
+        }
+        for (int k = 1; k < 8; ++k)
+            if (held[k] > held[modeK])
+                modeK = k;
+        std::string row = "HELD";
+        for (int k = 1; k < 8; ++k)
+            if (held[k] * 100 >= int(s.size()))   // at least 1% of frames
+            {
+                snprintf(line, sizeof line, " %s%d:%d%%", k == 7 ? ">" : "", k == 7 ? 6 : k,
+                         int(std::lround(held[k] * 100.0 / double(s.size()))));
+                row += line;
+            }
+        cv.Text(4, 23, row.c_str(), text);
+    }
+
+    // The plot: y from 0 (bottom) to a ceiling that is a whole number of refreshes, at
+    // least four and at least ~2.2x the median, so a hitch stays on the chart.
+    constexpr int gx = 4, gy = 33, gw = kLogicalW - 8, gh = kLogicalH - 37;
+    double topMs = std::max(40.0, med * 2.2);
+    int lines = 0;
+    if (refreshMs > 0)
+    {
+        lines = std::max(4, int(std::ceil(med * 2.2 / refreshMs)));
+        lines = std::min(lines, 24);
+        topMs = lines * refreshMs;
+    }
+    auto yOf = [&](double ms) {
+        const double t = std::clamp(ms / topMs, 0.0, 1.0);
+        return gy + gh - int(std::lround(t * gh));
+    };
+    // The frame and the refresh guide lines, drawn under the line so it stays on top.
+    cv.Fill(gx, gy, gw, 1, grid);
+    cv.Fill(gx, gy + gh, gw, 1, grid);
+    if (refreshMs > 0)
+    {
+        // A guide line per refresh, labelled with its count when they are far enough
+        // apart for a 7-pixel digit.
+        const int spacing = gh / std::max(1, lines);
+        for (int k = 1; k < lines; ++k)
+        {
+            const int y = yOf(k * refreshMs);
+            cv.Fill(gx, y, gw, 1, grid);
+            if (spacing >= 9 && k < 10)
+            {
+                const char d[2] = { char('0' + k), 0 };
+                cv.Text(gx + gw - 6, y - 8, d, dim);
+            }
+        }
+    }
+    // THE LINE (the user's preference over dots and bars): one connected line through the
+    // frames' intervals, oldest on the left. Each column joins the previous frame's height
+    // to this one's with a vertical run, so a steady pace is a flat line and judder is a
+    // square wave between two guide lines. Two units thick so it reads at a glance.
+    const int first = kHistory - int(s.size());
+    int prevY = -1;
+    for (size_t i = 0; i < s.size(); ++i)
+    {
+        const int x = gx + first + int(i);
+        const int y = yOf(s[i]);
+        bool ok;
+        if (refreshMs > 0)
+            ok = std::clamp(int(std::lround(s[i] / refreshMs)), 1, 7) == modeK;
+        else
+            ok = std::fabs(s[i] - med) < 1.0;
+        const int top = prevY < 0 ? y : std::min(prevY, y);
+        const int bottom = prevY < 0 ? y : std::max(prevY, y);
+        cv.Fill(x, top - 1, 1, bottom - top + 2, ok ? good : bad);
+        prevY = y;
+    }
+}
+
+}   // namespace PacingGraph

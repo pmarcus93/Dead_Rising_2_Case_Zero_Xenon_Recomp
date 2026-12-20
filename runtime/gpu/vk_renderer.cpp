@@ -5,6 +5,7 @@
 #include "pump_split.h"   // part 117: the draw context under the two-core pump
 #include "pump_stats.h"
 #include "vd.h"
+#include "../host/pacing_graph.h"
 #include "shader_translator.h"
 #include "drawid_ps_spv.h"
 #include "null_ps_spv.h"
@@ -5403,6 +5404,12 @@ struct SwapchainState
     // operator saw it as "issue appearing at the top of debug menu from time to time";
     // the other half of it, silently, was TEXTURES getting overlay bytes.
     Buffer overlayStage;
+    // The F6 pacing graph (host/pacing_graph.h): an opaque panel rasterised on the CPU and
+    // copied straight into the swapchain image, so it needs no blend and no capture. One
+    // upload buffer per frame slot plus one, so the CPU never rewrites bytes a frame
+    // still in flight is copying from. Allocated the first time the graph is shown.
+    Buffer graphStage[kMaxFramesInFlight + 1];
+    uint32_t graphSlot = 0;
     // The frame BEHIND the panel, captured one frame earlier so the blend has something
     // to blend against. See the composite for why a frame of staleness is the right price.
     Image bgImage;
@@ -5902,6 +5909,24 @@ struct Renderer
         uint64_t presented = 0;
     } pace;
 #endif
+    // VK_KHR_present_wait: WHEN EACH FRAME REACHED THE DISPLAY, on every platform whose
+    // driver offers it. Each present carries a VkPresentIdKHR; a waiter thread blocks in
+    // vkWaitForPresentKHR on each id in turn and the interval between completions is the
+    // display's frame interval, which the F6 pacing graph plots (host/pacing_graph.h) and
+    // which story 1.4's pacer will measure itself against. CZ_VK_NO_PRESENT_WAIT=1 is the
+    // control (the graph then plots present-call intervals and says CPU).
+    struct PresentWait
+    {
+        bool on = false;
+        PFN_vkWaitForPresentKHR wait = nullptr;
+        uint64_t nextId = 1;   // strictly increasing across swapchains, as the spec needs
+        std::mutex m;
+        std::condition_variable cv;
+        std::deque<std::pair<VkSwapchainKHR, uint64_t>> queue;
+        bool busy = false;     // the waiter is inside vkWaitForPresentKHR
+        bool started = false;
+        uint64_t completed = 0, timeouts = 0, dropped = 0;
+    } pw;
     // How many pixel shaders got a route (b) variant module. Zero means RT shadows
     // cannot engage whatever the settings row says, and the tier read says so once.
     uint32_t rtVariants = 0;
@@ -8913,6 +8938,44 @@ bool CreateDevice()
                             "robustBufferAccess — running WITHOUT it\n");
     }
 
+    // VK_KHR_present_id + VK_KHR_present_wait (see Renderer::PresentWait). Both the
+    // extensions and their features must be present; either missing leaves it off.
+    VkPhysicalDevicePresentIdFeaturesKHR pidFeat{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR
+    };
+    VkPhysicalDevicePresentWaitFeaturesKHR pwFeat{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR
+    };
+    if (R->wantSwapchain && !EnvOn("CZ_VK_NO_PRESENT_WAIT") &&
+        caps.HasExt(VK_KHR_PRESENT_ID_EXTENSION_NAME) &&
+        caps.HasExt(VK_KHR_PRESENT_WAIT_EXTENSION_NAME))
+    {
+        VkPhysicalDevicePresentIdFeaturesKHR qid{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR
+        };
+        VkPhysicalDevicePresentWaitFeaturesKHR qw{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR
+        };
+        qid.pNext = &qw;
+        VkPhysicalDeviceFeatures2 have{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+        have.pNext = &qid;
+        vkGetPhysicalDeviceFeatures2(R->physical, &have);
+        R->pw.on = qid.presentId && qw.presentWait;
+    }
+    if (R->pw.on)
+    {
+        pidFeat.presentId = VK_TRUE;
+        pwFeat.presentWait = VK_TRUE;
+        pwFeat.pNext = v13.pNext;
+        pidFeat.pNext = &pwFeat;
+        v13.pNext = &pidFeat;
+    }
+    else
+        fprintf(stderr, "[pacing] present_wait %s: the F6 graph will plot present-call "
+                        "intervals (CPU), not display times\n",
+                EnvOn("CZ_VK_NO_PRESENT_WAIT") ? "off (CZ_VK_NO_PRESENT_WAIT)"
+                                               : "unavailable on this device");
+
     const float prio = 1.0f;
     VkDeviceQueueCreateInfo qi{ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
     qi.queueFamilyIndex = R->queueFamily;
@@ -8969,6 +9032,11 @@ bool CreateDevice()
         }
     }
 #endif
+    if (R->pw.on)
+    {
+        devExts.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME);
+        devExts.push_back(VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
+    }
     if (R->rtEnabled)
     {
         devExts.push_back("VK_KHR_acceleration_structure");
@@ -8982,6 +9050,15 @@ bool CreateDevice()
     // PART 81 §1.1 — resolve the device command table before anything can record. Fatal
     // on any null; prints which arm it is.
     ResolveDeviceCommands(R->device, R->instance);
+    if (R->pw.on)
+    {
+        R->pw.wait = reinterpret_cast<PFN_vkWaitForPresentKHR>(
+            vkGetDeviceProcAddr(R->device, "vkWaitForPresentKHR"));
+        R->pw.on = R->pw.wait != nullptr;
+        fprintf(stderr, "[pacing] present_wait %s: the F6 graph plots display times "
+                        "(CZ_VK_NO_PRESENT_WAIT=1 is the control)\n",
+                R->pw.on ? "ON" : "did not resolve, OFF");
+    }
 #if defined(__APPLE__)
     if (R->mfx.wanted)
         MetalFx_Init();
@@ -15805,6 +15882,82 @@ void SubmitFrame()
 // `CZ_VK_SWAPCHAIN_FIFO=1` selects it deliberately, as the arm for exactly that question.
 bool CreateSwapchain(uint32_t wantW, uint32_t wantH);
 
+// THE PRESENT-WAIT WAITER (Renderer::PresentWait). One thread, started at the first
+// present, waiting on each present id in order. A wait that times out (a minimised
+// window presents nothing to the display) or fails resets the interval chain rather than
+// reporting a gap that was not a frame.
+void PresentWait_Thread()
+{
+    auto& P = R->pw;
+    std::chrono::steady_clock::time_point last{};
+    bool haveLast = false;
+    for (;;)
+    {
+        std::unique_lock<std::mutex> lk(P.m);
+        P.cv.wait(lk, [&] { return !P.queue.empty(); });
+        const auto [swapchain, id] = P.queue.front();
+        P.queue.pop_front();
+        P.busy = true;
+        lk.unlock();
+        const VkResult rc = P.wait(R->device, swapchain, id, 100'000'000ull);   // 100 ms
+        const auto now = std::chrono::steady_clock::now();
+        lk.lock();
+        P.busy = false;
+        lk.unlock();
+        P.cv.notify_all();
+        if (rc == VK_SUCCESS)
+        {
+            ++P.completed;
+            if (haveLast)
+                PacingGraph::AddSample(
+                    std::chrono::duration<double, std::milli>(now - last).count(),
+                    PacingGraph::Source::Display);
+            last = now;
+            haveLast = true;
+        }
+        else
+        {
+            ++P.timeouts;
+            haveLast = false;
+        }
+    }
+}
+
+// Hand a present's id to the waiter. Called right after vkQueuePresentKHR.
+void PresentWait_Post(VkSwapchainKHR swapchain, uint64_t id)
+{
+    auto& P = R->pw;
+    {
+        std::lock_guard<std::mutex> lk(P.m);
+        if (!P.started)
+        {
+            P.started = true;
+            std::thread(PresentWait_Thread).detach();
+        }
+        // A waiter that fell behind (a long stall) drops its oldest ids rather than
+        // reporting stale completions as fresh ones.
+        while (P.queue.size() >= 8)
+        {
+            P.queue.pop_front();
+            ++P.dropped;
+        }
+        P.queue.emplace_back(swapchain, id);
+    }
+    P.cv.notify_all();
+}
+
+// Empty the waiter's queue and wait until it is not inside a wait. Before any swapchain
+// is destroyed.
+void PresentWait_Drain()
+{
+    auto& P = R->pw;
+    if (!P.on)
+        return;
+    std::unique_lock<std::mutex> lk(P.m);
+    P.queue.clear();
+    P.cv.wait(lk, [&] { return !P.busy; });
+}
+
 void DestroySwapchainObjects()
 {
     for (VkSemaphore sem : R->swap.renderSem)
@@ -15815,6 +15968,9 @@ void DestroySwapchainObjects()
     R->swap.acquireSem.clear();
     R->swap.images.clear();
     R->swap.everPresented.clear();
+    // The present-wait waiter must not be inside vkWaitForPresentKHR on the swapchain
+    // being destroyed (the spec requires external synchronisation of the destroy).
+    PresentWait_Drain();
     if (R->swap.swapchain)
         vkDestroySwapchainKHR(R->device, R->swap.swapchain, nullptr);
     R->swap.swapchain = VK_NULL_HANDLE;
@@ -16476,6 +16632,76 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
             R->swap.bgValid = false;
     }
 
+    // THE F6 PACING GRAPH (host/pacing_graph.h), top-left, at an integer scale of its
+    // 300x128 logical size (2x from 1080 lines). Opaque, so a buffer-to-image copy is the
+    // whole composite. Drawn before the XenonLive overlay, which may cover it.
+    if (PacingGraph::Visible())
+    {
+        const bool bgra = R->swap.format == VK_FORMAT_B8G8R8A8_UNORM ||
+                          R->swap.format == VK_FORMAT_B8G8R8A8_SRGB;
+        const bool rgba = R->swap.format == VK_FORMAT_R8G8B8A8_UNORM ||
+                          R->swap.format == VK_FORMAT_R8G8B8A8_SRGB;
+        const int scale = std::max(1, int(R->swap.height) / 540);
+        const uint32_t gw = uint32_t(PacingGraph::kLogicalW * scale);
+        const uint32_t gh = uint32_t(PacingGraph::kLogicalH * scale);
+        if (!(bgra || rgba))
+            Count("swap: pacing graph skipped, swapchain format is not 8-bit RGBA/BGRA");
+        else if (gw > R->swap.width || gh > R->swap.height)
+            Count("swap: pacing graph skipped, window too small");
+        else
+        {
+            Buffer& stage = R->swap.graphStage[R->swap.graphSlot];
+            R->swap.graphSlot = (R->swap.graphSlot + 1) % (kMaxFramesInFlight + 1);
+            const VkDeviceSize bytes = VkDeviceSize(gw) * gh * 4;
+            if (stage.buffer && stage.size < bytes)
+            {
+                // A bigger window: the slot is a full ring old, so nothing in flight
+                // still reads it.
+                vkDestroyBuffer(R->device, stage.buffer, nullptr);
+                vkFreeMemory(R->device, stage.memory, nullptr);
+                stage = Buffer{};
+            }
+            if (!stage.buffer &&
+                !CreateBuffer(stage, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                  VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                              false))
+                Count("swap: pacing graph allocation FAILED");
+            if (stage.mapped)
+            {
+                PacingGraph::Info info;
+                info.refreshHz = Host_DisplayRefreshHz();
+                const int us = Vd_VblankPeriodUs();
+                info.capFps = us > 1000 ? int(std::lround(500000.0 / us)) : 0;
+                PacingGraph::Render(stage.mapped, int(gw), int(gh), scale, bgra, info);
+                VkBufferImageCopy up{};
+                up.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+                up.imageOffset = { 8, 8, 0 };
+                up.imageExtent = { gw, gh, 1 };
+                if (gw + 8 <= R->swap.width && gh + 8 <= R->swap.height)
+                {
+                    // The frame blit (and the F4 panel) wrote these pixels already: order
+                    // the two transfer writes, or they race on the overlap.
+                    VkImageMemoryBarrier waw{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+                    waw.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                    waw.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                    waw.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                    waw.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                    waw.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    waw.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    waw.image = R->swap.images[index];
+                    waw.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+                    vkCmdPipelineBarrier(R->cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                                         nullptr, 1, &waw);
+                    vkCmdCopyBufferToImage(R->cmd, stage.buffer, R->swap.images[index],
+                                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &up);
+                    Count("swap: pacing graph drawn");
+                }
+            }
+        }
+    }
+
     // THE XENONLIVE OVERLAY (kernel/xlive_overlay_glue.cpp): friends, invitations and
     // notifications, drawn by Dear ImGui through its Vulkan backend straight onto the
     // swapchain image, with dynamic rendering — no render pass, no pipeline of ours.
@@ -16696,6 +16922,11 @@ void PresentSwapchain()
     pi.swapchainCount = 1;
     pi.pSwapchains = &R->swap.swapchain;
     pi.pImageIndices = &R->swap.acquired;
+    // The present id (VK_KHR_present_wait), first in the pNext chain.
+    const uint64_t presentId = R->pw.on ? R->pw.nextId++ : 0;
+    VkPresentIdKHR pid{ VK_STRUCTURE_TYPE_PRESENT_ID_KHR };
+    pid.swapchainCount = 1;
+    pid.pPresentIds = &presentId;
 #if defined(__APPLE__)
     VkPresentTimeGOOGLE pt{ R->pace.nextId, R->pace.on ? Pace_Target() : 0 };
     VkPresentTimesInfoGOOGLE pti{ VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE };
@@ -16707,7 +16938,24 @@ void PresentSwapchain()
         pi.pNext = &pti;
     }
 #endif
+    if (R->pw.on)
+    {
+        pid.pNext = pi.pNext;
+        pi.pNext = &pid;
+    }
     const VkResult rc = vkQueuePresentKHR(R->queue, &pi);
+    if (R->pw.on && (rc == VK_SUCCESS || rc == VK_SUBOPTIMAL_KHR))
+        PresentWait_Post(R->swap.swapchain, presentId);
+    // The present-CALL interval, the graph's fallback when there is no present_wait.
+    {
+        static std::chrono::steady_clock::time_point lastCall{};
+        const auto now = std::chrono::steady_clock::now();
+        if (lastCall.time_since_epoch().count())
+            PacingGraph::AddSample(
+                std::chrono::duration<double, std::milli>(now - lastCall).count(),
+                PacingGraph::Source::Cpu);
+        lastCall = now;
+    }
 #if defined(__APPLE__)
     if (R->pace.on)
         Pace_Collect();
