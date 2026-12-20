@@ -75,6 +75,9 @@ ultrawide, keyboard and mouse, MSAA, the three v1.1.3 detail settings.
 2. **The patched recompilers.** `patches/README.md`: the 16 XenonRecomp and 23
    XenosRecomp patches, exported from the maintainer's checkouts, with the upstream base
    commit each applies to. Without them the generated code and the shaders are wrong.
+   (After v1.1.3, on the fork, 2026-12-20: XenonRecomp patch 0017 makes `vmaddfp` /
+   `vnmsubfp` round once, fixing Chuck's motion-blur smear, open item 0ac. There are now 17
+   XenonRecomp patches; v1.1.3 was built with the first 16.)
 3. **XenonLive and XenonLive_Launcher** (both public: `wivi514/XenonLive`,
    `wivi514/XenonLive_Launcher`), cloned beside this repository. `runtime/CMakeLists.txt`
    requires the XenonLive checkout at configure time; the launcher repo supplies the

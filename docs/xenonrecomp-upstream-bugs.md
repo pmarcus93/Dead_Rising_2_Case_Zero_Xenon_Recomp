@@ -449,3 +449,46 @@ failed the build at all.
 3. `uint64_t(csr)`.
 The Linux `ppc/` still carries the old fence text until it is regenerated; it compiles
 against the new header unchanged.
+
+## XenonRecomp: `vmaddfp` / `vnmsubfp` must round once (2026-12-20, open item 0ac)
+
+Patch `patches/XenonRecomp/0017`. Regenerate `ppc/` after applying it.
+
+### Symptom
+With the camera close to Chuck, at some angles, his sleeves and back were smeared into
+streaks (open item 0ac). The streaks come from the title's object motion blur. The
+velocity pass (`vs_e86e70248d763bbe`, 38 draws a frame into a 640x360 target) draws a
+vertex buffer that the title fills on the CPU every frame (the job named
+"VelocityCPUSkinning": `sub_827D2728` -> `sub_827CC8B8` -> `sub_827A8A50` once per mesh).
+About 2.5% of that buffer's vertices were ~0.6 m from their neighbours, the same vertices
+every frame. They became large triangles in the velocity buffer, and the blur stretched
+Chuck along them. Chuck's visible mesh is skinned on the GPU, so only the blur showed it.
+
+### Cause
+`sub_827A8A50` decodes each 8-bit bone weight as
+`vmaddfp(float(0x3F800000 | b), 2^23/255, -2^23/255)`. Fused, that is exactly `b/255`.
+The recompiler emitted `vmaddfp` as a multiply followed by an add. The product sits near
+32896, where a float steps in 1/256, so each weight was truncated by up to one step
+(0.447 became 0.445). For 504 of 17,588 dumped vertices the weights then summed to
+254/255, and the vertex moved toward the world origin by its position / 255.
+
+How it was found, and the evidence: `CZ_SKIN_DUMP` (a local diagnostic, not merged) wrote
+80 calls' inputs and outputs. Exact skinning reproduced 17,084 vertices and missed the
+same 504. Skinning with the multiply-then-add decode reproduced all 17,588. After the
+patch, all 17,074 vertices of a new dump match exact `b/255` weights. Ruled out earlier:
+the frames-in-flight count, a same-key stream rewrite mid-frame (6.2 million checked
+hits, 0 changed, with a poison control that fired), and the cross-frame stream store
+(`CZ_VK_NO_PERSIST_STREAMS=1` still smeared).
+
+### Fix
+`ppc_context.h` gains `ppc_vmaddfp` and `ppc_vnmsubfp` (`fma(-a, b, c)`), and the
+recompiler emits them for `vmaddfp`, `vmaddfp128`, `vmaddcfp128` and `vnmsubfp`/`128`.
+On arm64, and on x86 built with FMA, they use the fused instruction. `simde_mm_fmadd_ps`
+was not enough: without `-mfma`, as the x86 builds here are configured (`-msse4.1 -mavx`),
+it falls back to the same multiply-then-add. On that path the product is formed exactly
+in double (24 + 24 bits fit in 53) and the sum is rounded once to float. That path has
+not yet been compiled or run on Windows or Linux.
+
+The change reaches every use of these instructions: 5,650 call sites in Case Zero's
+`ppc/`. It brings them all closer to the hardware's results, so any other effect of
+truncated multiply-adds (physics, animation blending) changes with it.

@@ -1,0 +1,92 @@
+From 8fe9e15c539353a7915a48c5b5113cd42d8f9164 Mon Sep 17 00:00:00 2001
+From: Marcus Pereira <6492177+pmarcus93@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 00:43:27 -0300
+Subject: [PATCH] Emit vmaddfp/vnmsubfp as a fused multiply-add
+
+The Xenon VMX unit rounds vmaddfp and vnmsubfp once. They were emitted as a
+separate multiply and add, which rounds the product first. Titles decode 8-bit
+fractions as fma(float(0x3F800000|b), 2^23/255, -2^23/255); that product sits
+near 32896, where a float steps in 1/256, so each weight lost up to one step.
+In Dead Rising 2: Case Zero's velocity CPU skinning, 504 of 17,588 vertices
+then had weights summing to 254/255 and moved by position/255 (~0.6 m), which
+drew Chuck's motion-blur smear.
+
+ppc_vmaddfp uses the target's fused instruction where it has one (arm64, or x86
+built with FMA). simde_mm_fmadd_ps is not enough: without -mfma it falls back to
+multiply-then-add. Otherwise the product is formed exactly in double and the sum
+rounded once to float.
+
+Prediction, checked: the skinning output matches exact byte/255 weights on all
+17,074 dumped vertices (it matched the truncated decode before).
+---
+ XenonRecomp/recompiler.cpp |  4 ++--
+ XenonUtils/ppc_context.h   | 31 +++++++++++++++++++++++++++++++
+ 2 files changed, 33 insertions(+), 2 deletions(-)
+
+diff --git a/XenonRecomp/recompiler.cpp b/XenonRecomp/recompiler.cpp
+index 707705b..6525506 100644
+--- a/XenonRecomp/recompiler.cpp
++++ b/XenonRecomp/recompiler.cpp
+@@ -2230,7 +2230,7 @@ bool Recompiler::Recompile(
+     case PPC_INST_VMADDFP:
+     case PPC_INST_VMADDFP128:
+         printSetFlushMode(true);
+-        println("\tsimde_mm_store_ps({}.f32, simde_mm_add_ps(simde_mm_mul_ps(simde_mm_load_ps({}.f32), simde_mm_load_ps({}.f32)), simde_mm_load_ps({}.f32)));", v(insn.operands[0]), v(insn.operands[1]), v(insn.operands[2]), v(insn.operands[3]));
++        println("\tsimde_mm_store_ps({}.f32, ppc_vmaddfp(simde_mm_load_ps({}.f32), simde_mm_load_ps({}.f32), simde_mm_load_ps({}.f32)));", v(insn.operands[0]), v(insn.operands[1]), v(insn.operands[2]), v(insn.operands[3]));
+         break;
+ 
+     case PPC_INST_VMAXFP:
+@@ -2294,7 +2294,7 @@ bool Recompiler::Recompile(
+     case PPC_INST_VNMSUBFP:
+     case PPC_INST_VNMSUBFP128:
+         printSetFlushMode(true);
+-        println("\tsimde_mm_store_ps({}.f32, simde_mm_xor_ps(simde_mm_sub_ps(simde_mm_mul_ps(simde_mm_load_ps({}.f32), simde_mm_load_ps({}.f32)), simde_mm_load_ps({}.f32)), simde_mm_castsi128_ps(simde_mm_set1_epi32(int(0x80000000)))));", v(insn.operands[0]), v(insn.operands[1]), v(insn.operands[2]), v(insn.operands[3]));
++        println("\tsimde_mm_store_ps({}.f32, ppc_vnmsubfp(simde_mm_load_ps({}.f32), simde_mm_load_ps({}.f32), simde_mm_load_ps({}.f32)));", v(insn.operands[0]), v(insn.operands[1]), v(insn.operands[2]), v(insn.operands[3]));
+         break;
+ 
+     case PPC_INST_VNOR:
+diff --git a/XenonUtils/ppc_context.h b/XenonUtils/ppc_context.h
+index 7f43161..8caa332 100644
+--- a/XenonUtils/ppc_context.h
++++ b/XenonUtils/ppc_context.h
+@@ -35,6 +35,37 @@
+ #define _MM_DENORMALS_ZERO_MASK 0x0040
+ #endif
+ 
++// vmaddfp / vnmsubfp round ONCE on the Xenon VMX unit (a fused multiply-add). A separate
++// multiply and add rounds the product first, and that is not a small error everywhere:
++// titles decode 8-bit fractions as fma(float(0x3F800000|b), 2^23/255, -2^23/255), whose
++// product sits near 32896 where a float steps in 1/256, so every weight lost up to one
++// step and a skinned vertex whose weights then summed to 254/255 moved by position/255
++// (Dead Rising 2: Case Zero's velocity skinning, ~0.6 m). simde_mm_fmadd_ps is not a fix
++// on its own: without -mfma it falls back to the same multiply-then-add. Where the target
++// has a fused instruction it is used; otherwise the product is formed exactly in double
++// (24+24 bits fit in 53) and the sum rounded once to float.
++inline simde__m128 ppc_vmaddfp(simde__m128 a, simde__m128 b, simde__m128 c) noexcept
++{
++#if defined(__aarch64__) || defined(_M_ARM64) || defined(__FMA__)
++    alignas(16) float fa[4], fb[4], fc[4], fr[4];
++    simde_mm_store_ps(fa, a);
++    simde_mm_store_ps(fb, b);
++    simde_mm_store_ps(fc, c);
++    for (int i = 0; i < 4; ++i)
++        fr[i] = __builtin_fmaf(fa[i], fb[i], fc[i]);
++    return simde_mm_load_ps(fr);
++#else
++    simde__m256d p = simde_mm256_mul_pd(simde_mm256_cvtps_pd(a), simde_mm256_cvtps_pd(b));
++    return simde_mm256_cvtpd_ps(simde_mm256_add_pd(p, simde_mm256_cvtps_pd(c)));
++#endif
++}
++
++// vnmsubfp: -(a*b - c), with one rounding, is fma(-a, b, c).
++inline simde__m128 ppc_vnmsubfp(simde__m128 a, simde__m128 b, simde__m128 c) noexcept
++{
++    return ppc_vmaddfp(simde_mm_xor_ps(a, simde_mm_castsi128_ps(simde_mm_set1_epi32(int(0x80000000)))), b, c);
++}
++
+ #define PPC_JOIN(x, y) x##y
+ #define PPC_XSTRINGIFY(x) #x
+ #define PPC_STRINGIFY(x) PPC_XSTRINGIFY(x)
+-- 
+2.54.0 (Apple Git-157)
+
