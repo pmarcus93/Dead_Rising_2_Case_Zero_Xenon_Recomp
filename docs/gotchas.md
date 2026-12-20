@@ -7334,3 +7334,22 @@ From phase C part 18 (the frame rate — and none of it was work):
     bytes free. (Case Zero, 2026-10-13, `docs/instruments.md` §Zombie heap; the toolkit's
     `docs/formats.md` §Engine memory: the heaps; Case West: its gotcha 333.)
 
+645. **AN INSTRUCTION THAT ROUNDS TWICE WHERE THE HARDWARE ROUNDS ONCE CAN MOVE GEOMETRY BY
+    HALF A METRE.** Chuck's motion blur smeared his sleeves and back at close camera angles
+    (open item 0ac). The velocity pass draws a vertex buffer the title skins on the CPU
+    (`sub_827A8A50`), and it decodes each 8-bit bone weight as
+    `vmaddfp(float(0x3F800000 | b), 2^23/255, -2^23/255)`, which is exactly `b/255` only if
+    the multiply-add rounds once, as the Xenon VMX unit does. XenonRecomp emitted a
+    multiply, then an add. The product sits near 32896, where a float steps in 1/256, so
+    a difference below one ulp became a whole 1/256 step per weight. 504 of 17,588
+    vertices ended up with weights summing to 254/255 and moved by position / 255, about
+    0.6 m, and the blur stretched Chuck along the resulting triangles. Two traps on the way
+    to the fix: `simde_mm_fmadd_ps` is NOT fused without `-mfma` (it falls back to the same
+    multiply-then-add), and the renderer's own data paths (the stream store, same-key
+    reuse, the frames in flight) were each measured innocent first. The method that named
+    it: dump the routine's inputs and outputs (`CZ_SKIN_DUMP`, local), redo the maths
+    offline both ways, and see which version reproduces the output to the bit. Exact
+    weights missed the same 504 vertices; the twice-rounded decode matched all 17,588.
+    Fix: XenonRecomp patch 0017 (`ppc_vmaddfp` / `ppc_vnmsubfp`). Applies to every port
+    built with this recompiler. (Case Zero, 2026-12-20,
+    `docs/xenonrecomp-upstream-bugs.md`.)
