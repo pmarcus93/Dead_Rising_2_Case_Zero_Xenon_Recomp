@@ -245,7 +245,10 @@ itself on another OS, and this project already owns the reader for it.**
 > NOT fire: MoltenVK has every REQUIRED feature, but the heap had to read its
 > update-after-bind limit (gotcha 637). Two defects nobody predicted: a black window from
 > creating the surface off the main thread (638), and XenonRecomp's x86-only barrier
-> lowering (639). Open: a freeze and ~40 fps (`open-items.md` 0zk), then C.4 and C.5.
+> lowering (639). Open: ~~a freeze and~~ ~40 fps (`open-items.md` 0zk), then C.4 and C.5.
+> **2026-12-19: the freeze is fixed (`e9e0766`, the pump reads CP_RB_WPTR with an arm64
+> acquire); C.4 shipped in v1.1.3 (ad-hoc signed, not notarised). The fork's macOS
+> work since is recorded in `macos-build-setup.md`.**
 > All of it is on master (`1dfc48d`, pushed 2026-10-10). Work is PARKED until the Mac is
 > available again.
 
