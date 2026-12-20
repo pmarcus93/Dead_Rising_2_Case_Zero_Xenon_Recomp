@@ -67,7 +67,7 @@ ultrawide, keyboard and mouse, MSAA, the three v1.1.3 detail settings.
 
 1. **Your own copy of the game** (the 825 MB XBLA package). Nothing in this repository
    is game data; see `README.md`.
-2. **The patched recompilers.** `patches/README.md`: the 14 XenonRecomp and 23
+2. **The patched recompilers.** `patches/README.md`: the 16 XenonRecomp and 23
    XenosRecomp patches, exported from the maintainer's checkouts, with the upstream base
    commit each applies to. Without them the generated code and the shaders are wrong.
 3. **XenonLive and XenonLive_Launcher** (both public: `wivi514/XenonLive`,

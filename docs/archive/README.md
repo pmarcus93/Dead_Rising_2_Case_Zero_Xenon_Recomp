@@ -35,3 +35,8 @@ What is here:
 rewritten to `docs/archive/...` when the files moved. Older docs also cite these files
 by bare name (`part82-kickoff.md`); those were left as written, and every such name
 resolves in this folder. Links between archived files still use their old relative names.
+
+**Paths that were already missing.** 16 `docs/*.md` paths cited in the code and the docs
+did not exist before this cleanup either (at `23de27e`): files the original project never
+committed or later renamed, and one (`docs/runtime-plan.md` inside an Asura's Wrath path)
+that is a path in another repository. The archive did not add any.

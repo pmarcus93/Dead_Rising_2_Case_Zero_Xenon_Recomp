@@ -10,7 +10,8 @@ Audited against master `23de27e` (the fork's work since 2026-10-19 included). Ev
 item below the table keeps its body as written; each audited item carries a bracketed
 `[CLOSED ...]`, `[SUPERSEDED ...]`, `[PARTLY CLOSED ...]` or `[STILL OPEN ...]` tag on its
 first line. Three ids are used twice in this file; the table tells them apart as 0z(a)/(b),
-1b(a)/(b) and 2(a)/(b), in file order.
+1b(a)/(b) and 2(a)/(b), in file order. 0zk(a)/(b) are different: they are the two halves
+(the freeze / the M1 frame rate) of the single item 0zk.
 
 **Open**
 
@@ -39,12 +40,14 @@ Open items with no entry in this file (macOS notarisation, issues #3, #4, #13, #
 #18, the performance to-do, the texture-memo soak) are listed in `final-state.md` §3.
 
 **Superseded or likely solved, not re-verified:** 0w, 0s, 0t, 00f, 00l, 00m (became
-00r's decal flicker, which waits on a sighting), 0ab (the 0za #3 fixes), 7, 8, 9, 11.
+00r's decal flicker, which waits on a sighting), 0ab (the 0za #3 fixes), 7, 8, 9, 11,
+00 (cube maps built and the 2026-10-10 cube-face fix verified; the operator's verdict was
+never given), 3f (superseded by later performance work).
 
 **Closed by this audit:** 0zk(a) freeze (`e9e0766`), 0zh, 0za #1-#4/#6, 0z(a), 0x, 0b,
-00n, 5, 3b, 3z, 4, 10, 12, 2(b), 00q. **Already closed in their bodies:** 0zm, 0zl, 0zg,
-0zf, 0zd, 0y, 0ad, 0ae, 00, 00c, 00e, 00j, 00k, 00r, 0a, 0, 1, 1b(a), 1b(b), 1c, 1d, 2(a),
-3, 3d, 3e, 3f; 00b, 00g, 00h, 00i and 00o/00p are records of what was settled.
+00n, 5, 3b, 3z, 4, 10, 12, 2(b). **Already closed in their bodies:** 0zm, 0zl, 0zg,
+0zf, 0zd, 0y, 0ad, 0ae, 00c, 00e, 00j, 00k, 00q, 00r, 0a, 0, 1, 1b(a), 1b(b), 1c, 1d, 2(a),
+3, 3d, 3e; 00b, 00g, 00h, 00i and 00o/00p are records of what was settled.
 
 **Split out of `CLAUDE.md` on 2026-08-08.** The actionable backlog. Items struck through
 are closed or retracted and are kept because a retraction is worth as much as a finding
@@ -144,7 +147,7 @@ Next, in order:
     signing (release-plan C.4); the gates (C.5). ~~A Linux check of the cube-face fix above
     720p~~ — DONE 2026-10-10: operator, 3440x1440, stock shaders, "reflection looks fine".
 
-0zj. **THE "LAS VEGAS 46" HIGHWAY SIGN LOSES PIECES WHILE THE CAMERA MOVES — OPEN,
+0zj. **[STILL OPEN 2026-12-19 audit: parked; next step a draw-ID F9 of a bad frame]** **THE "LAS VEGAS 46" HIGHWAY SIGN LOSES PIECES WHILE THE CAMERA MOVES — OPEN,
     PARKED 2026-10-08 (operator: "will come back to it later").** Ours, since real hardware
     is clean. Long-standing and minor. From ~70 m, while moving, about 1 frame in 7 shows
     straight- or torn-edged holes in the panel with the mound, haze and poles visible
@@ -161,7 +164,7 @@ Next, in order:
     the draw-ID ↔ census numbering above ~2,000 first: an unexplained 68k-pixel "horizon
     band" reads as a crowd zombie there.
 
-0zi. **BUILDINGS AND PROPS SWITCH TO THEIR DETAILED VERSION TOO CLOSE — WORLD DETAIL
+0zi. **[STILL OPEN 2026-12-19 audit: pop at streaming boundaries, never compared at WORLD DETAIL 1.0]** **BUILDINGS AND PROPS SWITCH TO THEIR DETAILED VERSION TOO CLOSE — WORLD DETAIL
     SHIPPED 2026-10-08, OPERATOR-VERIFIED BY A LIVE POKE ("way better").** The title's own
     behaviour. Every zone's static-geometry volume switches by distance, and the vote
     (`sub_82175040`) boosts each switch distance by a per-level table. Dead Rising 2's
@@ -317,7 +320,7 @@ Next, in order:
     re-read once a frame). Captures: `~/DR2CZ-troubleshooting/play/{visuals_nopatch,
     lod_nogamefov,predwatch}_1007_*`.
 
-0ze. **THE GUEST WHO ARRIVES DRESSED AND RENDERS INVISIBLE OR WITHOUT A TORSO —
+0ze. **[STILL OPEN 2026-12-19 audit: the cure is open; the repair is a backstop]** **THE GUEST WHO ARRIVES DRESSED AND RENDERS INVISIBLE OR WITHOUT A TORSO —
     REPAIRED AND OPERATOR-VERIFIED ON TWO MACHINES (2026-09-29), BOTH HALVES ON BY DEFAULT
     AND PERMANENT.** `coop-plan.md` §13 is the record. **What remains is not the symptom:**
     (a) the CONTROL, `CZ_COOP_OUTFIT_REPAIR=0` on a join that also reports him missing — he
@@ -365,7 +368,7 @@ Next, in order:
     verified by read-back) and the request byte was STILL 1 fifteen seconds later:
     `sub_821D2BE0` has zero direct callers, a virtual this build never dispatches.
 
-0zc. **"INTERIORS ARE TOO DARK" (operator, 2026-09-15) — THE TRANSFER CURVE IS MEASURED
+0zc. **[STILL OPEN 2026-12-19 audit: highlights measure ~half the expected brightness]** **"INTERIORS ARE TOO DARK" (operator, 2026-09-15) — THE TRANSFER CURVE IS MEASURED
     AND IT GOES THE OTHER WAY; THE DECIDING NUMBER IS THE OPERATOR'S.** Part 119 ran
     `docs/archive/lighting-plan-part119.md` §2 (`phase5-notes.md` §6fb): the front buffer is
     plain 8_8_8_8 (no GAMMA encode anywhere in the frame); Xenia's screenshots are
@@ -462,7 +465,7 @@ Next, in order:
     and NOT the flicker: it persists at a 30 fps cap and with A2C; Xenia is clean. §6fa's
     "second mechanism" (frame 28672) is answered by §6fa.1 — it was not in the registers.
 
-0zb. **JOIN A FRIEND: the title's own path is two title bugs deep and PARKED (2026-09-14).**
+0zb. **[STILL OPEN 2026-12-19 audit: parked, two title bugs deep]** **JOIN A FRIEND: the title's own path is two title bugs deep and PARKED (2026-09-14).**
    The operator asked for Case West logs to "properly implement" it; none exist (Xenia
    has no Live layer, Case West has no friend-join of its own). The native path
    (friends screen X → search-by-id → the invite machine → the PressStart screen's
@@ -590,7 +593,7 @@ Next, in order:
    being hunted). Candidates, none tested: zone streaming / file I/O, texture upload bursts,
    the bump arena growing, descriptor-pool exhaustion. Record: `phase5-notes.md` §6df §1.
 
-0v. **RT SHADOWS — ROUTE (a) IS CLOSED AS UNWORKABLE; ROUTE (b) IS BUILT, AND
+0v. **[STILL OPEN 2026-12-19 audit: parked; the menu rows are hidden (`CZ_VK_RT_MENU=1`)]** **RT SHADOWS — ROUTE (a) IS CLOSED AS UNWORKABLE; ROUTE (b) IS BUILT, AND
    PART 67 FOUND AND FIXED THE REASON IT PRODUCED NOTHING. ONE OPERATOR SESSION
    IS OWED AND IT IS SCRIPTED.** The records are `phase5-notes.md` §6cv (route
    (a), §7j is the verdict), §6cw (route (b) built, part 65), §6cx (part 66 —
@@ -1203,7 +1206,7 @@ Next, in order:
    target: soft leafy cutouts. `CZ_VK_NO_ALPHA_TEST=1` is the arm for what part 38
    did build. §6bp.
 
-00. ~~**CUBE MAPS ARE NEVER BOUND.**~~ **BUILT IN PART 25, AND ROUGHLY HALF-DONE BY
+00. **[SUPERSEDED 2026-12-19 audit: cube maps built, the 2026-10-10 cube-face fix verified; the operator's verdict was never given]** ~~**CUBE MAPS ARE NEVER BOUND.**~~ **BUILT IN PART 25, AND ROUGHLY HALF-DONE BY
    VOLUME.** Cube maps are uploaded as six faces and bound into descriptor set 2;
    `CZ_VK_NO_CUBE=1` is the same-binary control arm. Three things are owed and they are in
    priority order:
@@ -3587,7 +3590,7 @@ Next, in order:
    established that this title sub-allocates its whole UI out of ONE dynamic vertex
    buffer via `VGT_INDX_OFFSET`, so a busier scene sharing that buffer is the obvious
    place to look: an offset that drifts, or a buffer that wraps.
-3f. ~~**PERFORMANCE IS NOW A REAL ITEM: 8-12 fps in gameplay.**~~ **ORDINARY GAMEPLAY IS
+3f. **[SUPERSEDED 2026-12-19 audit: superseded by later performance work; the live to-do is `perf-plan-part122.md` §7]** ~~**PERFORMANCE IS NOW A REAL ITEM: 8-12 fps in gameplay.**~~ **ORDINARY GAMEPLAY IS
    CLOSED (11.8 -> 31 fps, the title's own cap). CROWDS ARE THE OPEN ITEM, AND THEY ARE
    CPU-BOUND IN OUR RUNTIME — the plan is `docs/archive/perf-cpu-plan.md`.** A Still Creek zombie
    crowd issues **4,800-6,800 draws a frame** against ordinary gameplay's 1,930, which is
@@ -3945,7 +3948,7 @@ surviving a resolve.
 ## 00q. PART 58: the slicing residuals' space hypothesis is REFUTED offline; the margin
 ## probe is rebuilt correctly and waits on one operator ladder
 
-**[CLOSED 2026-12-19 audit: closed 2026-09-23 (see the end of this section); the clip-plane fix shipped in v1.1.2 and the slab watch is retired with it]**
+**[ALREADY CLOSED 2026-09-23 (see the end of this section); the clip-plane fix shipped in v1.1.2 and the slab watch is retired with it]**
 
 * **THE DOT SPACE IS SETTLED — IT WAS ALREADY RIGHT.** 00p's "derive the correct dot
   SPACE from the ten captures" is done (`tools/clip_plane_space.py`) and the answer is
