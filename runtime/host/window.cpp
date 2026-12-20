@@ -207,9 +207,6 @@ int Host_DisplayModeList(uint32_t*, int) { return 0; }
 #include "../kernel/xlive_glue.h"
 #include "../kernel/xlive_overlay_glue.h"
 #include "png_icon.h"
-#if defined(__APPLE__)
-#include "mac_app_icon.h"
-#endif
 #include "settings.h"
 #include "ui_strings.h"
 #include "../cpu/native_kbm.h"
@@ -1716,11 +1713,6 @@ static void MatchRendererToPoints(SDL_Window* win, SDL_Renderer* ren)
 static void ApplyGameIcon(SDL_Window* win)
 {
     if (!win) return;
-#if defined(__APPLE__)
-    // On macOS this call sets the app's DOCK icon, which would cover the bundle icon made
-    // from the box art (mac_app_icon.h). Keep the tile only where there is no such icon.
-    if (MacAppIcon::BundleHasCustomIcon()) return;
-#endif
     const PngIcon::Image& tile = PngIcon::GameTile();
     if (tile.rgba.empty()) return;
     SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom(
