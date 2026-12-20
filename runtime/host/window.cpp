@@ -170,6 +170,8 @@ void Host_DebugMenuSetVisible(bool) {}
 bool Host_DebugMenuConsumeAction(uint32_t&, int32_t&) { return false; }
 bool Host_DebugOverlayRender(std::vector<uint8_t>&, uint32_t&, uint32_t&, uint32_t&,
                             uint32_t&, uint32_t&, uint32_t&) { return false; }
+const char* Host_Glyph5x7(char) { return nullptr; }
+int Host_DisplayRefreshHz() { return 0; }
 bool Host_VulkanSwapchainWanted() { return false; }
 std::vector<const char*> Host_VulkanInstanceExtensions() { return {}; }
 bool Host_VulkanCreateSurface(void*, uint64_t*) { return false; }
@@ -208,6 +210,7 @@ int Host_DisplayModeList(uint32_t*, int) { return 0; }
 #include "../kernel/xlive_overlay_glue.h"
 #include "png_icon.h"
 #include "settings.h"
+#include "pacing_graph.h"
 #include "ui_strings.h"
 #include "../cpu/native_kbm.h"
 #include "stfs_extract.h"
@@ -338,6 +341,12 @@ int WindowPixelScale()
     return 1;
 }
 
+// The refresh rate of the display the window sits on, for the F6 pacing graph's guide
+// lines (host/pacing_graph.h). SDL2 reports it as a whole number of Hz (a 59.94 Hz panel
+// reads 59 or 60), which is close enough to place a guide line. Published here, on the
+// window thread, so the renderer reads an atomic and never calls SDL.
+std::atomic<int> g_displayRefreshHz{ 0 };
+
 void PublishDisplaySize()
 {
     if (!g_window)
@@ -347,6 +356,8 @@ void PublishDisplaySize()
     if (index < 0 || SDL_GetDesktopDisplayMode(index, &mode) != 0 || mode.w <= 0 ||
         mode.h <= 0)
         return;
+    g_displayRefreshHz.store(mode.refresh_rate > 0 ? mode.refresh_rate : 0,
+                             std::memory_order_relaxed);
     // macOS REPORTS DISPLAY MODES IN POINTS, and the internal resolution is in PIXELS.
     // On a Retina laptop the desktop read 1147x745 where the screen is 2294x1490, so a
     // saved 2048x1152 was "larger than the display" and every launch was clamped to
@@ -731,6 +742,8 @@ const char* Glyph(char c)
         case '+': return "00000001000010011111001000010000000";
         case '*': return "00000010101011100111010101000000000";
         case ',': return "00000000000000000000000000110000100";
+        // For the pacing graph's percentages (host/pacing_graph.cpp).
+        case '%': return "11001110100001000100010000101110011";
         default:  return nullptr;
     }
 }
@@ -1367,6 +1380,7 @@ HostPadState ReadKeyboard()
     static bool f7WasDown = false;
     static bool f8WasDown = false;
     static bool f9WasDown = false;
+    static bool f6WasDown = false;
     if (g_keyboardFocus)
     {
         const uint8_t* keys = SDL_GetKeyboardState(nullptr);
@@ -1393,6 +1407,11 @@ HostPadState ReadKeyboard()
             BugReport_Request("F9", 1);
         }
         f9WasDown = f9Down;
+        // F6: the frame pacing graph (host/pacing_graph.h).
+        const bool f6Down = keys[SDL_SCANCODE_F6] != 0;
+        if (f6Down && !f6WasDown)
+            PacingGraph::Toggle();
+        f6WasDown = f6Down;
         if (f2Down && !f2WasDown)
             g_debugJumpPressed.store(true, std::memory_order_release);
         f2WasDown = f2Down;
@@ -3639,6 +3658,18 @@ void Host_WindowRun()
             SDL_SetWindowTitle(g_window, title);
         }
     }
+}
+
+
+// The shared 5x7 font, for host code outside this file (host/pacing_graph.cpp).
+const char* Host_Glyph5x7(char c)
+{
+    return Glyph(c);
+}
+
+int Host_DisplayRefreshHz()
+{
+    return g_displayRefreshHz.load(std::memory_order_relaxed);
 }
 
 #endif // CZ_HAVE_SDL
