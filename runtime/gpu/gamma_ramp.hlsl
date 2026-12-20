@@ -9,7 +9,7 @@
 // — a re-encoding of sRGB content for a TV's transfer, which DARKENS: 32/255 -> 16.5,
 // 128 -> 115, white untouched. For a type-1 (sRGB) display Direct3D loads IDENTITY
 // (checked: `sub_8284D460(x,1)` then `(x,0)` is decode-then-encode). Xenia applies the
-// table at swap (`apply_gamma_table.xesli`, BSD-3 — docs/lighting-plan-part119.md §2.2
+// table at swap (`apply_gamma_table.xesli`, BSD-3 — docs/archive/lighting-plan-part119.md §2.2
 // records the licence); its screenshots are therefore table[front buffer], and
 // tools/xtr_frame_extract.py closes that identity to within a level on the R4 set.
 //

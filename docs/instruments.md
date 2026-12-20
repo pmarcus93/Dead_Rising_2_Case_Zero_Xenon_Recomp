@@ -792,7 +792,7 @@ CZ_VK_NO_TEX_REVALIDATE=1  the same-binary control arm: the pre-part-38 once-onl
                    A/B AND THE GUARD IS ALMOST THE WHOLE TEXTURE PHASE**: on the outdoor
                    route `textures` is 40.8% of the frame with it and **7.8% without**,
                    at MORE draws — i.e. the upper bound on the revalidation item is far
-                   above the 8-11 ms `docs/perf-plan-part47.md` §1.1 estimated. Keep
+                   above the 8-11 ms `docs/archive/perf-plan-part47.md` §1.1 estimated. Keep
                    using it as the upper bound for any guard-cost question; it is not a
                    shippable configuration, because it is the defect part 38 fixed
 CZ_VK_TEX_GUARD_EVERY_FETCH=1  the pre-part-47 CADENCE: revalidate on every fetch rather
@@ -1037,7 +1037,7 @@ CZ_VK_PROFILE=N    the frame's CPU time by phase, every N SECONDS (a clock, not 
                    draws are called from inside it. And a third line counts what the
                    walk was walking: **90,316 packets a frame at 138 ns each, carrying
                    815,020 register-write dwords at 15.3 ns each** — which is the whole
-                   of the walk's 12.5 ms and turns `docs/perf-cpu-plan.md` §2 from a
+                   of the walk's 12.5 ms and turns `docs/archive/perf-cpu-plan.md` §2 from a
                    suspicion into a target. Counted once per PACKET from its body count,
                    never per `WriteRegister` call, so the census cannot become the thing
                    it measures (gotcha 7)
@@ -3411,7 +3411,7 @@ proves the gate can fail.
 
 ## Part 81 — the driver call path: the census, the two arms, and the verifier
 
-Item 0 of `docs/perf-plan-part81.md`. All four are off by default and free when off; the two
+Item 0 of `docs/archive/perf-plan-part81.md`. All four are off by default and free when off; the two
 arms are the *control* arms, i.e. setting them restores the pre-part-81 code.
 
 | variable | what it does |
@@ -3918,7 +3918,7 @@ CZ_VK_VERIFY_PATCH_MEMO_POISON=1  perturb the compare side of one served float (
                   verify arm. Measured: fires on 100% of hits.
 ```
 
-## Part 92 — the native keyboard/mouse (docs/native-kbm-phaseA.md is the record)
+## Part 92 — the native keyboard/mouse (docs/archive/native-kbm-phaseA.md is the record)
 
 ```
 CZ_NO_NATIVE_KBM=1  the whole-feature control arm: no splice into port 0's
@@ -3971,7 +3971,7 @@ CZ_VK_DEPTH_FLOAT=1  create the EDRAM depth buffer as D32_SFLOAT_S8_UINT instead
                    Part 92: fixes depth-precision look questions but NOT the hair flicker
                    (the cards genuinely cross in depth; the console hides it with MSAA).
                    Off by default = same-binary control. Everything reads R->depth.format.
-CZ_VK_MSAA=N       TRUE MULTISAMPLED EDRAM (part 93, docs/msaa-plan.md). **DEFAULT 2x
+CZ_VK_MSAA=N       TRUE MULTISAMPLED EDRAM (part 93, docs/archive/msaa-plan.md). **DEFAULT 2x
                    as of part 93** (operator decision). **A SETTING since part 108:**
                    the in-game panel's MSAA row (OFF/2X/4X) and the launcher's persist
                    `msaa=` in cz_settings.txt, which an unset CZ_VK_MSAA reads; the env
@@ -4005,7 +4005,7 @@ CZ_VK_MSAA=N       TRUE MULTISAMPLED EDRAM (part 93, docs/msaa-plan.md). **DEFAU
                    CZ_VK_MSAA=0 = the single-sample renderer bit for bit (the control
                    arm; not one MSAA line executes at 1x). The window-coordinate 4x
                    scaling (CZ_VK_NO_MSAA_WINDOW_SCALE*) is UNTOUCHED by this arm on
-                   purpose — see the retraction in docs/msaa-plan.md §3.2: it is
+                   purpose — see the retraction in docs/archive/msaa-plan.md §3.2: it is
                    coordinate aliasing between differently-declared surfaces, not a
                    memory-costing supersample, and removing it would half-cover the
                    title's 4x-declared clears.
@@ -4200,7 +4200,7 @@ instrument that looked like an empty table. It reads the draw's own scissor now;
 extent claim recorded between parts 89 and 105 was made on a run that could not have
 produced one.
 
-Reading the arms together (crowd, 1080p 2x MSAA, this box; `docs/perf-plan-part106.md`
+Reading the arms together (crowd, 1080p 2x MSAA, this box; `docs/archive/perf-plan-part106.md`
 §2 has the full table): base − SCISSOR_1PX = the fragment side; SCISSOR_1PX − TRI1 =
 the vertex fetch + shading; TRI1 = the per-draw front-end cost; and `CZ_VK_GPU_STATS`
 turns each of those into a per-vertex, per-fragment or per-draw price.
@@ -4757,7 +4757,7 @@ CZ_COOP_CALL_TRACE=1  every step of both host-side routes from "a client is pend
                    confirm/decline with its caller. Per-event; inert without the variable
 ```
 
-## Part 117 — the pump on two cores (docs/perf-plan-part117.md)
+## Part 117 — the pump on two cores (docs/archive/perf-plan-part117.md)
 
 ```
 CZ_PUMP_SPLIT=1    **THE TWO-CORE PUMP (item 1).** The pump thread (`cz-pump`) keeps the
@@ -4823,7 +4823,7 @@ tools/part117_memprobe.sh <tag> [ENV=..]   the crowd route + PMU counters on the
                    0.47% of loads from RAM — instruction-bound, not bandwidth-bound
 ```
 
-## Part 116 — the guest's own 8.8 ms, profiled (docs/perf-plan-part116.md §4)
+## Part 116 — the guest's own 8.8 ms, profiled (docs/archive/perf-plan-part116.md §4)
 
 ```
 [fps] ... | guest main N.NN draw N.NN ms/frame   THE GUEST'S CPU PER FRAME, on every
@@ -4887,7 +4887,7 @@ tools/part116_ab.sh <tagA> <binA> <tagB> <binB>   three runs a side, alternated,
                    for env arms on the same binary)
 ```
 
-## Part 118 — the guest's Main Thread: placement, Havok's pool, the wait callers (docs/perf-plan-part118.md)
+## Part 118 — the guest's Main Thread: placement, Havok's pool, the wait callers (docs/archive/perf-plan-part118.md)
 
 ```
 CZ_GUEST_PIN=0     **THE CONTROL ARM FOR THREAD PLACEMENT (campaign 2), which is ON BY

@@ -74,7 +74,7 @@ uint32_t Pm4_Execute(uint8_t* base, uint32_t writePtr);
 // Called when the executor reaches an INTERRUPT (0x54) packet — from INSIDE the
 // walk, at the packet's own position in the stream, not after it.
 //
-// That timing is a contract rather than a detail, and `docs/runtime-plan.md` flagged
+// That timing is a contract rather than a detail, and `docs/archive/runtime-plan.md` flagged
 // it before any code existed: Asura's Wrath's graphics ISR reads a callback pointer
 // out of the scratch-register mirror that the stream arms immediately before the
 // INTERRUPT packet and poisons immediately after, so deferring delivery to the end
@@ -240,7 +240,7 @@ void Pm4_SetDrawSink(void (*sink)(uint8_t* base, const Pm4Draw&));
 uint64_t Pm4_PacketCount();
 // Register-write DWORDS executed, cumulative. `WriteRegister` is called once per dword
 // of every SET_CONSTANT / LOAD_ALU_CONSTANT / type-0 run, and it is the leading suspect
-// for the walk's own cost (`docs/perf-cpu-plan.md` §2). Differenced per second by
+// for the walk's own cost (`docs/archive/perf-cpu-plan.md` §2). Differenced per second by
 // `[vkprof]`, it turns the walk's milliseconds into a cost per dword.
 uint64_t Pm4_RegisterWriteCount();
 // The split of those dwords between the bulk run copy (part 47) and the per-dword

@@ -173,7 +173,7 @@ the shared-block memset to idle cores (part 111, gotcha 551); PGO/ThinLTO/-O3 on
 (part 116); a fourth Havok worker (part 118, gotcha 573); parallel command recording
 (part 80, gotcha 473); vectorising the byte swap (part 109, gotcha 545).
 
-**6. Open elsewhere, owed but not on the Linux crowd frame:** macOS ~40 fps + a freeze
-when idle (`open-items.md` 0zk); the Windows guest-thread clocks read ~0 and the
+**6. Open elsewhere, owed but not on the Linux crowd frame:** macOS ~40 fps ~~+ a freeze
+when idle~~ (`open-items.md` 0zk; the freeze is fixed by `e9e0766`, 2026-12-19 note); the Windows guest-thread clocks read ~0 and the
 six-core/no-SMT pin shapes (part 118 owed list); the detail settings' own price — 2.0
 vs 1.0 is ~2-3 ms a frame (§6), a settings decision rather than a code item.

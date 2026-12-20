@@ -1,6 +1,6 @@
 # Phase A/V — what the runtime work found
 
-The record of what happened when `docs/phase-av-plan.md` was executed, in the shape the
+The record of what happened when `docs/archive/phase-av-plan.md` was executed, in the shape the
 other phase-notes files use: what the plan got right, what it got wrong, and what neither
 the plan nor the kickoff predicted. Run 2026-08-10/11.
 
@@ -137,7 +137,7 @@ Same recipe, **same binary**, one variable — `CZ_NO_XMA_DECODE`:
 | deepest file | #155 | #155 |
 
 The camera moves, the scene is presented, and the black era is gone. **The prologue
-cinematic was waiting on audio**, which is what `docs/phase-av-plan.md` §2 proposed in its
+cinematic was waiting on audio**, which is what `docs/archive/phase-av-plan.md` §2 proposed in its
 first paragraph and what part 16 believed it had refuted.
 
 > **CORRECTION, from the operator session an hour later: "the scene is presented" is

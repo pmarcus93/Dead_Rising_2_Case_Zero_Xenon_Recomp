@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The ALU constant usage census — the gate on perf item C (copy only what is read).
 
-WHY THIS EXISTS. `docs/perf-state-parked.md` item C proposes copying only the ALU
+WHY THIS EXISTS. `docs/archive/perf-state-parked.md` item C proposes copying only the ALU
 constants a shader actually reads instead of the full 256-float4 window per stage per
 draw (~28 MB/frame at soak load, the half the memo does not reach). Its own text
 gates it: "Measure the distribution of max-constant-used across the modules before

@@ -238,4 +238,4 @@ instruction is a silent wrong-execution trap, not a build failure.
 3. **Implement the 6 missing mnemonics** in `~/GithubRepo/XenonRecomp`, regenerate,
    confirm zero.
 4. **Compile `ppc/`** — 227 TUs that have never been fed to a C++ compiler. Both template
-   ports hit link-scale problems here and both solved them; see `docs/runtime-plan.md`.
+   ports hit link-scale problems here and both solved them; see `docs/archive/runtime-plan.md`.

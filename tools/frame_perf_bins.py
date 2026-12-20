@@ -8,7 +8,7 @@ fixed 8-second steps against a boot whose depth in fixed wall time is a distribu
 (gotcha 75). Two runs of the SAME binary therefore spend different amounts of time in
 the safehouse, in the junkyard and facing different directions — so their whole-run
 mean frame times differ for reasons that have nothing to do with the change under test,
-and `docs/perf-cpu-plan.md`'s workload (a crowd) is a minority of either run.
+and `docs/archive/perf-cpu-plan.md`'s workload (a crowd) is a minority of either run.
 
 A whole-run average is consequently the wrong statistic in both directions: it is
 dominated by the ~1,900-draw safehouse era, where the title's own two-vblank pacing

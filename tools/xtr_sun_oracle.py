@@ -8,7 +8,7 @@ direction by decomposing a cascade-pass matrix it captures at draw time, and the
 of that derived vector disagreed with itself between runs — `(-0.364 0.546 -0.755)` in
 the operator's windowed sessions against `(-0.371 0.557 +0.743)` recorded from headless
 ones. Two components agreeing to 2% while the third flips sign is not a day cycle, and
-`docs/part69-night-plan.md` §3 item 1 asks for an ORACLE before either value is trusted:
+`docs/archive/part69-night-plan.md` §3 item 1 asks for an ORACLE before either value is trusted:
 "establish WHICH is right before touching anything".
 
 Our own runtime cannot be that oracle — it is the thing in dispute (the standing rule:

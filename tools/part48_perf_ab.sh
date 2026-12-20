@@ -24,7 +24,7 @@
 # WALK with tools/part48_walk_read.py instead, which quotes ns per packet: the arms do
 # not submit the same command stream, so a matched draw band does not match a PM4
 # workload and `outside` in milliseconds is not comparable across them
-# (docs/perf-plan-part48.md §2).
+# (docs/archive/perf-plan-part48.md §2).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 

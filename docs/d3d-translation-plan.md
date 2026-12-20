@@ -7,7 +7,7 @@ processor underneath them. Keep everything still useful; take the maximum from
 UnleashedRecomp.
 
 This document is the plan, the day-one recon results, and the licensing record. It
-supersedes `docs/phase5-3d-plan.md` (whose Step 0 instrument and Step 1 findings both
+supersedes `docs/archive/phase5-3d-plan.md` (whose Step 0 instrument and Step 1 findings both
 survive — see "What is kept").
 
 ## Why the pivot is the right call, in this project's own evidence
@@ -360,7 +360,7 @@ number to re-measure after the picture gate, phase 5 precedent.
 
 ### Phase C part 2: the movie deadlock, and the rule the redirect was missing
 
-Session 14 (2026-08-06). The blocker `docs/d3d-phase-c2-kickoff.md` handed over — the
+Session 14 (2026-08-06). The blocker `docs/archive/d3d-phase-c2-kickoff.md` handed over — the
 boot parking mid-cinematics with the engine thread in its per-frame GPU sync and
 `emitted - completed` pinned at 16 — is **fixed**, and the diagnosis names a rule the
 redirect had no statement of.
@@ -460,11 +460,11 @@ job. And the draw arm submits only **28** segments to the worker token queue whe
 control arm submits **13,498** — because redirected emission is exactly what empties
 those segments. So the worker is being woken constantly with almost nothing to drain,
 which is at least consistent with the counter never reaching zero.
-`docs/d3d-phase-c3-kickoff.md` carries the ranked follow-ups.
+`docs/archive/d3d-phase-c3-kickoff.md` carries the ranked follow-ups.
 
 ### Phase C part 3: the counter is NEGATIVE, and the ring is replaying the hand-off
 
-Session 15 (2026-08-06). The blocker `docs/d3d-phase-c3-kickoff.md` handed over — the
+Session 15 (2026-08-06). The blocker `docs/archive/d3d-phase-c3-kickoff.md` handed over — the
 engine thread at 99% CPU in `sub_82846210`'s `while ([dev+0x2B04] != 0)` spin — is
 **localised precisely and not yet fixed**. What the hand-off did not have is the value
 in that word, and it changes the whole question.
@@ -1610,7 +1610,7 @@ opcode, and read any row your handler falls through as a hole.
 
 Part 11's hand-off listed five items. This session closed **item 4** and took **item 1**
 from "an operator report with no headless reproduction" to two named objects. Items 2, 3
-and 5 are unchanged and carried into `docs/d3d-phase-c13-kickoff.md`.
+and 5 are unchanged and carried into `docs/archive/d3d-phase-c13-kickoff.md`.
 
 ### 1. The save-slot panel: two defects, neither of them a missing pass
 

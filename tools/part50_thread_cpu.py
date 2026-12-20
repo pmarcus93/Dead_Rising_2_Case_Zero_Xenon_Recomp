@@ -7,7 +7,7 @@ reader asks first: is this a single-core problem or a parallel one? A 25 ms fram
 which one thread is saturated and fifteen cores idle is a completely different item from
 a 25 ms frame in which eight threads are each half busy -- the first is fixed by making
 one thread's work smaller or moving some of it off, the second is not fixed that way at
-all. `docs/perf-plan-part50.md` prices items in milliseconds off the graphics pump
+all. `docs/archive/perf-plan-part50.md` prices items in milliseconds off the graphics pump
 without ever having established which of those two it is.
 
 The title itself is built to be parallel: A1 shows it naming `JobThread0` .. `JobThread5`,

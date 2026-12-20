@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn a recorded operator route into a CZ_FAKE_PRESS_SEQ recipe.
 
-WHY THIS EXISTS. `part80-kickoff.md` §1's item 1 — parallel command recording — carries one
+WHY THIS EXISTS. `docs/archive/part80-kickoff.md` §1's item 1 — parallel command recording — carries one
 blunt measurement rule: **8,000+ draws or not at all**. Below that the autonomous route is
 GPU-bound and a CPU saving reads as a dead null, which part 79 spent a six-run campaign
 re-learning (`phase5-notes.md` §6dw §3, gotchas 453 and 466). `tools/autoroute.sh` reaches

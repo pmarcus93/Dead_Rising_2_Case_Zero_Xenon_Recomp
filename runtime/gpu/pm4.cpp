@@ -306,7 +306,7 @@ void BinCensusRecord(uint64_t mask, uint64_t select, bool skipped)
 
 // --- census -----------------------------------------------------------------------
 std::atomic<uint64_t> g_packets{ 0 };
-// Register-write DWORDS, not packets. `docs/perf-cpu-plan.md` §2 names `WriteRegister`
+// Register-write DWORDS, not packets. `docs/archive/perf-cpu-plan.md` §2 names `WriteRegister`
 // as the walk's leading suspect precisely because it is called once per dword of every
 // SET_CONSTANT and LOAD_ALU_CONSTANT packet, and "a crowd frame carries a great many"
 // was as far as anyone had got. This is the number that turns 11.8 ms of walk into a
@@ -694,7 +694,7 @@ void DumpShader(uint32_t type, uint64_t hash, const uint8_t* code, uint32_t size
 // to be AVOIDED, not accelerated.**
 //
 // WHY THE KEY IS THE WHOLE MICROCODE AND NOT A CHEAP PROBE, WHICH IS THE SECOND TRAP AND
-// THE EXPENSIVE ONE. `perf-plan-part52.md` §3 item 1.0 specifies the memo as
+// THE EXPENSIVE ONE. `docs/archive/perf-plan-part52.md` §3 item 1.0 specifies the memo as
 // `(ucodeVa, sizeDwords)` plus "the first and last dword of the microcode alongside —
 // two loads, and it catches the overwhelming majority of a re-upload", and argues that a
 // wrong answer would be loud because it would read as a cache MISS. **Both halves were
@@ -865,7 +865,7 @@ void ShaderMemoInsert(uint32_t va, uint32_t sizeDwords, const uint8_t* code, uin
 //
 // It replaces a `std::vector<uint8_t>` constructed per packet — a malloc and a free on
 // every one of ~1,900 shader loads a frame, which is a large share of the `_int_malloc`
-// the recon found on the frame path (`perf-plan-part52.md` item 3.3). Nothing retains
+// the recon found on the frame path (`docs/archive/perf-plan-part52.md` item 3.3). Nothing retains
 // the pointer past `BindShader`, and only the pump thread walks packets, so one buffer
 // is enough; it is `static` rather than `thread_local` for the same reason the rest of
 // this module is single-threaded by construction.
@@ -973,7 +973,7 @@ struct Source
     // runs at memory bandwidth. The operator's profiled frame carries **797,624 register
     // dwords at ~17.8 ns each**, i.e. 50-70 cycles for what should be a load, a bswap
     // and a store, and a per-dword `i % wrapDwords` on a runtime divisor is 20-26 cycles
-    // of that on its own. `docs/perf-plan-part47.md` §2.1.
+    // of that on its own. `docs/archive/perf-plan-part47.md` §2.1.
     //
     // PART 109: THIS LOOP IS THE SINGLE HOTTEST LINE ON THE PUMP THREAD, AND
     // VECTORISING IT WAS WORTH NOTHING. WRITTEN DOWN SO NOBODY BUYS IT TWICE.

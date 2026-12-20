@@ -1,6 +1,6 @@
 // Native keyboard/mouse through the title's OWN input layer (part 92, executing
-// docs/native-kbm-plan.md phases B+C; every address below is derived in
-// docs/native-kbm-phaseA.md and none is guessed).
+// docs/archive/native-kbm-plan.md phases B+C; every address below is derived in
+// docs/archive/native-kbm-phaseA.md and none is guessed).
 //
 // THE DESIGN, second iteration. The first build connected the title's own dormant
 // KEYBOARD CONTROLLER CLASS on engine port 2 — and the whole chain worked (the
@@ -206,7 +206,7 @@ const uint8_t* FindBytes(const uint8_t* hay, size_t hayLen,
     return nullptr;
 }
 
-// ---- guest addresses (docs/native-kbm-phaseA.md; verified before use) --------
+// ---- guest addresses (docs/archive/native-kbm-phaseA.md; verified before use) --------
 constexpr uint32_t kPortMap      = 0x82AD65E8; // 16 x u32 controller-per-port
 constexpr uint32_t kTokenNames   = 0x829F3930; // 95 name ptrs (entry 0 = NONE)
 constexpr uint32_t kTokenValues  = 0x829F3AB0; // parallel values (VK for keys)
@@ -337,7 +337,7 @@ const char* GuestStr(uint8_t* base, uint32_t addr)
     return reinterpret_cast<const char*>(base + addr);
 }
 
-// DIRECT CAMERA LOOK — imported from Case West (part 93; docs/mouse-camera-uncap.md).
+// DIRECT CAMERA LOOK — imported from Case West (part 93; docs/archive/mouse-camera-uncap.md).
 // The mouse fed the game's right-stick command, but the manual third-person camera
 // turns that into a turn rate through a per-axis CLAMP, so any input-side gain (the
 // part-91 CameraSurplus / DR2-PC source-unclamp already in this file) is clamped
@@ -875,7 +875,7 @@ void DumpQueryHistogram()
     // fault address made of this very string (part 92 round 3; the crash that
     // was attributed to the title's keyboard-engagement path bears the same
     // fingerprint, so that attribution is retracted as unproven in
-    // docs/native-kbm-phaseA.md).
+    // docs/archive/native-kbm-phaseA.md).
     char line[640];
     size_t n = snprintf(line, sizeof line, "[kbm] cmd queries by port (bool/float):");
     for (int p = 0; p < 16 && n < sizeof line; ++p)

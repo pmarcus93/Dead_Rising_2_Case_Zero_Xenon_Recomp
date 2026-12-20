@@ -592,7 +592,7 @@ def report(name, draws, top):
         print('    ACCEPTED vertical extents: %s'
               % '  '.join('%s:%d' % (n, c) for n, c in zip(names, h) if c))
         # THE LARGEST ACCEPTED MESHES, BY NAME — the offline half of
-        # `part69-night-plan.md` §2.2. A single mesh far larger than the town blocks
+        # `docs/archive/part69-night-plan.md` §2.2. A single mesh far larger than the town blocks
         # every shadow ray while contributing nothing to the PRIMARY-ray debug image
         # (mode 18 sees only what the camera sees), so "the depth image looks right"
         # cannot rule one out. WORLD extent where the draw was placed, object extent

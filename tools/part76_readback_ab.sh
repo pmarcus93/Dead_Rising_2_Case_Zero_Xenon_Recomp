@@ -13,7 +13,7 @@
 # NOTHING ELSE DIFFERS, and in particular no key is pressed in either arm: a capture writes
 # a 15 MB PPM and would land in one arm's frame times and not the other's.
 #
-# THE METHOD IS `docs/part76-kickoff.md` §5, which is the list of ways part 75 got this
+# THE METHOD IS `docs/archive/part76-kickoff.md` §5, which is the list of ways part 75 got this
 # wrong. In particular:
 #   * `CZ_VK_RES` IS PINNED in both arms. The desktop here is 2560x1440 and the operator
 #     plays at 3440x1440 — and that is not merely a pixel count, `WideMode()` is

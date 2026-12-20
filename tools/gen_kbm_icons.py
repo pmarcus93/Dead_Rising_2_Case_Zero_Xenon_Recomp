@@ -12,7 +12,7 @@ commit.
 
 WHY THIS EXISTS. Prompt strings carry inline markup ([@x_button_ig]) that
 resolves to a frontend BITMAP by name, and all 25 pad-glyph bitmaps live in ONE
-bank: data/frontend/fecmn.tex (recon in docs/native-kbm-phaseA.md A.4). With the
+bank: data/frontend/fecmn.tex (recon in docs/archive/native-kbm-phaseA.md A.4). With the
 native keyboard live (cpu/native_kbm.cpp) the prompts still show pad buttons;
 this tool rebuilds fecmn.tex with the pad glyphs replaced by ORIGINAL key-cap
 chip art — a dark rounded chip with a white legend, the DR2 PC style, drawn from
@@ -63,7 +63,7 @@ path is enabled (CZ_NO_KB_PROMPTS=1 keeps the pad art with the keyboard live;
 CZ_NO_NATIVE_KBM=1 disables both the input path and the icons).
 
 LEGEND CURATION (anchored on the shipped padmap's own bindings and the
-generated key map — see docs/native-kbm-phaseA.md):
+generated key map — see docs/archive/native-kbm-phaseA.md):
   menus (small):  a=ENTER  b=ESC  x=X  y=C  LB=1 RB=2 LT=3 RT=4
   gameplay (_ig): a=SPACE (jump=BUTTON_1)   b=E (use/pickup=BUTTON_2)
                   x=LMB (attack=BUTTON_3)   LB/RB=1/3 (item cycles=L1/R1)

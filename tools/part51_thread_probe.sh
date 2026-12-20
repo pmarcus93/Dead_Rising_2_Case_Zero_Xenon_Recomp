@@ -4,7 +4,7 @@
 # WHY THIS EXISTS. `tools/part50_thread_cpu.py` established that this process uses 2.46
 # of 16 cores and that the busiest thread is not ours -- it is a GUEST thread at 93.2% of
 # one core, i.e. the recompiled title simulating. Every remaining item in
-# `docs/perf-plan-part50.md` makes OUR graphics pump's work smaller, and if that guest
+# `docs/archive/perf-plan-part50.md` makes OUR graphics pump's work smaller, and if that guest
 # thread is the real limiter then all of them buy nothing. But a CPU percentage cannot
 # tell WORKING from SPINNING (gotcha 338): a guest thread spinning on a lock burns exactly
 # 100% of a core and looks identical to one doing useful arithmetic.

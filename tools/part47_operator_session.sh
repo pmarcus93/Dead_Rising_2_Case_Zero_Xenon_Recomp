@@ -15,7 +15,7 @@
 #
 # WHY THE INSTRUMENTS ARE NOT OPTIONAL HERE. Part 46's first operator session shipped
 # without CZ_VK_PROFILE and CZ_VK_FRAME_STATS, and its "around 20 fps" had no measurement
-# behind it at all -- a whole session wasted. `docs/part47-kickoff.md` makes wiring them
+# behind it at all -- a whole session wasted. `docs/archive/part47-kickoff.md` makes wiring them
 # into every operator launch a standing rule, and the reason is sharper than tidiness:
 # **the headless route understates the operator's draw path by about a factor of two**
 # (28.7 ms at 5,241 draws against their 53.9 at 5,080), so a win measured here is not

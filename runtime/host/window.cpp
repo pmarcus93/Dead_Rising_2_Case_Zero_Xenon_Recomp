@@ -552,7 +552,7 @@ bool g_inputTrace = false;
 // pad work" and it is not enough for the thing the operator asked for in part 80:
 // *"look at the input I do and at what time they happen according to time not frame per
 // second so you can reproduce it"*. They had just found DebugJump entries that spawn into
-// an 8,500-8,900-draw crowd — the load `part80-kickoff.md` §1 says a CPU item must be
+// an 8,500-8,900-draw crowd — the load `docs/archive/part80-kickoff.md` §1 says a CPU item must be
 // measured at or not at all — and the only way that route becomes MINE to run is if their
 // keystrokes can be transcribed into a `CZ_FAKE_PRESS_SEQ` recipe.
 //
@@ -1283,7 +1283,7 @@ int16_t PadAxisY(SDL_GameController* c, SDL_GameControllerAxis axis)
 }
 
 // SDL scancode -> Windows VK, covering exactly the 62 keys the title's own
-// source-token table names (docs/native-kbm-phaseA.md A.1). Anything else — and
+// source-token table names (docs/archive/native-kbm-phaseA.md A.1). Anything else — and
 // in particular the F-keys, which are host debug edges — returns 0 and is never
 // pushed to the guest.
 uint16_t ScancodeToVk(SDL_Scancode sc)

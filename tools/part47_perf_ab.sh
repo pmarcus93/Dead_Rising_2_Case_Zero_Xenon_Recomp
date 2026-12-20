@@ -3,7 +3,7 @@
 #
 # WHY THIS EXISTS. `tools/part46_perf_ab.sh` hard-coded its one arm (the pre-45 shader
 # cache) into the loop body, so every subsequent performance question needed the script
-# copied and edited. Part 47 has at least eight arms to run (docs/perf-plan-part47.md
+# copied and edited. Part 47 has at least eight arms to run (docs/archive/perf-plan-part47.md
 # §7), so the arm is a parameter here: arm B is "the same binary with these environment
 # variables set", which is exactly the same-binary control discipline the project already
 # requires, just spelled once.
@@ -22,7 +22,7 @@
 #
 # Read the output with tools/part47_perf_read.py -- MEDIANS and the pinned share, never
 # means (gotchas 237/238) -- and for anything below ~10% read the CZ_VK_PROFILE phase
-# shares out of the .log instead of the frame time at all (perf-plan-part47.md §6).
+# shares out of the .log instead of the frame time at all (docs/archive/perf-plan-part47.md §6).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 

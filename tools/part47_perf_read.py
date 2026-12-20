@@ -2,7 +2,7 @@
 """Read a part-47 performance A/B: frame time by draw bin AND the profiler's phase shares.
 
 WHY THIS EXISTS ON TOP OF `part46_perf_read.py`. That reader hard-codes its two arm
-names, and part 47 has at least eight arms to run (`docs/perf-plan-part47.md` §7), so
+names, and part 47 has at least eight arms to run (`docs/archive/perf-plan-part47.md` §7), so
 the arms are arguments here. More importantly it reads ONLY frame time, and the plan's
 own measurement rule says frame time is the wrong statistic for anything below ~10%:
 

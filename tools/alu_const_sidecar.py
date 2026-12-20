@@ -7,7 +7,7 @@ The renderer copies the guest's WHOLE 256-float4 ALU constant window per stage p
 4,096 bytes each, ~28 MB/frame at the old soak load and more at the new one. The constant
 memo (part 52) removes the copies whose contents did not change, but it reaches only ~61%
 of pixel windows and **2.9% of vertex windows**, because the guest rewrites a world matrix
-per object. `perf-state-parked.md` item C proposes copying only the registers the shader
+per object. `docs/archive/perf-state-parked.md` item C proposes copying only the registers the shader
 actually READS, and gated itself on a census before any runtime code was written.
 
 That census exists (`tools/alu_const_census.py`, Night Run 1, all 439 modules) and its

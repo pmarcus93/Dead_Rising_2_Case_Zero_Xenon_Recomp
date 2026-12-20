@@ -26,7 +26,7 @@
 # same uploads over 1,841 flushes. The per-flush number generalises, the run total does not
 # (gotcha 356, and §6dt is the same shape one item earlier).
 #
-# THE METHOD is `docs/part76-kickoff.md` §5: `CZ_VK_RES` pinned in both arms, runs
+# THE METHOD is `docs/archive/part76-kickoff.md` §5: `CZ_VK_RES` pinned in both arms, runs
 # ALTERNATED, the route gate read on a FINISHED log and a failed run dropped BY NAME, and a
 # NULL comparison of two same-arm runs quoted beside the real one.
 #

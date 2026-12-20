@@ -2048,7 +2048,7 @@ For Case West this whole doc's shape transfers — it already got past step 3.
 
 ## Player issue #9, part 10: THE RESPONSE IS READ, AND THE PROP LOOKUP IS AMBIGUOUS BY CONSTRUCTION (2026-09-26, overnight)
 
-**Read `docs/coop-part9-kickoff.md` first for the four refutations this builds on.** That
+**Read `docs/archive/coop-part9-kickoff.md` first for the four refutations this builds on.** That
 kickoff's §3.1 asked for one thing — *"find what removes the item, by measurement"* — and
 said the answer must not be another inference read upward through a call graph. This
 session found the removal, read the whole response chain off the image, and then measured

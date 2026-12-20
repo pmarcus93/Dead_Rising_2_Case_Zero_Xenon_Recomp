@@ -21,7 +21,7 @@
 # because the cut-off is a property of the RAY, not of the surface receiving it. A
 # constant-height cut through a standing character is the same statement.
 #
-# `docs/part69-night-plan.md` §3 ranked the ray length THIRD, reasoning that a short ray
+# `docs/archive/part69-night-plan.md` §3 ranked the ray length THIRD, reasoning that a short ray
 # would leave "everything past it lit — the opposite signature". That is the wrong
 # geometry: a short ray does not fail far from the camera, it fails far from the
 # OCCLUDER, and it fails along a plane. Part 67 also "exonerated" the length, but against

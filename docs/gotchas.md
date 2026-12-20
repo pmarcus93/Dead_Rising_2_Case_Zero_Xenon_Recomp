@@ -3199,7 +3199,7 @@ From phase C part 18 (the frame rate — and none of it was work):
      one at the same size, because the second has already been looked at.
 
 328. **A PLAN'S PREDICTION ABOUT WHAT IS INSIDE A PHASE IS A GUESS, AND IT WILL
-     NAME THE THING THAT HAS A NAME.** `docs/perf-plan-part48.md` §5 predicted the
+     NAME THE THING THAT HAS A NAME.** `docs/archive/perf-plan-part48.md` §5 predicted the
      pipeline-key `std::map` probe would be "most of" `other`, reasoning from a
      real precedent (part 47's sampler map). Measured: the probe is **16%** of
      `other`, the RESIDUAL is 45%, and the fetch walk is second. The error is
@@ -3825,7 +3825,7 @@ From phase C part 18 (the frame rate — and none of it was work):
      recompiler's geometry, once it is in a store that survives the frame, is exactly the
      "upload once, draw for a hundred frames" case this entry said recompilers were not.
      The shippable form is a DEVICE_LOCAL mirror of the store filled by `vkCmdCopyBuffer`
-     of the ranges written each frame (`docs/perf-plan-part106.md` §3.1) — no host-visible
+     of the ranges written each frame (`docs/archive/perf-plan-part106.md` §3.1) — no host-visible
      VRAM heap needed (a GTX 1060 has no Resizable BAR) and no WC write on the CPU at all.
      Rule: **a verdict on a placement is a verdict in ONE regime; read the column the
      other regime would read before writing "do not re-buy".**
@@ -4514,7 +4514,7 @@ From phase C part 18 (the frame rate — and none of it was work):
      is the cheapest thing to add and the ordering is only wanted later.
 
 414. **AN ARM NAMED AFTER A FEATURE BOUNDS THAT FEATURE'S COST ONLY IF EVERY PIECE OF THE
-     COST IS GATED ON THE FEATURE.** `docs/perf-plan-part71.md` §1.4 named `CZ_VK_RT=0`,
+     COST IS GATED ON THE FEATURE.** `docs/archive/perf-plan-part71.md` §1.4 named `CZ_VK_RT=0`,
      "the whole RT device off", as the crude bound on parts 59-70's per-draw hooks. It is
      not one. The largest piece of that cost — a full texture-fetch-constant decode per
      declared fetch of all 126 RT-variant shaders, 9,482,873 of them in a 100-second run

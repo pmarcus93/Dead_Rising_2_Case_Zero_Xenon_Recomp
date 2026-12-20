@@ -5,7 +5,7 @@
 # ticks a frame that is ~3 ms of every frame with the pump off the CPU -- 10-18% of the
 # wall clock in the `pump` line, printed since part 18 and never questioned -- while the
 # title's Draw Thread spins at 93% of a core on the read pointer that only that walk
-# advances (finding 38). Nothing in `docs/perf-plan-part50.md` accounts for it: every item
+# advances (finding 38). Nothing in `docs/archive/perf-plan-part50.md` accounts for it: every item
 # there makes the pump's WORK smaller, and a sleep is not work.
 #
 # THE ARMS, one variable each, all from the same binary:

@@ -1,5 +1,5 @@
 # Part 104 item 3: loop czamd boots until the one-in-five PRE-FRAME PARK recurs, with the
-# hang instruments armed on every boot (part99-amd-hang.md s5.3 built them; part 103's
+# hang instruments armed on every boot (docs/archive/part99-amd-hang.md s5.3 built them; part 103's
 # gpusplit1 run parked with none of them on).
 #
 # WHY A LOOP AND NOT A RUN. The park is intermittent (one czamd boot in five in part 103)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Part 51 item 1: what does SOFT-DIRTY page tracking cost on a map this size?
 
-WHY THIS EXISTS. `docs/part51-kickoff.md` names one serious candidate for the largest
+WHY THIS EXISTS. `docs/archive/part51-kickoff.md` names one serious candidate for the largest
 remaining CPU item (2a, the vertex-stream content guard, which reads 26 MB of guest memory
 every frame to answer "did this buffer change?"): stop asking the bytes and ask the kernel.
 Linux offers exactly that -- write "4" to /proc/self/clear_refs to arm soft-dirty tracking,

@@ -21,7 +21,7 @@
 # on; the wall-clock band table says how much of that reaches the frame, and on this route
 # the frame is GPU-bound (§6dr), so it should reach most of it.
 #
-# THE METHOD is `docs/part76-kickoff.md` §5: `CZ_VK_RES` pinned in both arms, runs
+# THE METHOD is `docs/archive/part76-kickoff.md` §5: `CZ_VK_RES` pinned in both arms, runs
 # ALTERNATED so a drifting machine drifts through both, the route gate read on a finished
 # log, and a NULL comparison of two same-arm runs quoted beside the real one.
 #
@@ -42,7 +42,7 @@ mkdir -p "$OUT"
 # A RUN THAT FAILED THE ROUTE GATE IS RENAMED, NOT MERELY REPORTED. The first pass of this
 # A/B printed "DID NOT REACH THE OUTDOOR WORLD" for one of six runs and then globbed its log
 # into the comparison anyway, where it contributed 26 extra MENU windows to one arm and none
-# to the other. `part76-kickoff.md` §5 says a failed run is dropped BY NAME; a message on the
+# to the other. `docs/archive/part76-kickoff.md` §5 says a failed run is dropped BY NAME; a message on the
 # terminal is not a drop.
 one() {   # one() <tag> [extra env ...]
     local tag="$1"; shift

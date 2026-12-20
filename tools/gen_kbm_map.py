@@ -5,7 +5,7 @@ WHY THIS EXISTS. The 360 XEX ships the whole PC command-binding layer — the pa
 (sub_82803AE0 takes raw text in exactly DR2 PC's 5-argument line format), the
 95-entry source-token table, the mode enum, and 305 commands — but no keyboard
 bindings: the shipped padmap.txt is pad-only and there is no keymap.txt loader in
-the image (docs/native-kbm-phaseA.md). The runtime connects the title's own
+the image (docs/archive/native-kbm-phaseA.md). The runtime connects the title's own
 keyboard controller class on engine port 2 and parses THIS map for that port with
 the title's own parser (runtime/cpu/native_kbm.cpp).
 

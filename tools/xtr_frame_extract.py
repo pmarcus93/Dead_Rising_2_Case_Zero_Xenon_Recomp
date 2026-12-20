@@ -6,7 +6,7 @@ WHY THIS EXISTS (2026-09-15, the operator: "interiors are really dark compared t
 Xbox 360"). Every picture comparison this port has ever made was against Xenia's PNG,
 which is Xenia's OUTPUT: the front buffer AFTER the display controller's gamma ramp
 (`xtr_gamma_ramp.py`; Xenia's `apply_gamma_table` shader, BSD-3, see
-docs/lighting-plan-part119.md §2.2). Our renderer presents the front buffer AS
+docs/archive/lighting-plan-part119.md §2.2). Our renderer presents the front buffer AS
 RESOLVED and has never read a DC_LUT register. So "is our picture too dark" has two
 separable halves — is our FRONT BUFFER darker than hardware's, and is the missing ramp
 the rest — and only the bytes inside the capture can separate them, because the PNG

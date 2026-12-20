@@ -11,7 +11,7 @@ independent knobs all landed at 64-66 median outdoor luma against the original's
 (docs/phase5-notes.md §6cv §7j).
 
 Route (b) computes the shadow factor per RECEIVING PIXEL in screen space and has the
-atlas-sampling pixel shaders read THAT instead. Its step 1, per docs/part65-kickoff.md,
+atlas-sampling pixel shaders read THAT instead. Its step 1, per docs/archive/part65-kickoff.md,
 is a census: *"Build nothing before this returns a list."* The plan guessed "~a dozen
 shaders". This tool measures it, and the answer is 128 — an order of magnitude out, the
 same shape of error as gotcha 3 (XenonAnalyse's zero jump tables against our 234).

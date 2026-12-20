@@ -1,5 +1,5 @@
 #!/bin/bash
-# PART 81 §1.3 — the three-arm campaign for item 0, pre-registered in `perf-plan-part81.md`.
+# PART 81 §1.3 — the three-arm campaign for item 0, pre-registered in `docs/archive/perf-plan-part81.md`.
 #
 # WHAT IS BEING MEASURED. Two independent changes to the driver call path, measured
 # together and attributed separately:
@@ -46,7 +46,7 @@ run () {  # run <arm> <rep> [ENV...]
         "CZ_VK_FRAME_TRACE=$OUT/${arm}${rep}.trace" "$@"
     # A run that missed the route is renamed .rejected by the route script — but its TRACE
     # is not, and a stale trace would be globbed straight back into the comparison. Part 78
-    # lost an A/B to exactly that (`part76-kickoff.md` §5), so the trace goes with it.
+    # lost an A/B to exactly that (`docs/archive/part76-kickoff.md` §5), so the trace goes with it.
     if [ $? -ne 0 ]; then
         mv -f "$OUT/${arm}${rep}.trace" "$OUT/${arm}${rep}.trace.rejected" 2>/dev/null
         echo "    (trace renamed .rejected too)"
@@ -66,7 +66,7 @@ done
 # millions of draws rather than a distribution over frames.
 #
 # READ ONLY THE SUB-SCOPES. The profiler costs ~807 ns a draw at this load (18.6 scopes at
-# ~21.7 ns) and therefore distorts every phase SHARE — `part81-kickoff.md` §0b point three.
+# ~21.7 ns) and therefore distorts every phase SHARE — `docs/archive/part81-kickoff.md` §0b point three.
 if [ "${PROFILE:-1}" = "1" ]; then
     echo
     echo "=== the profiler pair: record ns/draw, the direct evidence"

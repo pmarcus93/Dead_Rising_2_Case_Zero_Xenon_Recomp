@@ -35,7 +35,7 @@
 # prop command and its lookup CENSUS) and CZ_COOP_POOL_CENSUS_MS (which instance names
 # name more than one live prop). The two lines the whole issue now turns on are
 # `[place] STATE 34 ... ctx+0x10 = N` and
-# `[place] PROPFIND ... N live pool entries match`; docs/coop-part10-kickoff.md §1 says
+# `[place] PROPFIND ... N live pool entries match`; docs/archive/coop-part10-kickoff.md §1 says
 # what each value means. PLACE_FIX=1 arms the candidate fix, PLACE_FIX=2 observes only.
 #
 # WHAT THIS SCRIPT STILL CANNOT DO: place a bike part. Both Chucks are driven by

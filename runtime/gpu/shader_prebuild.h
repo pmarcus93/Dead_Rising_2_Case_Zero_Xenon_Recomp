@@ -7,7 +7,7 @@
 // 25 parts and eleven operator sessions — and **zero usable vertex shaders** AS IS (the
 // title patches vertex fetch instructions at bind time). Part 102 added the vertex pass:
 // 102 of 104 runtime vertex shaders are a disc template plus a 2-32 dword patch, and
-// `vs_recipes.bin` carries those patches (docs/part102-no-popin-plan.md). This pass reads `data/shaders/deadrisingprologue-ps.big`, decodes each
+// `vs_recipes.bin` carries those patches (docs/archive/part102-no-popin-plan.md). This pass reads `data/shaders/deadrisingprologue-ps.big`, decodes each
 // `.po` object's microcode (D.1's container rule: start = u32@0x04 + u32@(u32@0x18),
 // the tail of the object), and translates every shader the cache does not already hold
 // through the same in-process pipeline the D.2 gate proved byte-identical to the

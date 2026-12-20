@@ -428,7 +428,7 @@ void GraphicsInterruptPump()
     // off the CPU — 10-18% of the wall clock in the `pump` line — while the title's Draw
     // Thread spins on our read pointer at 93% of a core waiting for exactly the progress
     // that sleep is deferring (finding 38, and part 51 §item 0 for the profile). Nothing
-    // in the frame-time budget of `docs/perf-plan-part50.md` accounts for it, because
+    // in the frame-time budget of `docs/archive/perf-plan-part50.md` accounts for it, because
     // every item there makes the pump's WORK smaller and this is not work.
     //
     // **100 us IS NOW THE DEFAULT**, measured rather than assumed, and the campaign that

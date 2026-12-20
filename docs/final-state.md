@@ -6,6 +6,47 @@ anyone who picks it up. It says what was shipped, what is open (with where each 
 item's record lives), what you need in order to build, and what will not exist for you
 any more. Everything else in `docs/` is the working record that this file points into.
 
+## 0. Fork state (December 2026)
+
+This repository is now a fork (`pmarcus93`) of the original port, continued for macOS on
+Apple Silicon. There is no release after v1.1.3 yet; everything below is on `master`.
+`docs/macos-build-setup.md` is the per-change record with every measurement, and
+`docs/open-items.md` opens with the audited list of what is still open.
+
+What changed since v1.1.3:
+
+- **The macOS idle freeze (open item 0zk) is fixed** (`e9e0766`). The pump walked the
+  ring to the write-pointer mirror, which is safe only under x86 TSO; on arm64 it now
+  reads CP_RB_WPTR with an acquire.
+- **macOS frame time.** The fence wait parks on `os_sync_wait_on_address`; MoltenVK
+  encodes on its own queue; three frames in flight; parallel-record chunks of 2048; the
+  frame command buffer resets on a helper thread; the stream store mirror is off on
+  unified memory. On an M4 Pro the crowd runs at ~8 ms a frame (see
+  `perf-plan-macos-cz-draw.md` for the cz-draw items).
+- **macOS presentation and settings.** VSync off presents IMMEDIATE; a high-DPI window;
+  MetalFX spatial upscaling (a settings row, OFF / ON); present pacing at a capped frame
+  rate; a standard resolution list; WINDOW and FULLSCREEN display modes; a MAC SETTINGS
+  panel; the `.app` has an icon and loads only its own MoltenVK.
+- **All platforms.** The recompiler keeps non-argument and non-volatile registers as
+  locals (`register-locals.md`); XenonRecomp patch 0016 emits a function's fall-through
+  as a tail call, closing open item 0zm (memset's last bytes); the launcher and progress
+  window draw at the display's pixel density and the game opens on the launcher's
+  display; the settings panel no longer steps twice on one press; the fall guard reads
+  the clock on 1 firing in 64; the mouse camera captures the right object;
+  `CZ_SETTINGS_FILE` selects another settings file.
+- **Issue #21 (a held crowbar showing other objects' textures), fixed in-tree and not yet
+  confirmed in play:** a failed texture build no longer hands a live bindless slot to the
+  next texture (`CZ_VK_NO_TEX_LRU=1` is the slot-recycling control), and a
+  block-compressed fetch is never served from a resolve snapshot
+  (`CZ_VK_SNAPSHOT_ANY_FORMAT=1` the control). `instruments.md` has both records.
+- **Windows build:** XenonRecomp must be configured with the DLL C runtime
+  (`windows-build-setup.md`).
+- **Docs:** 163 superseded hand-offs and executed plans moved to `docs/archive/`;
+  `CLAUDE.md` was rewritten as a short guide.
+
+Changes to §3 below: the macOS freeze is closed; the M1 frame rate was never
+re-measured (the fork's hardware is an M4 Pro).
+
 ## 1. What shipped
 
 **v1.1.3 is the last release.** Tag `v1.1.3` = `b3895ad` (WORLD DETAIL default rebuild).
@@ -31,7 +72,7 @@ ultrawide, keyboard and mouse, MSAA, the three v1.1.3 detail settings.
 
 1. **Your own copy of the game** (the 825 MB XBLA package). Nothing in this repository
    is game data; see `README.md`.
-2. **The patched recompilers.** `patches/README.md`: the 14 XenonRecomp and 23
+2. **The patched recompilers.** `patches/README.md`: the 16 XenonRecomp and 23
    XenosRecomp patches, exported from the maintainer's checkouts, with the upstream base
    commit each applies to. Without them the generated code and the shaders are wrong.
 3. **XenonLive and XenonLive_Launcher** (both public: `wivi514/XenonLive`,
@@ -52,7 +93,7 @@ number.
 
 | item | state | record |
 |---|---|---|
-| macOS freezes after ~15 min left idle (sound continues, 0 fps); ~40 fps on an M1 | open, never profiled on the release build | `open-items.md` 0zk, `macos-build-setup.md`, issue #7 |
+| ~~macOS freezes after ~15 min left idle~~; ~40 fps on an M1 | **freeze fixed on master (`e9e0766`, 2026-10-19), in no release yet**; the M1 frame rate was never re-measured (an M4 Pro runs the crowd at ~8 ms) | `open-items.md` 0zk, `macos-build-setup.md`, issue #7 |
 | macOS is not notarised | players must run `xattr -dr com.apple.quarantine` once, or the app is translocated and cannot find `assets/` | `release-notes-v1.1.3.md`, `release-plan.md` C.4, issue #8 |
 | the "LAS VEGAS 46" sign shows holes while the camera moves | parked; 11 arms refuted; next step a draw-ID F9 of a bad frame | `las-vegas-sign-holes.md`, `open-items.md` 0zj, issue #6 |
 | rooftop props / sign lettering pop at streaming boundaries | open, never compared at WORLD DETAIL 1.0 | `lod-and-quality-options.md` §5, `open-items.md` 0zi, GitHub issue #5 |
@@ -63,7 +104,7 @@ number.
 | the texture memo + scoped zero bundle (ON since `1b14044`) never had its 10-minute soak | owed; `CZ_VK_NO_TEXMEMO=1` / `CZ_VK_FULL_SHARED_ZERO=1` are the first bisection for any wrong texture or wrong vertices | `perf-plan-part122.md`, issue #10 |
 | co-op: a guest who arrives dressed but unloaded is repaired after the fact; nothing upstream asks for his files | backstop shipped, cure open | `coop-plan.md` Part 13, `open-items.md` 0ze, issue #11 |
 | co-op: joining a friend through the title's own path | parked, two title bugs deep | `coop-plan.md` Part 7, `open-items.md` 0zb, issue #12 |
-| the pawnshop wheel respawns after being taken | happens in single player too; believed the title's own, unchecked on a real 360 | `coop-part14-kickoff.md` §1, issue #13 |
+| the pawnshop wheel respawns after being taken | happens in single player too; believed the title's own, unchecked on a real 360 | `archive/coop-part14-kickoff.md` §1, issue #13 |
 | loud audio after ~40 minutes (one player report) | parked | `open-items.md` 0za, issue #14 |
 | 21:9: the watch screen and the slot machines are pillarboxed (16:9 with black side bars) | reported by eye 2026-10-14, not investigated | issue #18 |
 | 21:9 HUD anchoring | parked on branch `hud-anchor-wip` | that branch (on GitHub), issue #15 |
@@ -86,6 +127,7 @@ number.
 - Commit `5117597` pushed ~233 MB of `dist-steamdeck` build output into this public
   repository's history. It was untracked in `8917e8e`; removing the blobs needs a
   history rewrite, which was the maintainer's call and was not made.
-- `CLAUDE.md` is the development journal and is long; its first section now says the
-  project ended. The numbered ledgers (`xenia-capture-analysis.md`, `gotchas.md`) and
-  `open-items.md` are the parts worth reading first.
+- `CLAUDE.md` was the development journal (154 KB); on 2026-12-19 it was rewritten as a
+  short project guide, and the journal's per-session record is `port-history.md`. The
+  numbered ledgers (`xenia-capture-analysis.md`, `gotchas.md`) and `open-items.md` are
+  the parts worth reading first.

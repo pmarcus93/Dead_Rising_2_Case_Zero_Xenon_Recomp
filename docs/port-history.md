@@ -331,7 +331,7 @@ binary available in the same build as the control arm for every claim below.
 **ARCHITECTURE PIVOT DECIDED (2026-08-06, operator's call): the renderer moves to a
 D3D TRANSLATION LAYER in UnleashedRecomp's architecture** — hook the title's
 statically-linked XDK D3D functions, never touch the ring. **THE NEXT SESSION STARTS
-FROM `docs/d3d-kickoff.md`** — it carries the hand-off, the measured recon tables
+FROM `docs/archive/d3d-kickoff.md`** — it carries the hand-off, the measured recon tables
 (Present is identified: `sub_82841F00` is `D3DDevice_Swap`, the 7 ring-emit
 primitives are named, device init is two walks from CreateDevice, all 20 Vd-import
 anchors listed), the OBSERVE-then-REPLACE bring-up order, and the missed-hook
@@ -414,8 +414,8 @@ succeed, and the worker drains far MORE than the title submits (6 increments aga
 **PHASE C PART 3 (2026-08-06, session 15): the counter is negative because the command
 processor is REPLAYING the hand-off block.** Details in
 `docs/d3d-translation-plan.md` §"Phase C part 3"; hand-off in
-`docs/d3d-phase-c4-kickoff.md` (superseded by
-`docs/d3d-phase-c5-kickoff.md`).
+`docs/archive/d3d-phase-c4-kickoff.md` (superseded by
+`docs/archive/d3d-phase-c5-kickoff.md`).
 
 `CZ_PM4_MEM_WATCH` pointed at the ISR mirror's callback slot counts **8,152,069 writes
 in 200 s** — `8284AAD0` armed 2,717,263 times and poisoned 4,076,035 — while the guest
@@ -492,7 +492,7 @@ packets walked. Deepest file: #63 `prologue_z01.big` (control) / #60 `models\zom
 **PHASE C PART 5 (2026-08-06, session 17): the missing CPU side of the hand-off was a
 DISPLAY CONTROLLER, and the brake now works.** Details in
 `docs/d3d-translation-plan.md` §"Phase C part 5"; hand-off in
-`docs/d3d-phase-c6-kickoff.md`.
+`docs/archive/d3d-phase-c6-kickoff.md`.
 
 Part 4's question — who writes the zero the hand-off block's `WAIT_REG_MEM` waits for —
 is answered, and the answer is nowhere near the ring. `CZ_PM4_MEM_WATCH=BBF39464` on a
@@ -663,7 +663,7 @@ Gates unchanged: `--smoke` OK; the control arm reaches `#83 cinezombie.big`;
 **PHASE C PART 9 (2026-08-06/07, session 21): the title screen is TWO screens, and four
 defects sat between the 3D one and the display.** Details in `docs/phase5-notes.md`
 §§6s-6u and `docs/d3d-translation-plan.md` §"Phase C part 9"; hand-off in
-`docs/d3d-phase-c10-kickoff.md`.
+`docs/archive/d3d-phase-c10-kickoff.md`.
 
 Part 8 handed over "the 3D background and the DEAD RISING 2 wordmark are black on BOTH
 arms" as a phase-5 renderer gap. Measuring all 32 dumped frames of a boot rather than
@@ -703,7 +703,7 @@ instrument that made 3 and 4 diagnosable is `CZ_VK_NO_DEPTH_TEST=1` (gotcha 173)
 
 **PHASE C PART 11 (2026-08-07, session 23): THE RIGHT TILE IS FIXED, AND IT WAS A
 PACKET WE NEVER ANSWERED.** `docs/phase5-notes.md` §6x; hand-off in
-`docs/d3d-phase-c12-kickoff.md`. The open item below and part 10's whole explanation of
+`docs/archive/d3d-phase-c12-kickoff.md`. The open item below and part 10's whole explanation of
 it are superseded — read §6x before either.
 
 `EVENT_WRITE_EXT` with event `0x1A` is the Xenos **screen extent query**: the GPU writes
@@ -760,7 +760,7 @@ subtracted from a comparison (gotcha 162).
 
 **PHASE C PART 12 (2026-08-07, session 24): the menu panels, localised — and the dead
 ISR code deleted.** `docs/phase5-notes.md` §6aa; hand-off in
-`docs/d3d-phase-c13-kickoff.md`.
+`docs/archive/d3d-phase-c13-kickoff.md`.
 
 Part 11 handed over "three black panels and malformed label text on the new-game
 screen", newly reachable headless via `CZ_FAKE_PRESS_SEQ=START,A,A`. Both are now
@@ -801,7 +801,7 @@ implemented** (the count was a hardcoded 4).
 **PHASE C PART 13 (2026-08-07, session 25): the UI's whole text layer was ONE run
 repeated, and the crash 53 files deep was the title's own ASSERTION.**
 `docs/phase5-notes.md` §§6ab-6ad and `docs/phase3-notes.md` **finding 50**; hand-off in
-`docs/d3d-phase-c14-kickoff.md`.
+`docs/archive/d3d-phase-c14-kickoff.md`.
 
 Part 13's list was the two menu defects then the picture; the item listed LAST as a
 frontier turned out to be the biggest thing in the session.
@@ -903,7 +903,7 @@ contain the third and fourth.
 
 **PHASE C PART 15 (2026-08-07, session 27): the prologue's black screen was THREE
 defects and only two were ours — the renderer draws the prologue.**
-`docs/phase5-notes.md` §§6af-6ag; hand-off in `docs/d3d-phase-c16-kickoff.md`.
+`docs/phase5-notes.md` §§6af-6ag; hand-off in `docs/archive/d3d-phase-c16-kickoff.md`.
 
 Part 14 handed over "a live pass with live inputs produces black, the same SHAPE as
 §6s". It is a stack, and the bottom of it belongs to the guest:
@@ -958,7 +958,7 @@ delta, which part 14's own rule says to declare.
 
 **PHASE C PART 16 (2026-08-07, session 28): four wrong answers removed from the
 prologue, and part 15's own conclusion confirmed.** `docs/phase5-notes.md` §6ah;
-hand-off in `docs/d3d-phase-c17-kickoff.md`. This session is mostly **negative
+hand-off in `docs/archive/d3d-phase-c17-kickoff.md`. This session is mostly **negative
 results** — each cost a build and a run, each has a same-binary arm behind it, and
 that is what stops the next session paying for them again.
 
@@ -1055,7 +1055,7 @@ item 6 below, at last visible somewhere it cannot hide.
 
 **PHASE C PART 17 (2026-08-08, session 29): the world is reachable headless, the frame
 is PROFILED, and the renderer is not where it goes.** Hand-off in
-`docs/d3d-phase-c18-kickoff.md`.
+`docs/archive/d3d-phase-c18-kickoff.md`.
 
 * **Analog sticks in the synthetic-input arm.** `LSUP/LSDOWN/LSLEFT/LSRIGHT` walk Chuck,
   `RSUP/RSDOWN/RSLEFT/RSRIGHT` aim the camera; a stick entry HOLDS for its interval where
@@ -1097,7 +1097,7 @@ is PROFILED, and the renderer is not where it goes.** Hand-off in
 **PHASE C PART 18 (2026-08-08, session 30): the frame rate was 11.8 fps because the
 graphics pump was ASLEEP for 57% of every frame — it is ~29 fps now, and no work was
 deleted.** `docs/phase5-notes.md` §§6aj-6am; the plan executed is
-`docs/perf-plan-overnight.md`.
+`docs/archive/perf-plan-overnight.md`.
 
 Its §1 said to attribute the 58% that `CZ_VK_PROFILE` calls `outside` before optimising
 anything, on the grounds that it contains four different investigations. It contains
@@ -1139,7 +1139,7 @@ results:
   ordinary frame, ~3% of a crowd — and recorded as small.
 * **A crowd frame is now 75% our own CPU**, in two roughly equal halves: renderer draw
   path 21.4 ms and PM4 walk 11.0 ms, both linear in the draw count, neither ever
-  optimised. **`docs/perf-cpu-plan.md` is the plan**, and its item 0 blocks the rest —
+  optimised. **`docs/archive/perf-cpu-plan.md` is the plan**, and its item 0 blocks the rest —
   the headless recipe cannot reach a crowd, so every A/B would run against the vblank
   cap where a CPU saving measures as exactly zero.
 
@@ -1231,7 +1231,7 @@ superseded by the overnight session before this one started.
   what caches the "no". **What is still not known is whether the title's save completes**
   — no headless recipe reaches a save point — but every file operation off `game:`/`d:`
   is now logged uncapped, so the printer can no longer be the reason for a silence.
-* **`docs/perf-cpu-plan.md` item 0 is CLOSED: the headless recipe reaches the outdoor
+* **`docs/archive/perf-cpu-plan.md` item 0 is CLOSED: the headless recipe reaches the outdoor
   world at 6,400-8,100 draws a frame**, past the operator's 6,592. One extra `B` at the
   safehouse door and alternating `LSUP` with `RSRIGHT`/`RSLEFT`. It is in `CLAUDE.md`
   beside the safehouse recipe, and it is what reproduced the black in the first place —
@@ -1260,7 +1260,7 @@ set-based A5 gate is the one that holds, and it holds.
 **PHASE C PART 20 (2026-08-08, session 32): the profiler was counting nested phases
 twice, and the CPU plan was ranked on the result.**
 
-The session began where `d3d-phase-c19-kickoff.md` points — `docs/perf-cpu-plan.md`,
+The session began where `d3d-phase-c19-kickoff.md` points — `docs/archive/perf-cpu-plan.md`,
 "now fully runnable and the biggest single item" — and the kickoff's own warning is what
 it found: **re-measure before optimising.** Not because the numbers were stale, but
 because they were wrong.
@@ -1754,7 +1754,7 @@ does not perturb its subject. Nothing outside `runtime/cpu` and `tools/` changed
 ## Phase A/V (2026-08-11) — the game makes sound, and the prologue cinematic was
 ## waiting for it
 
-`docs/phase-av-notes.md` is the full record; `docs/phase-av-plan.md` is the plan it
+`docs/phase-av-notes.md` is the full record; `docs/archive/phase-av-plan.md` is the plan it
 executed, now annotated with what the plan got wrong.
 
 **One fix closed two operator requests.** The plan's §2 said the two subsystems might turn
@@ -1907,7 +1907,7 @@ liveness dependency with its subject.
 
 Two operator requests, in the order they arrived.
 
-**1. A plan for audio and cinematics — `docs/phase-av-plan.md`.** Planned as ONE part
+**1. A plan for audio and cinematics — `docs/archive/phase-av-plan.md`.** Planned as ONE part
 because the assets say the two subsystems are coupled: a cinematic script carries
 `cCineAudioEvent audio_stream` with `AudioEventName = "sync:39791"`, and our audio path
 completes nothing, so a scene gated on an audio event that never finishes is a black
@@ -2623,7 +2623,7 @@ census records):
   the validated lean variant (rolling memory window + streamed CSV,
   byte-identical on B1) lives in `~/DR2CZ-troubleshooting/part44/`, and a
   multi-GB CSV must never target /tmp (the tmpfs filled mid-run and every
-  shell command "died" until space was freed). **`docs/part45-kickoff.md` is
+  shell command "died" until space was freed). **`docs/archive/part45-kickoff.md` is
   the LIVE hand-off**; the sledgehammer-pickup FREEZE (signal-15, next
   operator session carries `CZ_WAIT_TRACE=1`) is the top item.
 
@@ -2651,7 +2651,7 @@ Where the port was, as of 2026-08-10 (phase C part 28):
 Where the port was, as of 2026-08-11 (phase A/V):
 
 * **THE GAME MAKES SOUND, AND THE PROLOGUE CINEMATIC PLAYS.** Both from one fix.
-  `docs/phase-av-notes.md`; the plan it executed is `docs/phase-av-plan.md`.
+  `docs/phase-av-notes.md`; the plan it executed is `docs/archive/phase-av-plan.md`.
   The XMA decoder is `runtime/audio/xma_decoder.cpp` (ffmpeg, lifted from Fable 2) driven
   by a context walk in `kernel/audio.cpp`; output is `runtime/audio/audio_out.cpp` (SDL).
   **The defect underneath was one address**: the XMA context's buffer pointers are
@@ -2861,7 +2861,7 @@ Where the port was, as of 2026-08-12 (part 35):
   (gotcha 286): trace the WRITER** — and the oracle arrived the same night:
   **`Xenia logs/R3_world/`**, four frame-locked single-frame traces at exactly the
   four defect sites, hardware clean at every one, each trace carrying the bytes the
-  sheets SHOULD hold. `docs/phase5-notes.md` §6bi; `docs/part35-kickoff.md` is the
+  sheets SHOULD hold. `docs/phase5-notes.md` §6bi; `docs/archive/part35-kickoff.md` is the
   LIVE hand-off.
 * **Item 3d (NPC part meshes) is CLOSED** — Dick renders whole on two binaries; the
   missing parts were the shader-cache gap, exactly as the item's re-test note
@@ -2887,7 +2887,7 @@ Where the port was, as of 2026-08-12 (part 36, first half):
   content absent from hardware's frame), with the blotched-draw identification as
   step one and hardware's 16 small colour resolves (never in our resolve set;
   resolve write-back still unimplemented) as the standing lead for the remaining
-  sub-defects. `docs/phase5-notes.md` §6bj; **`docs/part36-kickoff.md` is the LIVE
+  sub-defects. `docs/phase5-notes.md` §6bj; **`docs/archive/part36-kickoff.md` is the LIVE
   hand-off.** Content-match census: 226 of 459 blotch-frame textures byte-identical
   to hardware's frame; the unmatched are unadjudicated, not suspects (gotcha 288).
 
@@ -2909,7 +2909,7 @@ Where the port was, as of 2026-08-12 (part 36, second half — the reproducibili
   input-polling thread has it — gotcha 289), fixed by hooking the accessor itself; but
   the actor's position fields are OUTPUTS the engine rewrites every frame (gotcha 290),
   so the working placement path is DebugJump's own spawn code, not `setplayerpos`.
-  `docs/phase5-notes.md` §6bk-§6bn; **`docs/part37-kickoff.md` is the LIVE hand-off.**
+  `docs/phase5-notes.md` §6bk-§6bn; **`docs/archive/part37-kickoff.md` is the LIVE hand-off.**
 
 Where the port was, as of 2026-08-12 (part 37 — the striped-material class is solved):
 
@@ -2926,7 +2926,7 @@ Where the port was, as of 2026-08-12 (part 37 — the striped-material class is 
   blotch site IS the Case 0-2 DebugJump spawn, so the whole loop ran headlessly.
   `docs/phase5-notes.md` §6bo; gotchas 291 (identify draws by CONTENT, not vertex
   count) and 292 (model the full state chain before adding a runtime correction).
-  **`docs/part38-kickoff.md` is the LIVE hand-off.**
+  **`docs/archive/part38-kickoff.md` is the LIVE hand-off.**
 
 Where the port was, as of 2026-08-12 (part 38 — the operator evening: the random-texture
 class fixed, two defects cornered with hardware ground truth):
@@ -2950,7 +2950,7 @@ class fixed, two defects cornered with hardware ground truth):
   fully textured buildings at every distance. Eight paired oracles for the fix.
 * Window-close now dumps the renderer counters (gotcha 294 — a whole session's
   census was lost to the one exit path a human actually uses).
-* **`docs/part39-kickoff.md` is the LIVE hand-off.**
+* **`docs/archive/part39-kickoff.md` is the LIVE hand-off.**
 
 Where the port was, as of 2026-08-12 (part 39 — the mip chain, an input the renderer
 declared and then discarded for the whole of phase 5):
@@ -2984,7 +2984,7 @@ declared and then discarded for the whole of phase 5):
   hardware enables neither the alpha test nor **ALPHA-TO-MASK**. Do not build the
   emulation. The item now needs one round-5 trace **standing at a shard tree**.
 * SIGTERM/SIGINT dump the renderer counters — gotcha 294's headless twin (gotcha 297).
-* **`docs/part40-kickoff.md` is the LIVE hand-off.**
+* **`docs/archive/part40-kickoff.md` is the LIVE hand-off.**
 
 Where the port was, as of 2026-08-13 (part 40 — the shard trees SOLVED, and the cause
 was one wrong register index):
@@ -3018,7 +3018,7 @@ was one wrong register index):
   and EQUAL@1.0 emulated exactly (ref - 1/512; the shadow-caster cutout, 174 draws,
   which was blacking canopy interiors). A2M-without-test stays counted; EQUAL below
   ref 1.0 stays counted.
-* **THE FAR FIELD IS THE OPEN FRONT, and `docs/part41-kickoff.md` is THE DISTANCE
+* **THE FAR FIELD IS THE OPEN FRONT, and `docs/archive/part41-kickoff.md` is THE DISTANCE
   PLAN and the LIVE hand-off**: anisotropic filtering (never enabled), the packed mip
   tail (still declined), item 00i's streaming pop (now pairable against the 81-capture
   ~1 m-spaced operator walk in `~/DR2CZ-troubleshooting/part40-operator/verify/`),
@@ -3047,7 +3047,7 @@ samplers and the packed mip tail, both default):
   302 mostly-empty — everything underived still declines and counts).
   `CZ_VK_NO_MIP_TAIL=1` is the tail-only part-39/40 arm. Era statistics unresolved
   (like the chain itself in part 39); justified on correctness.
-* **`docs/part41-kickoff.md` remains the LIVE plan** — items still open: the
+* **`docs/archive/part41-kickoff.md` remains the LIVE plan** — items still open: the
   operator's far-field verdict (their mandate started this part), 00i pairing on
   the 81-capture walk (item 3), A2M dither at distance (item 4), clamp modes /
   edge fringes (item 5 + 1b's clamp half). `docs/phase5-notes.md` §6bt is the full
@@ -3068,7 +3068,7 @@ complaint is LOCATED: it is the DoF COMPOSITE, and the scene under it is sharp):
   saturates the game's own CoC formula by ~50 m; hardware runs the SAME shader,
   constants and depth format yet stays legible at 40-60 m — **that compensating
   term is UNLOCATED and blocks any fix** (do not clamp CoC; name the term).
-  `docs/part42-kickoff.md` is the LIVE hand-off; §6bu the full anatomy, including
+  `docs/archive/part42-kickoff.md` is the LIVE hand-off; §6bu the full anatomy, including
   the retraction of an hour of arithmetic done on a memory record that turned out
   to be the previous frame's PICTURE (gotcha 311 — 280's second disguise).
 * One certain sub-defect either way: the DoF gather reads depth AS 8_8_8_8 bytes
@@ -3090,7 +3090,7 @@ PROMOTION-DENIAL defect, and the DoF "hardware contradiction" mostly dissolved):
   loads zones 1/2/3/7 as LOD at the spawn where hardware's street is fully
   textured. `ForceLODTexForStreamingWorld` refuted by a live read (0x82A57BD7=0).
   Next: the branch that picks the filename, then fix ITS INPUT (never the
-  branch). **`docs/part43-kickoff.md` is the LIVE hand-off.**
+  branch). **`docs/archive/part43-kickoff.md` is the LIVE hand-off.**
 * **ITEM 0u IS DOWNGRADED — the composite behaves as designed on BOTH platforms.**
   Our constants match hardware's to the digit (`CZ_VK_PSBIND_PC` — the
   instrument already existed); the worked alpha math gives ~95% blur at 50 m on
@@ -3129,7 +3129,7 @@ fully named, OUR EXECUTION OF IT IS CORRECT, and item 00i waits on capture R5):
   no patching): flat street → 00i collapses to a state-comparison artifact;
   full street → suspects in order: volume skip-bits, volume data, an unfound
   reload path. **Build no fix before R5** (gotcha 5 — every candidate fakes
-  the decision). (Its hand-off is superseded: `docs/part45-kickoff.md` is
+  the decision). (Its hand-off is superseded: `docs/archive/part45-kickoff.md` is
   the LIVE one.)
 * Instrument-log gotcha paid for: the probe's first version printed a
   directory object as %s, salted the log with NULs, and plain grep read the
@@ -3147,7 +3147,7 @@ Where the port was MID-PART-46 (superseded by the block above — the operator's
 taken as far as measurement goes: **THE TREE SHARDS ARE MISSING ALPHA-TO-MASK
 COVERAGE** (demonstrated by an arm, three byte-identical null controls, and a
 repro that now needs no operator), and **THE REPORTED PERFORMANCE REGRESSION IS
-NOT REPRODUCED BY ANY OF THE THREE NAMED SUSPECTS**. `docs/part47-kickoff.md` is
+NOT REPRODUCED BY ANY OF THE THREE NAMED SUSPECTS**. `docs/archive/part47-kickoff.md` is
 the LIVE hand-off.):
 
 * **ITEM 0t, THE TREES: the shards are missing ALPHA-TO-MASK coverage, and the
@@ -3226,7 +3226,7 @@ MIP-SELECTION OVERSHOOT; the part-43 menu reframe is retracted):
   bound constants in R4_04; filters/aniso equal, aniso engaged). The new
   `CZ_VK_MIP_TINT=1` paints each uploaded level a code color and shows L1 at
   two meters, L2 at ten, the spawn fence at L2 where texel math says 0.5.
-  **`docs/part45-kickoff.md` step 0 is the hunt**: draw-ID the wall at the
+  **`docs/archive/part45-kickoff.md` step 0 is the hunt**: draw-ID the wall at the
   matched pose, compute hardware's implied LOD from R4_04's vertex streams,
   audit the scene pass's derivative environment (MSAA window-scale,
   §6bf/§6bh). The menu retraction and the level-machine reverse-engineering
@@ -3242,7 +3242,7 @@ the file keeps only the live part and one part back. Unedited.
 Where the port WAS, as of 2026-08-15 (part 45 — the white-surface / flat-prop class
 SOLVED at its root: our own synth tool was dropping PS interpolants after PARTIAL
 register writes; 217 of 333 pixel shaders sampled their diffuse at ONE TEXEL.
-**`docs/part46-kickoff.md` is the LIVE hand-off and the operator has set part
+**`docs/archive/part46-kickoff.md` is the LIVE hand-off and the operator has set part
 46's order: TREES first, then the PERFORMANCE REGRESSION they report from the
 last few days' fixes.**):
 
@@ -3316,7 +3316,7 @@ last few days' fixes.**):
   sampler terms are exonerated and the residual +1..2-octave global shift has
   no named cause — **but it no longer has a visible symptom either**, so the
   first move on it is re-running part 44's decisive `CZ_VK_NO_MIPS=1` arm on
-  the FIXED cache before quoting that result again. `docs/part46-kickoff.md`
+  the FIXED cache before quoting that result again. `docs/archive/part46-kickoff.md`
   is the LIVE hand-off.
 
 ## Per-part status blocks moved out of CLAUDE.md in part 51 (parts 46-49)
@@ -3328,8 +3328,8 @@ which block is current (gotcha 13, the same defect as a stale LIVE pointer).
 
 Where the port WAS, as of 2026-08-16 (part 49 CLOSED — **THE 30 fps CAP IS GONE AND IT
 WAS THE TITLE'S OWN SETTING ALL ALONG.** The operator has played the whole map at
-`CZ_FPS_CAP=60`. ~~`docs/part50-kickoff.md` is the LIVE hand-off~~ — superseded by
-`part51-kickoff.md`; `docs/perf-plan-part50.md` is still the live plan, built on that lap
+`CZ_FPS_CAP=60`. ~~`docs/archive/part50-kickoff.md` is the LIVE hand-off~~ — superseded by
+`part51-kickoff.md`; `docs/archive/perf-plan-part50.md` is still the live plan, built on that lap
 — **but every frame-time number in that lap is inflated 8-18% by the profiler that
 recorded it, so the fps figures below are LOWER than what the operator actually played;
 see part 50 above**):
@@ -3370,7 +3370,7 @@ see part 50 above**):
 
 Where the port WAS, as of 2026-08-16 (part 48 CLOSED — **THE PERFORMANCE TARGET IS MET
 ON THE OPERATOR'S OWN MACHINE**: 33.6 ms and 29.8 fps at the spot they name as worst,
-against the 33 ms the plan set, with no staleness reported. **`docs/part49-kickoff.md`
+against the 33 ms the plan set, with no staleness reported. **`docs/archive/part49-kickoff.md`
 is the LIVE hand-off**, and its first action is a QUESTION — the standing "performance
 is the most important" instruction has been satisfied and should not be assumed to
 still hold):
@@ -3408,8 +3408,8 @@ still hold):
 
 Where the port WAS, as of 2026-08-16 (part 47 CLOSED — the PERFORMANCE work executed
 and **CONFIRMED BY THE OPERATOR ON THEIR OWN MACHINE**: 64.1 -> 42.8 ms, 15.6 -> 23.4
-fps at matched draws, with the picture unchanged. `docs/part48-kickoff.md` was the
-hand-off and `docs/perf-plan-part48.md` the performance plan, built on
+fps at matched draws, with the picture unchanged. `docs/archive/part48-kickoff.md` was the
+hand-off and `docs/archive/perf-plan-part48.md` the performance plan, built on
 their frame rather than on the headless route):
 
 * **THE OPERATOR'S OWN TWO-ARM A/B IS THE HEADLINE.** One binary, their route,
@@ -3529,7 +3529,7 @@ operator's own profiled frame):
   hardware's own traces — and our EDRAM stand-in is not at sample resolution. The
   operator's near-matched A/B: isolated-pixel share **0.71% (mode 1) vs 4.17%
   (mode 2)**, hardware 0.00%. §6ca + addendum, §6cc, open item 0t, gotchas 317-319.
-* **THE PERFORMANCE PLAN IS `docs/perf-plan-part47.md`**, written against the
+* **THE PERFORMANCE PLAN IS `docs/archive/perf-plan-part47.md`**, written against the
   operator's own frame — **61.7 ms at 7,231 draws, target 33 ms** (the 360 shipped
   this at 30 fps). Budget: **textures 26.5 ms, PM4 walk 14.2, record 10.9**, GPU
   34% utilised with `submit.gpu` 0.0, i.e. a pure CPU problem. **The headline is
@@ -3561,8 +3561,8 @@ was dismantled.
 
 Where the port WAS, as of 2026-08-16 (part 50 CLOSED — **THE PLAN'S TOP TWO ITEMS WERE
 BOTH REPRICED BY THE MEASUREMENT THAT PRECEDED THEM, AND ONE OF THEM WAS THE PROFILER
-MEASURING ITSELF.** ~~`docs/part51-kickoff.md` is the LIVE hand-off~~ — superseded by
-`part52-kickoff.md`; `docs/perf-plan-part50.md` is still the live plan, but **read
+MEASURING ITSELF.** ~~`docs/archive/part51-kickoff.md` is the LIVE hand-off~~ — superseded by
+`part52-kickoff.md`; `docs/archive/perf-plan-part50.md` is still the live plan, but **read
 `phase5-notes.md` §6cg BEFORE it** — §6cg retires two of its items and corrects every
 number in its budget):
 
@@ -3636,7 +3636,7 @@ number in its budget):
 Where the port WAS, as of 2026-08-16 (part 51 CLOSED — **THE BUSIEST THREAD IN THE
 PROCESS IS NOT THE GAME SIMULATING, IT IS THE GAME WAITING FOR US — and the largest item
 in the plan is dead while the largest item in the frame was never in the plan.**
-~~`docs/part52-kickoff.md` is the LIVE hand-off~~ — superseded by `part53-kickoff.md`;
+~~`docs/archive/part52-kickoff.md` is the LIVE hand-off~~ — superseded by `part53-kickoff.md`;
 read `phase5-notes.md` §6ch):
 
 * **ITEM 0 IS ANSWERED AND IT INVERTS THE WORRY THAT OPENED THE PART.** Part 50 found a
@@ -3724,7 +3724,7 @@ Where the port WAS, as of 2026-08-17 (part 52 CLOSED — **FOUR ITEMS SHIPPED AN
 MAKE ONE THREAD SMALLER; NOT ONE LINE OF WORK MOVED ONTO ANOTHER CORE, WHICH IS PART 53'S
 JOB. The plan's own verify arm refuted the plan's own fix, and the operator found the
 place to measure from — a three-minute soak at 7,200-8,562 draws that is NOT at the frame
-cap.** ~~`docs/part53-kickoff.md` is the LIVE hand-off~~ — superseded by
+cap.** ~~`docs/archive/part53-kickoff.md` is the LIVE hand-off~~ — superseded by
 `part54-kickoff.md`; `perf-plan-part52.md` is still the live plan and its §9b records what
 part 52 corrected in it; read `phase5-notes.md` §6ci, and **§6ci §5c before planning any
 frame-time measurement**):
@@ -3859,7 +3859,7 @@ EVER MOVED OFF THE PUMP THREAD. Both content guards now fold on four workers a f
 ahead: `GuardFold` 25.87% -> 0.86% of the pump, the thread 63.4% -> 50.3% of a core, frame
 time −12.5% against a null of +0.1%. And the first item whose BILL had to be measured as
 carefully as its benefit — 33.2 points of core appeared on the workers where 13.1 left the
-pump.** ~~`docs/part54-kickoff.md` is the LIVE hand-off~~ — superseded by
+pump.** ~~`docs/archive/part54-kickoff.md` is the LIVE hand-off~~ — superseded by
 `part55-kickoff.md`; `perf-plan-part52.md` is still the
 live plan and **its §9c records what part 53 established in it**; read `phase5-notes.md`
 §6cj, and **§6ci §5c before planning any frame-time measurement**):
@@ -4009,7 +4009,7 @@ Where the port is, as of 2026-08-18 (part 54 CLOSED — **THE PRESENT WAS COPYIN
 THREE TIMES AND ONE OF THOSE COPIES HAD NEVER BEEN MEASURED, BECAUSE IT ONLY EXISTS WITH A
 WINDOW AND EVERY PERFORMANCE RUN HERE IS HEADLESS. A real Vulkan swapchain takes the frame
 −8.3% at 720p and −31.4% at 1440p against a null of −0.7%/+0.0%. And the route to the
-outdoor world turned out to be winning a 150 ms race.** `docs/part55-kickoff.md` is the
+outdoor world turned out to be winning a 150 ms race.** `docs/archive/part55-kickoff.md` is the
 LIVE hand-off; `perf-plan-part52.md` is still the live plan; read `phase5-notes.md` §6ck):
 
 * **`CZ_VK_SWAPCHAIN=1` — the plan's §7 item, promoted by part 53's resolution knob and
@@ -4170,8 +4170,8 @@ MULTITHREADING AND THE BIGGEST THING ON THE CRITICAL THREAD TURNED OUT NOT TO BE
 PARALLELISABLE WORK AT ALL: a quarter of the pump thread was `std::unordered_map` and
 `std::map`. Deleting it took their frame −13%; a per-window memo on the ALU constant copy
 took another −2 to −3%; −18% in total at the load they actually play, with none of the
-plan's three parallel items built.** `docs/part56-kickoff.md` is the LIVE hand-off and its
-subject is VISUAL BUGS; **performance is parked in `docs/perf-state-parked.md`**; read
+plan's three parallel items built.** `docs/archive/part56-kickoff.md` is the LIVE hand-off and its
+subject is VISUAL BUGS; **performance is parked in `docs/archive/perf-state-parked.md`**; read
 `phase5-notes.md` §6cl):
 
 * **THE OPERATOR SET THE SUBJECT AND THE CONSTRAINT.** *"I want us to focus on making it so
@@ -4278,7 +4278,7 @@ Where the port is, as of 2026-08-19 (part 56 CLOSED — **A PICTURE SESSION DRIV
 BY OPERATOR CAPTURES. It implemented the STENCIL TEST, which this renderer had never honoured
 on ~18% of a gameplay frame's draws, and REFUTED TWO of its own hypotheses about the other
 defects. Three of the four reported defects remain open and one is now formally
-unexplained.** `docs/part57-kickoff.md` is the LIVE hand-off; performance stays parked in
+unexplained.** `docs/archive/part57-kickoff.md` is the LIVE hand-off; performance stays parked in
 `perf-state-parked.md`; the evidence is `open-items.md` 00o):
 
 * **THE STENCIL TEST IS IMPLEMENTED AND IT WAS ENTIRELY ABSENT.** `stencilTestEnable`
@@ -4372,7 +4372,7 @@ tiers).
 Where the port is, as of 2026-08-19 (part 57 CLOSED — **TWO OPERATOR SESSIONS ANSWERED ALL
 THREE PICTURE ITEMS: USER CLIP PLANES went in and the slicing doubling is FIXED, the GAS
 sign was ATTRIBUTED and its shader EXONERATED against the capture's own disassembly, and
-the decal "never issued" verdict was REVERSED by one added census field.** `docs/part58-kickoff.md`
+the decal "never issued" verdict was REVERSED by one added census field.** `docs/archive/part58-kickoff.md`
 is the LIVE hand-off; the full record is `phase5-notes.md` §6cm; per-defect state is
 `open-items.md` 00p; performance stays parked in `perf-state-parked.md`):
 
@@ -4436,7 +4436,7 @@ AND IT WAS TRIANGLE FACING. One offline derivation answered the kickoff's space 
 (there was NO space error), the operator's shift ladder closed the whole clip branch, and
 the same session's captures found the real mechanism — a stencil-masked gore quad whose
 mask our inverted front/back complemented. Operator on the fix: "Yes it is perfect now."**
-`docs/part59-kickoff.md` is the LIVE hand-off; the full record is `phase5-notes.md` §6cn;
+`docs/archive/part59-kickoff.md` is the LIVE hand-off; the full record is `phase5-notes.md` §6cn;
 per-defect state is `open-items.md` 00q; performance stays parked in
 `perf-state-parked.md`):
 
@@ -4482,7 +4482,7 @@ per-defect state is `open-items.md` 00q; performance stays parked in
 Where the port is, as of 2026-08-20 (part 59 CLOSED — **THREE THREADS, ALL LANDED IN ONE
 DAY: the owed GATE SWEEP ran all green; NIGHT RUN 1 (the operator-requested overnight
 perf campaign) answered the parked plan's owed items 1/2/4; and the operator's R6 trace
-closed the GAS-SIGN / DISTANCE CLASS the same day it was delivered.** `docs/part60-kickoff.md`
+closed the GAS-SIGN / DISTANCE CLASS the same day it was delivered.** `docs/archive/part60-kickoff.md`
 is the LIVE hand-off (subject: wake the shipped PC graphics menu); the R6 record is
 `phase5-notes.md` §6co; per-defect state is `open-items.md` 00r; performance stays parked
 in `perf-state-parked.md`, updated by Night Run 1's §6):
@@ -4508,7 +4508,7 @@ in `perf-state-parked.md`, updated by Night Run 1's §6):
   a0-indexing on only 22 VS, 0 PS). Two instrument facts with a shelf life: the
   DebugJump landing is BIMODAL (~2,500 or ~5,000+ draws per run), and the uncapped
   headless load runs the GPU at 75-85% — near the limiter — so CPU deltas read
-  compressed there. `docs/perf-nightrun1.md` is the record.
+  compressed there. `docs/archive/perf-nightrun1.md` is the record.
 * **The gate sweep (owed since part 58's default change): ALL GREEN** — E3 +0.9596
   identity, A5 exit 0 (4 permutation / 0 real), both PM4 oracles 0 disagreements, dim
   census clean, truncated=0, no-translated-shader 0. One trap recorded: a parked
@@ -4530,7 +4530,7 @@ SHELL (layout + strings present, verbs compiled out), so the menu is a HOST pane
 the game's own Options hub — five rows: Resolution (display-clamped, BOTH aspects in
 one list per the operator's morning revision — 1280x720/1680x720/2560x1440/3360x1440
 on their display, selecting sets scale+aspect for the next launch), Display Mode,
-VSync, Shadow Quality (LIVE tiers), Frame Cap (LIVE, microsecond vblank period).** `docs/part61-kickoff.md` is the LIVE hand-off (subject: the
+VSync, Shadow Quality (LIVE tiers), Frame Cap (LIVE, microsecond vblank period).** `docs/archive/part61-kickoff.md` is the LIVE hand-off (subject: the
 operator's morning verdicts); the night record is `phase5-notes.md` §6cp; gotchas
 373-375):
 
@@ -4573,7 +4573,7 @@ operator's morning verdicts); the night record is `phase5-notes.md` §6cp; gotch
   now). The operator then COMPLETED THE WHOLE GAME with CZ_SHADER_DUMP armed: cache
   440 -> 449. Owed: the shadow Low-vs-High LOOK, the clamp-fix confirmation, and
   first sight of the eight late-game shaders. **THE NEXT PLAN IS
-  `docs/rt-and-fov-plan.md`** (RT shadows/AO/lighting/GI rows + FOV slider, operator
+  `docs/archive/rt-and-fov-plan.md`** (RT shadows/AO/lighting/GI rows + FOV slider, operator
   instruction). Commit-hygiene note: items 4+5 share one commit (893749b).
 
 Where the port is, as of 2026-08-21 night (part 61 CLOSED, and **PART 62's SAME-NIGHT
@@ -4585,7 +4585,7 @@ matched the raw form (= UI + frontend). Commit 943227d recognizes both forms: th
 fov slider is COMPOSITE-ONLY (world moves, HUD pixel-static — the operator's exact
 requested scope) and 21:9 GAMEPLAY IS UNSTRETCHED FOR THE FIRST TIME (it had been
 stretched ~34% since part 60 — only the frontend was ever truly widened).**
-`docs/part62-kickoff.md` was the hand-off (superseded by part 63's close; see the block above); records `phase5-notes.md`
+`docs/archive/part62-kickoff.md` was the hand-off (superseded by part 63's close; see the block above); records `phase5-notes.md`
 §6cs (+ retractions in §6cr/§6cp), gotchas 378-rewritten/379/380):
 
 * **Two forms, cleanly split, all measured**: raw projection = ONE bit-identical
@@ -4623,7 +4623,7 @@ stretched ~34% since part 60 — only the frontend was ever truly widened).**
 
 Where the port is, as of 2026-08-21 late night (part 63 CLOSED — **RT STAGE 1, THE
 GEOMETRY CENSUS, IS DONE AND THE VERDICT IS GO FOR STAGE 2 (RT shadows), CHEAPER THAN
-THE PLAN BUDGETED.** `docs/part64-kickoff.md` is the LIVE hand-off (subject: RT stage 2 —
+THE PLAN BUDGETED.** `docs/archive/part64-kickoff.md` is the LIVE hand-off (subject: RT stage 2 —
 ray-traced shadows, LOW tier first); the record with every number is `phase5-notes.md`
 §6cu + addendum; the instrument is `CZ_VK_RT_CENSUS=1` (instruments.md); zero renderer
 changes):
@@ -4655,7 +4655,7 @@ changes):
 Where the port is, as of 2026-08-22 (part 64 CLOSED — **RT SHADOWS: ROUTE (a) WAS
 BUILT END TO END, PROVEN AS A MECHANISM, AND THEN CLOSED AS UNWORKABLE BY
 MEASUREMENT. ROUTE (b) IS PART 65's SUBJECT, by the operator's decision.**
-`docs/part65-kickoff.md` is the LIVE hand-off; the record is `phase5-notes.md`
+`docs/archive/part65-kickoff.md` is the LIVE hand-off; the record is `phase5-notes.md`
 §6cv — **§7j is the verdict, §7f is the operator's session, §7e is a retraction
 that matters**; the backlog entry is `open-items.md` 0v; the arms are in
 `instruments.md`; the lessons are gotchas 381-386):
@@ -4767,7 +4767,7 @@ arms are in `instruments.md`; the lessons are gotchas 387-390):
 Where the port is, as of 2026-08-22 (part 66 CLOSED — **THE RT SHADOW DEFECT IS
 LOCATED AND EVERYTHING DOWNSTREAM OF IT IS EXONERATED BY MEASUREMENT: the
 ray-tracing structure is effectively A GROUND PLANE.** Five operator sessions.
-`docs/part67-kickoff.md` WAS the hand-off then; the live one is named above.
+`docs/archive/part67-kickoff.md` WAS the hand-off then; the live one is named above.
 The record is `phase5-notes.md`
 §6cx (§7 the session log, §8 the answer); the backlog entry is `open-items.md`
 0v; the lessons are gotchas 391-397):
@@ -4830,7 +4830,7 @@ The record is `phase5-notes.md`
 Where the port is, as of 2026-08-22 (part 67 CLOSED — **THE RT TLAS WAS NOT A GROUND
 PLANE, IT WAS THE WHOLE TOWN PILED AT THE ORIGIN: THE POSITION STREAMS ARE
 OBJECT-SPACE.** Found offline in an afternoon, fixed, and one scripted operator
-session is owed. `docs/part68-kickoff.md` WAS the hand-off then; the live one is
+session is owed. `docs/archive/part68-kickoff.md` WAS the hand-off then; the live one is
 named above. The record is
 `phase5-notes.md` §6cy; the backlog entry is `open-items.md` 0v; the lessons are
 gotchas 398-400):
@@ -4887,7 +4887,7 @@ gotchas 398-400):
 
 Where the port is, as of 2026-08-22 (part 68 CLOSED — **THE PLACEMENT IS VERIFIED
 AGAINST HARDWARE AND THE REMAINING DEFECT IS THE POPULATION. The plan for it is
-taken from RTX REMIX and is `docs/rt-remix-plan.md`.** `docs/part69-kickoff.md` WAS the hand-off then; the live one is named above; the record is `phase5-notes.md` §6cz; the backlog entry is
+taken from RTX REMIX and is `docs/rt-remix-plan.md`.** `docs/archive/part69-kickoff.md` WAS the hand-off then; the live one is named above; the record is `phase5-notes.md` §6cz; the backlog entry is
 `open-items.md` 0v; the lessons are gotchas 401-402):
 
 * **Part 67's placement fix is confirmed in two same-binary pairs**: the
@@ -4943,7 +4943,7 @@ taken from RTX REMIX and is `docs/rt-remix-plan.md`.** `docs/part69-kickoff.md` 
 Where the port is, as of 2026-08-23 (part 69 CLOSED — **THE REMIX PLAN'S ITEMS 0-3 ARE
 BUILT AND PROVEN, AND THE SESSION MOVED THE SUBJECT: THE OCCLUDER SET IS NO LONGER THE
 DEFECT.** The primary ray now resolves the real world and the shadows are still wrong.
-`docs/part69-night-plan.md` §3 WAS the live plan and `docs/part70-kickoff.md` WAS the
+`docs/archive/part69-night-plan.md` §3 WAS the live plan and `docs/archive/part70-kickoff.md` WAS the
 hand-off then; the live one is named above, and §3's item 1 (the sun) is now ANSWERED —
 its items 2 and 3 remain. The records are `phase5-notes.md` §6da (built) and §6db (measured); the
 backlog entry is `open-items.md` 0v; the lessons are gotchas 403-410):
@@ -4978,7 +4978,7 @@ backlog entry is `open-items.md` 0v; the lessons are gotchas 403-410):
 
 Where the port is, as of 2026-08-23 (part 70 CLOSED — **THE SUN IS CLOSED AND IT WAS
 NEVER WRONG: part 69's "the Z flips between headless and windowed" was a CONFOUND, and
-hardware states the sun twice in the same draw's constant file.** `docs/part71-kickoff.md`
+hardware states the sun twice in the same draw's constant file.** `docs/archive/part71-kickoff.md`
 is the LIVE hand-off; the record is `phase5-notes.md` §6dc; the backlog entry is
 `open-items.md` 0v; the lessons are gotchas 411-413 and **410's example is retracted where
 it stands**):
@@ -5027,7 +5027,7 @@ it stands**):
 ## Part 71 — performance, the re-baseline and the pipeline cache (2026-08-23)
 
 Where the port is, as of 2026-08-23 (part 71 CLOSED — PERFORMANCE. The plan it executed was
-`docs/perf-plan-part71.md`, the record is `phase5-notes.md` §6dd, the lessons are gotchas
+`docs/archive/perf-plan-part71.md`, the record is `phase5-notes.md` §6dd, the lessons are gotchas
 414-422. **Both operator sessions were RUN and read** —
 `tools/part71_perf_session.sh` and `tools/part71_pipeline_session.sh`):
 
@@ -5112,9 +5112,9 @@ Where the port is, as of 2026-08-23 (part 71 CLOSED — PERFORMANCE. The plan it
 
 Where the port is, as of 2026-08-23 (**PART 72 CLOSED — PERFORMANCE. Desk work, TWO
 OPERATOR SITTINGS and one autonomous run; FOUR retractions, two of them of part 72's own
-claims made the same day.** `docs/part73-kickoff.md` WAS the hand-off at this point and
-`docs/perf-plan-autonomous.md` WAS the live plan; **both are superseded — the live hand-off
-is `docs/part74-kickoff.md` and there is no live plan.** Records:
+claims made the same day.** `docs/archive/part73-kickoff.md` WAS the hand-off at this point and
+`docs/archive/perf-plan-autonomous.md` WAS the live plan; **both are superseded — the live hand-off
+is `docs/archive/part74-kickoff.md` and there is no live plan.** Records:
 `phase5-notes.md` **§6de/§6df/§6dg/§6dh**; lessons: gotchas **423-434**):
 
 * **THE PLAN'S CHEAPEST ROUTE FOR ITS BIGGEST ITEM IS DEAD, AND IT COST AN AFTERNOON
@@ -5159,8 +5159,8 @@ is `docs/part74-kickoff.md` and there is no live plan.** Records:
   **`cam+0x68` is the fov in degrees**. There are **no `frustum`/`cull` strings in the
   image**, so route (b)'s cull hooking has no debug surface to grep for.
 * **BOTH OPERATOR SITTINGS ARE NOW RUN, AND EACH PRODUCED A RETRACTION.**
-  **`docs/part72-fix-plan.md`** records what those sittings established (it was the live fix
-  list during part 72; **`docs/perf-plan-autonomous.md` is the live plan now**); the record
+  **`docs/archive/part72-fix-plan.md`** records what those sittings established (it was the live fix
+  list during part 72; **`docs/archive/perf-plan-autonomous.md` is the live plan now**); the record
   is `phase5-notes.md`
   **§6df**; the lessons are gotchas **426-429**.
 * **SESSION A RETRACTS PART 71's PIPELINE-CACHE HEADLINE.** Run with the control arm LAST
@@ -5272,8 +5272,8 @@ is `docs/part74-kickoff.md` and there is no live plan.** Records:
 Where the port is, as of 2026-08-23 (**PART 73 CLOSED — PERFORMANCE. Six autonomous runs,
 NOTHING SHIPPED, and that is the result: four items closed, two of them REFUTED at their
 mechanism rather than merely under threshold. THE PLAN IS NOW EXHAUSTED.**
-`docs/part74-kickoff.md` WAS the hand-off at this point; **the live one is
-`docs/part75-kickoff.md`.** Record: `phase5-notes.md` **§6di**;
+`docs/archive/part74-kickoff.md` WAS the hand-off at this point; **the live one is
+`docs/archive/part75-kickoff.md`.** Record: `phase5-notes.md` **§6di**;
 lessons: gotchas **435-438**):
 
 * **THE BIGGEST ITEM IN THE PLAN IS NOT SMALL, IT IS WRONG.** The wide-culling over-widen
@@ -5343,8 +5343,8 @@ lessons: gotchas **435-438**):
 
 Where the port is, as of 2026-08-24 (**PART 74 CLOSED — the RT-cost question answered, the
 SKY FLICKER SOLVED, and part 73's "outside the renderer" RETRACTED by measurement. Driven by
-the operator's questions rather than by the plan.** ~~**`docs/part75-kickoff.md` IS THE LIVE
-HAND-OFF.**~~ **It is `docs/part76-kickoff.md`.** Records: `phase5-notes.md` **§6dj/§6dk/§6dl/§6dm/§6dn/§6do**; lessons: gotchas **439-445**):
+the operator's questions rather than by the plan.** ~~**`docs/archive/part75-kickoff.md` IS THE LIVE
+HAND-OFF.**~~ **It is `docs/archive/part76-kickoff.md`.** Records: `phase5-notes.md` **§6dj/§6dk/§6dl/§6dm/§6dn/§6do**; lessons: gotchas **439-445**):
 
 * **"TEST THE GAME BEFORE WE ADDED ALL THE RT STUFF" — THE RT ERA COSTS 0.5-0.7 ms.** Built
   parts 60 and 62 and ran them on the same route (`tools/autoroute.sh BIN_SRC=`). Part 60
@@ -5444,8 +5444,8 @@ HAND-OFF.**~~ **It is `docs/part76-kickoff.md`.** Records: `phase5-notes.md` **�
 
 Where the port is, as of 2026-08-25 (**PART 75 CLOSED — PERFORMANCE, the operator's CROWD
 problem. One fix, and it is the largest single item this port has ever shipped: THE BIGGEST
-COST IN A CROWD FRAME WAS A *READ* FROM WRITE-COMBINED MEMORY.** ~~**`docs/part76-kickoff.md`
-IS THE LIVE HAND-OFF**~~ — it WAS, for one part; the live one is `docs/part77-kickoff.md`.
+COST IN A CROWD FRAME WAS A *READ* FROM WRITE-COMBINED MEMORY.** ~~**`docs/archive/part76-kickoff.md`
+IS THE LIVE HAND-OFF**~~ — it WAS, for one part; the live one is `docs/archive/part77-kickoff.md`.
 Record: `phase5-notes.md` **§6dp**; lessons: gotchas **446-449**):
 
 * **THE OPERATOR CHOSE PROBLEM B — THE CROWD** out of the two part 74 split apart. Not the
@@ -5532,8 +5532,8 @@ Record: `phase5-notes.md` **§6dp**; lessons: gotchas **446-449**):
 Where the port is, as of 2026-08-26 (**PART 76 CLOSED, NOTHING OWED — PERFORMANCE. The
 largest column in the operator's crowd frame was OUR OWN LAUNCHER; the fix is −16.4% of the
 frame and −28.6% at their own load, and the two operator sessions that verified it also
-established that THIS PORT HAS TWO REGIMES.** ~~**`docs/part77-kickoff.md` IS THE LIVE
-HAND-OFF.**~~ — it WAS, for one part; the live one is `docs/part78-kickoff.md`. Records: `phase5-notes.md` **§6dq** (the fix) and **§6dr** (the operator
+established that THIS PORT HAS TWO REGIMES.** ~~**`docs/archive/part77-kickoff.md` IS THE LIVE
+HAND-OFF.**~~ — it WAS, for one part; the live one is `docs/archive/part78-kickoff.md`. Records: `phase5-notes.md` **§6dq** (the fix) and **§6dr** (the operator
 sessions and the regime); lessons: gotchas **451-454**):
 
 * **THE ITEM WAS `part76-kickoff.md` §1's FIRST: the F8/F9 readback, 3.49 ms of a 23.31 ms
@@ -5643,7 +5643,7 @@ sessions and the regime); lessons: gotchas **451-454**):
 
 Where the port is, as of 2026-08-26 (**PART 77 CLOSED, NOTHING OWED — PERFORMANCE. THE
 BOARD'S ITEM 1, THE TEXTURE PATH, IS DONE AND OPERATOR-CONFIRMED — AND THE FIX THREE KICKOFFS
-SPECIFIED FOR IT WAS 17% OF ITS OWN HEADLINE.** ~~**`docs/part78-kickoff.md` IS THE LIVE HAND-OFF.**~~ — it WAS, for one part; the live one is `docs/part79-kickoff.md`. Records:
+SPECIFIED FOR IT WAS 17% OF ITS OWN HEADLINE.** ~~**`docs/archive/part78-kickoff.md` IS THE LIVE HAND-OFF.**~~ — it WAS, for one part; the live one is `docs/archive/part79-kickoff.md`. Records:
 `phase5-notes.md` **§6ds** (the work) and **§6dt** (the operator session); lessons: gotchas
 **455-458**):
 
@@ -5753,8 +5753,8 @@ Where the port is, as of 2026-08-26 (**PART 78 CLOSED, NOTHING OWED — PERFORMA
 BOARD'S ITEM 1 WAS THE GPU, WHICH THIS PROJECT HAD NEVER LOOKED AT; IT HAS A BREAKDOWN NOW,
 AND THE LARGEST THING IN IT THAT IS NOT THE GAME WAS 137 IMAGE BARRIERS A FRAME. THE OPERATOR
 HAS CONFIRMED IT AND THE REGIME TABLE MOVED.**
-~~**`docs/part79-kickoff.md` IS THE LIVE HAND-OFF.**~~ — it WAS, for one part; the live one is
-`docs/part80-kickoff.md`. Records: `phase5-notes.md` **§6du** (the
+~~**`docs/archive/part79-kickoff.md` IS THE LIVE HAND-OFF.**~~ — it WAS, for one part; the live one is
+`docs/archive/part80-kickoff.md`. Records: `phase5-notes.md` **§6du** (the
 work) and **§6dv** (the operator session and the new regime table);
 lessons: gotchas **459-464**):
 
@@ -5855,8 +5855,8 @@ ITEM 2, THE POST CHAIN, IS REFUTED BY MEASUREMENT FOR THE COST OF ONE RUN. ONE T
 OWED: ONE SENTENCE FROM THE OPERATOR.** — **THREE SESSIONS RAN AND THE REAL FINDING WAS NOT THE
 ITEM: their felt hitches were THE CROSS-FRAME STREAM STORE DOUBLING ITSELF, and it is fixed
 structurally.** (§6dy, §6dz, §6ea; gotchas 467-472.)
-~~**`docs/part80-kickoff.md` IS THE LIVE HAND-OFF.**~~ — it WAS, for one part; the live
-one is `docs/part81-kickoff.md`. Records: `phase5-notes.md` **§6dw** (item 1)
+~~**`docs/archive/part80-kickoff.md` IS THE LIVE HAND-OFF.**~~ — it WAS, for one part; the live
+one is `docs/archive/part81-kickoff.md`. Records: `phase5-notes.md` **§6dw** (item 1)
 and **§6dx** (item 2); lessons: gotchas **465-466**):
 
 * **ITEM 1 WAS THE OLDEST THING ON THE BOARD** — carried untouched through three hand-offs
@@ -5968,7 +5968,7 @@ Where the port is, as of 2026-08-27 (**PART 80 CLOSED, NOTHING OWED — PERFORMA
 ITEM 1 IS REFUTED FOR THE COST OF TWO RUNS, THE THREE CENSUSES THAT CHASED THE LEAD IT LEFT
 ALL REFUTED THEMSELVES, AND THE REAL DELIVERABLE IS THAT THE OPERATOR'S OWN 9,300-DRAW ROUTE
 NOW REPLAYS UNATTENDED. THE HONEST HEADLINE IS THAT THERE IS NO LARGE CPU ITEM LEFT.**
-~~`docs/part81-kickoff.md` IS THE LIVE HAND-OFF.~~ — it WAS, for one part. Records: `phase5-notes.md` **§6eb** (the
+~~`docs/archive/part81-kickoff.md` IS THE LIVE HAND-OFF.~~ — it WAS, for one part. Records: `phase5-notes.md` **§6eb** (the
 route, the regime, item 1's ceiling) and **§6ec** (the decomposition and the three censuses);
 lessons: gotchas **473-480**):
 
@@ -6046,7 +6046,7 @@ lessons: gotchas **473-480**):
   **defines no `vkCmd*` entry points at all**. No past measurement is contaminated, and frame
   generation was never active — nor could it have inflated anything, because this runtime
   counts its own presents at its own seam (gotcha 479).
-* **THERE IS A LIVE PLAN AGAIN — `docs/perf-plan-part81.md`**, the first since part 73
+* **THERE IS A LIVE PLAN AGAIN — `docs/archive/perf-plan-part81.md`**, the first since part 73
   exhausted its predecessor. Its item 0 is the driver's call COUNT: a bind-run census that
   decides whether half the item exists, the loader-trampoline bypass, then the batch —
   **~0.5-0.7 ms combined at their load, converting ~1:1 at fence 0.00, with no threads and no
@@ -6065,13 +6065,13 @@ Where the port is, as of 2026-08-27 (**PART 81 CLOSED — PERFORMANCE, AND IT IS
 THE OPERATOR'S INSTRUCTION. TWO CHANGES ARE LIVE AND ON BY DEFAULT WHOSE CORRECTNESS IS
 VERIFIED AND WHOSE MILLISECONDS WERE NEVER MEASURED — THE SESSION ENDED BEFORE THE CAMPAIGN
 RAN. THE BOARD'S ITEM 1 IS CLOSED BY A CENSUS: THE GUARD'S 86.2 MB IS NOT ON THE PUMP AND
-NEVER WAS.** ~~**`docs/part82-kickoff.md` IS THE LIVE HAND-OFF.**~~ — it WAS; it is now
+NEVER WAS.** ~~**`docs/archive/part82-kickoff.md` IS THE LIVE HAND-OFF.**~~ — it WAS; it is now
 `part84-kickoff.md`. Records: `phase5-notes.md`
 **§6ee** (all of it, and its §7 is what was NOT measured); lessons: gotchas **481-483**):
 
 * **THE OPERATOR'S INSTRUCTION CLOSING THE PART**, after telling me to stop launching the
   game: *"Update your memory and all we'll switch to something else then performance."*
-  **PERFORMANCE IS PARKED.** `docs/perf-plan-part81.md` is the reference that resumes it —
+  **PERFORMANCE IS PARKED.** `docs/archive/perf-plan-part81.md` is the reference that resumes it —
   it is NOT exhausted, its §1.3 campaign and its §3 were never run, and its §5 records what
   was done in place.
 * **TWO CHANGES ARE SHIPPING AND THEIR PRICE IS UNMEASURED. This is the one thing to know.**
@@ -6132,7 +6132,7 @@ NEVER WAS.** ~~**`docs/part82-kickoff.md` IS THE LIVE HAND-OFF.**~~ — it WAS; 
 Where the port is, as of 2026-08-27 (**PART 82 CLOSED — THE RELEASE. MILESTONE A IS COMPLETE
 AND GATED AND THERE IS A LINUX ARTIFACT THAT RUNS IN A CLEAN CONTAINER. D.1 IS DONE AND IT
 RETRACTED THE PLAN'S OWN §1.4: THE DISC HOLDS THE PIXEL SHADERS COMPLETELY AND THE VERTEX
-SHADERS NOT AT ALL.** ~~**`docs/part83-kickoff.md` IS THE LIVE HAND-OFF**~~ — superseded. Records:
+SHADERS NOT AT ALL.** ~~**`docs/archive/part83-kickoff.md` IS THE LIVE HAND-OFF**~~ — superseded. Records:
 `docs/release-plan.md` **§9** (all of it, and **§9.2 is what is OWED**); lessons: gotchas
 **484-489**):
 
@@ -6204,7 +6204,7 @@ SHADERS NOT AT ALL.** ~~**`docs/part83-kickoff.md` IS THE LIVE HAND-OFF**~~ — 
 Where the port is, as of 2026-08-28 (**PART 83 CLOSED — THE RELEASE. MILESTONE B IS COMPLETE
 AND THE GAME PLAYS ON WINDOWS: the operator played Still Creek at 2560x1440 with sound. THE
 STUTTER IS FIXED AND IT WAS NEVER A WINDOWS BUG — every new player would have had it on every
-platform.** ~~**`docs/part84-kickoff.md` IS THE LIVE HAND-OFF**~~ — it was, for one part;
+platform.** ~~**`docs/archive/part84-kickoff.md` IS THE LIVE HAND-OFF**~~ — it was, for one part;
 it is `part85-kickoff.md`. Records: `release-plan.md`
 **§9.4-9.6** (and **§9.6 is what part 83 got WRONG**, which on this session is the more
 reusable half); lessons: gotchas **495-500**):
@@ -6279,7 +6279,7 @@ reusable half); lessons: gotchas **495-500**):
 
 Where the port is, as of 2026-08-28 (**PART 84 CLOSED — THE RELEASE. MILESTONE D IS
 COMPLETE: A SHIPPED BUILD TRANSLATES ITS OWN SHADERS.** D.2, D.4 and D.3 all landed in one
-part, in that order, each gated before its commit. ~~**`docs/part85-kickoff.md` IS THE LIVE
+part, in that order, each gated before its commit. ~~**`docs/archive/part85-kickoff.md` IS THE LIVE
 HAND-OFF**~~ — it was, for one part; it is `part86-kickoff.md`. Records: `release-plan.md`
 **§9.7**; lessons: gotchas **501-503**):
 
@@ -6326,7 +6326,7 @@ HAND-OFF**~~ — it was, for one part; it is `part86-kickoff.md`. Records: `rele
 
 Where the port is, as of 2026-08-28 (**PART 85 CLOSED — THE RELEASE. MILESTONE E IS
 COMPLETE: BOTH RELEASE ARTIFACTS EXIST AND EVERY §5 GATE RAN AGAINST THEM.**
-~~**`docs/part86-kickoff.md` IS THE LIVE HAND-OFF**~~ — it was, for one part; it is
+~~**`docs/archive/part86-kickoff.md` IS THE LIVE HAND-OFF**~~ — it was, for one part; it is
 `part87-kickoff.md`. Records: `release-plan.md` **§9.8**):
 
 * **THE §2.3 FIRST-RUN FLOW IS REAL, END TO END, THREE WAYS.** `host/stfs_extract.{h,cpp}`
@@ -6383,7 +6383,7 @@ COMPLETE: BOTH RELEASE ARTIFACTS EXIST AND EVERY §5 GATE RAN AGAINST THEM.**
   polish); milestone C.
 
 Where the port is, as of 2026-08-30 (**PART 86 CLOSED — FIVE OPERATOR-DRIVEN SUBJECTS
-IN ONE SESSION.** ~~**`docs/part87-kickoff.md` IS THE LIVE HAND-OFF**~~ — it was, for
+IN ONE SESSION.** ~~**`docs/archive/part87-kickoff.md` IS THE LIVE HAND-OFF**~~ — it was, for
 one part; it is `part88-kickoff.md`; `part86-kickoff.md` §0b-§0d are the records):
 
 * **THE LAUNCHER** — settings + drag-to-install before boot, a mode of cz_runtime
@@ -6413,7 +6413,7 @@ one part; it is `part88-kickoff.md`; `part86-kickoff.md` §0b-§0d are the recor
 
 Where the port is, as of 2026-08-30 (**PART 87 CLOSED — PERFORMANCE. ALL THREE CASE WEST
 LEADS REFUTED BY CENSUS, AND THE NEXT LEAD FOUND IN THE SAME RUNS' DATA.**
-~~`docs/part88-kickoff.md` is the live hand-off~~ — it WAS, for one part; part 88
+~~`docs/archive/part88-kickoff.md` is the live hand-off~~ — it WAS, for one part; part 88
 executed it whole and `part89-kickoff.md` is live; the records are `phase5-notes.md`
 §6ef-§6eg and `part87-kickoff.md` §0b-§0c):
 
@@ -6444,7 +6444,7 @@ executed it whole and `part89-kickoff.md` is live; the records are `phase5-notes
   them was quoted.
 
 Where the port is, as of 2026-08-30 (**PART 88 CLOSED — PERFORMANCE. BOTH §6eg ITEMS
-SHIPPED, VERIFIED AND MEASURED IN ONE PART.** ~~`docs/part89-kickoff.md` is the live
+SHIPPED, VERIFIED AND MEASURED IN ONE PART.** ~~`docs/archive/part89-kickoff.md` is the live
 hand-off~~ — it WAS, for one part; part 89 executed its plan whole and
 `part90-kickoff.md` is live; the record is `phase5-notes.md` §6eh):
 
@@ -6473,13 +6473,13 @@ hand-off~~ — it WAS, for one part; part 89 executed its plan whole and
   question "any lead ≥1 ms?" has exactly one honest answer: **the MAXIMAL parallel
   record (~3.2 ms ceiling), which part 80 left UNPRICED, not refuted** — the operator
   chose it as part 89's subject (*"start the plan with that"*).
-  ~~**`docs/perf-plan-part89.md` IS THE LIVE PLAN**~~ — EXECUTED WHOLE in part 89; its
+  ~~**`docs/archive/perf-plan-part89.md` IS THE LIVE PLAN**~~ — EXECUTED WHOLE in part 89; its
   §6 records the execution in place. §6ec/§6eg's tables predate part 88's fixes, and
   as of part 89 every pre-part-89 table overstates `record` by ~30% besides.
 
 Where the port is, as of 2026-08-31 (**PART 89 CLOSED — PERFORMANCE. THE MAXIMAL
 PARALLEL RECORD: PRICED, BUILT, GATED AND MEASURED IN ONE PART — THE CROWD FRAME
-−13.9%.** ~~`docs/part90-kickoff.md` is the live hand-off~~ — it WAS, for one part;
+−13.9%.** ~~`docs/archive/part90-kickoff.md` is the live hand-off~~ — it WAS, for one part;
 part 90 executed its plan whole and `part91-kickoff.md` is live; the records are
 `phase5-notes.md` §6ei (step 0) and §6ej (the build and the 3v3)):
 
@@ -6523,7 +6523,7 @@ part 90 executed its plan whole and `part91-kickoff.md` is live; the records are
 
 Where the port is, as of 2026-08-31 (**PART 90 CLOSED — PERFORMANCE. THE REVIVED GPU
 SURFACE: DEFERRED SCOPED CLEARS SHIPPED ON BY DEFAULT, THE COPY CENSUS NAMED AND
-PARKED ITS ITEM.** ~~`docs/part91-kickoff.md` is the live hand-off~~ — it WAS, for
+PARKED ITS ITEM.** ~~`docs/archive/part91-kickoff.md` is the live hand-off~~ — it WAS, for
 one part; part 91 delivered its fixes and `part92-kickoff.md` is live; the records are
 `phase5-notes.md` §6ek (the clears, with the yellow-streak addendum) and §6el (the
 census); `perf-plan-part90.md` §4 is the executed plan):
@@ -6562,9 +6562,9 @@ census); `perf-plan-part90.md` §4 is the executed plan):
 
 Where the port is, as of 2026-09-01 (**PART 91 CLOSED — THE OPERATOR'S SMALL FIXES:
 LIVE RESOLUTION APPLY SHIPPED AND VERIFIED; KEYBOARD/MOUSE v1 SHIPPED; THE NATIVE
-KB/M PLAN COMMISSIONED.** **`docs/part92-kickoff.md` IS THE LIVE HAND-OFF**; the
+KB/M PLAN COMMISSIONED.** **`docs/archive/part92-kickoff.md` IS THE LIVE HAND-OFF**; the
 records are `phase5-notes.md` §6em and §6en; the commissioned plan is
-`docs/native-kbm-plan.md`):
+`docs/archive/native-kbm-plan.md`):
 
 * **Live internal-resolution apply, operator-verified** ("It is perfect tried
   multiple resolution and it worked"): the panel's Resolution row steps a PENDING
@@ -6585,7 +6585,7 @@ records are `phase5-notes.md` §6em and §6en; the commissioned plan is
   is the same stick-emulation idea, the camera is RAW deltas into the same commands
   (no ceiling), prompts are generic key-cap chips — **no Capcom assets needed or
   shipped; the copyright question they asked is retired**. The commissioned work is
-  `docs/native-kbm-plan.md` (A recon → B native keyboard → C raw mouse-look → D
+  `docs/archive/native-kbm-plan.md` (A recon → B native keyboard → C raw mouse-look → D
   our-own-art icons), with v1 as the standing fallback arm.
 * **The release board waited behind the fixes** (their instruction) — and was then
   executed to publication; see the part-97 block below.
@@ -6595,8 +6595,8 @@ records are `phase5-notes.md` §6em and §6en; the commissioned plan is
 Where the port is, as of 2026-09-06 (**PART 97 CLOSED — THE RELEASE. v1.0.0 IS
 PUBLISHED AND THE REPO IS PUBLIC:
 https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp** —
-`docs/part97-kickoff.md` WAS the live hand-off, superseded by part 98's;
-`docs/release-github-plan.md` §6/§7 + addenda 1-5 are the execution record):
+`docs/archive/part97-kickoff.md` WAS the live hand-off, superseded by part 98's;
+`docs/archive/release-github-plan.md` §6/§7 + addenda 1-5 are the execution record):
 
 * **The overlay gap (§0) closed the honest way**: `runtime/host/overlay_gen.cpp`
   regenerates both patched-asset overlays at a player's first run, byte-identical
@@ -6629,8 +6629,8 @@ https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp** —
 
 Where the port is, as of 2026-09-06 late (**PART 98 CLOSED — THE PUBLIC STUTTER
 REPORTS, REPRODUCED AND FIXED IN-TREE; v1.0.1 IS OWED.**
-`docs/part98-kickoff.md` WAS the live hand-off, superseded by part 99's; the record is
-`phase5-notes.md` §6eq, the plan `docs/async-pipeline-plan.md`, the transferable
+`docs/archive/part98-kickoff.md` WAS the live hand-off, superseded by part 99's; the record is
+`phase5-notes.md` §6eq, the plan `docs/archive/async-pipeline-plan.md`, the transferable
 findings gotchas 508-509):
 
 * **The mechanism was part 83's, and the pre-warm never protected a new player**:
@@ -6658,7 +6658,7 @@ findings gotchas 508-509):
   A stutter report that does NOT fade by session two is a different defect; do not
   close it against part 98. ~~AND AS OF 2026-09-06 TWO MORE FIXES ARE QUEUED AHEAD
   OF IT (operator instruction): subtitle-language selection from the launcher and a
-  skip-boot-logos toggle — `docs/localization-and-bootskip-plan.md` IS THE LIVE
+  skip-boot-logos toggle — `docs/archive/localization-and-bootskip-plan.md` IS THE LIVE
   PLAN~~ — **EXECUTED BY PART 99 (its §5 is the record; the §0 claim repeated here
   that the logos are the LegalScreen/BCGIntro states at table 0x82A6912C was WRONG
   BOTH WAYS — see the part-99 block below)**, and its §2
@@ -6668,8 +6668,8 @@ findings gotchas 508-509):
 ## Part 99 status block (moved out of CLAUDE.md by part 101)
 
 Where the port was, as of 2026-09-06 latest (**PART 99 CLOSED — BOTH QUEUED LAUNCHER
-FIXES SHIPPED; v1.0.1 IS NEXT IN LINE. `docs/part99-kickoff.md` IS THE LIVE
-HAND-OFF**; `docs/localization-and-bootskip-plan.md` §5 is the execution record,
+FIXES SHIPPED; v1.0.1 IS NEXT IN LINE. `docs/archive/part99-kickoff.md` IS THE LIVE
+HAND-OFF**; `docs/archive/localization-and-bootskip-plan.md` §5 is the execution record,
 with its §0 boot-logo recon CORRECTED IN PLACE):
 
 * **Subtitle language from the launcher**: six banks (en ja fr es it ko), the
@@ -6703,7 +6703,7 @@ with its §0 boot-logo recon CORRECTED IN PLACE):
 
 Where the port was, as of 2026-09-06 latest (**PART 100 CLOSED — the boot hang was
 SOLVED (semaphore limit, `part99-amd-hang.md` §6) and it left part 101's plan; v1.0.1 STILL UNPUBLISHED.
-`docs/part99-amd-hang.md` §5 IS THE LIVE RECORD**):
+`docs/archive/part99-amd-hang.md` §5 IS THE LIVE RECORD**):
 
 * **The part-99 APC arms are REFUTED.** `CZ_APC_INLINE=1` regresses a working box
   (hangs at file #1); `CZ_APC_ALWAYS=1` does not fix czamd; and `CZ_APC_TRACE=1`
@@ -6777,7 +6777,7 @@ appended; gotcha 513 is the transferable finding. THE OPERATOR HALF IS OWED**):
   texture store's synchronous file write, 2 ms a texture on Windows, RESIDUAL 79.9% of
   decode) and FIXED by a background writer (200f5b9; same-binary A/B on czamd 1.12 ->
   0.10 ms a texture, crowd p99 42.9 -> 24.7 ms; gotcha 516). czamd is GPU-BOUND (wall ==
-  gpu, fence 4.5 ms) — **THE NEXT PLAN IS `docs/part103-amd-windows-perf-plan.md`**,
+  gpu, fence 4.5 ms) — **THE NEXT PLAN IS `docs/archive/part103-amd-windows-perf-plan.md`**,
   step 0 the GPU split on czamd. Still owed: the plan's §2.1 licensing call, the seed's 3
   orphan VS, the czamd black square (arms staged, `cz_arm_fif1.bat` first).
 
@@ -6791,7 +6791,7 @@ that is the MSAA resolve; MSAA 2x is REFUTED as a lever there (single-sample tra
 resolve for 1.39 ms of colour-decompress barriers and is SLOWER under 6,000 draws); items
 2-3 dead by the 0.5 ms kill rule; items 4a/5/6 shipped. `phase5-notes.md` §6et is the
 record, `part103-amd-windows-perf-plan.md` §1b the execution table, gotchas 517-519,
-`docs/part104-kickoff.md` was the live hand-off**):
+`docs/archive/part104-kickoff.md` was the live hand-off**):
 
 * **Two things had to be built to read the split on czamd** (gotcha 519): the process
   there is ended by `Stop-Process` = TerminateProcess, so there is NO exit dump on that
@@ -6821,7 +6821,7 @@ via `host_paths` step 1b); the golden texture store is ONE PACK FILE (dev box pr
 1,301-1,331 → 475-509 ms for 345 MB; `CZ_VK_NO_GOLDEN_PACK=1` the arm); and the czamd
 one-in-five pre-frame park was hunted with every instrument armed. `phase5-notes.md` §6eu is
 the record, `release-plan.md` §9.9 the programme's view, gotchas 520-523,
-`docs/release-notes-v1.0.2.md` paste-ready with all three hashes, `docs/part105-kickoff.md`
+`docs/release-notes-v1.0.2.md` paste-ready with all three hashes, `docs/archive/part105-kickoff.md`
 was the live hand-off — its §1 item 0 was `docs/steam-deck-plan.md`, which part 105 ran):
 
 * **The floor could not go below 2.34 whatever the base**: `lib/libdxcompiler.so` (the DXC
@@ -6863,7 +6863,7 @@ gamescope is detected and MEASURED — it strips `WAYLAND_DISPLAY`/`SDL_VIDEODRI
 the child, so the x11 path is the only one and it presents at ~165 fps here (plan H5
 closed); H4 priced (disc shader build 12.5 s on a 4c/8t mask at desktop clocks). Gotchas
 525-528, `steam-deck-plan.md` §6 the item record, `phase5-notes.md` §6ev, a player guide
-`docs/steam-deck-testing.md` + issue templates, README rows. **`docs/part106-kickoff.md`
+`docs/steam-deck-testing.md` + issue templates, README rows. **`docs/archive/part106-kickoff.md`
 IS THE LIVE HAND-OFF.** The Windows half was gated the same evening on czwin (file ==
 console by hash for `--diag` and a renderer boot, after a text-mode fix — gotcha 529;
 Wine 11 names itself in `--diag`). Owed: an AMD `--diag` on czamd (unreachable), the
@@ -6902,8 +6902,8 @@ bisection from now on. Gotcha 363 ("geometry in VRAM is wrong for a recompiler")
 retracted in part — its arena half stands; gotchas 530-532; the pass extent census had
 been blind since part 89 and is fixed. On the project's own scaling a GTX 1060 goes from
 ~34 to ~14-15 ms at the crowd — the GPU half of the target on paper; **the CPU half
-(10.6 ms of pump time here at the crowd) is part 107's item 1.** `docs/perf-plan-part106.md`
-is the plan and record, `phase5-notes.md` §6ew the narrative, `docs/part107-kickoff.md`
+(10.6 ms of pump time here at the crowd) is part 107's item 1.** `docs/archive/perf-plan-part106.md`
+is the plan and record, `phase5-notes.md` §6ew the narrative, `docs/archive/part107-kickoff.md`
 WAS the live hand-off (superseded by `part108-kickoff.md`). Owed: the operator's eye at the crowd with the mirror (a wrong
 generation stamp is a one-frame stale mesh no headless number sees), czamd's GPU column,
 a real 1060, and the artifact rebuild that now carries both the log file and the mirror):
@@ -6922,9 +6922,9 @@ a real 1060, and the artifact rebuild that now carries both the log file and the
 Where the port was, as of 2026-09-09 (**PART 107 — THE CPU HALF OF THE 60 FPS TARGET ON A
 CALIBRATED 4-CORE STAND-IN, AND THE BUSIEST THREAD IN THE PROCESS WAS OURS.** The
 operator's instruction: *"Prepare the plan so we can run at minimum 60 fps on a cpu
-equivalent of ryzen 3100."* `docs/perf-plan-part107.md` is the plan and the record
+equivalent of ryzen 3100."* `docs/archive/perf-plan-part107.md` is the plan and the record
 (§1.1-§1.2 the stand-in, §2b the items), `phase5-notes.md` §6ex the narrative, gotchas
-533-535, ~~`docs/part108-kickoff.md` THE LIVE HAND-OFF~~ — SUPERSEDED; the live hand-off is `part111-kickoff.md`. The stand-in is `taskset -c
+533-535, ~~`docs/archive/part108-kickoff.md` THE LIVE HAND-OFF~~ — SUPERSEDED; the live hand-off is `part111-kickoff.md`. The stand-in is `taskset -c
 0-3,8-11` at a 3.2 GHz cap — **the cap may still be set on the operator's box; check
 `scaling_max_freq` first.** Its crowd read 16.6-17.4 ms (57-60 fps) before the part;
 four cores against eight at the same clock +32%. Item 1 (a third worker on 4c/8t):
@@ -6956,11 +6956,11 @@ scan, the p99, the Windows compile (czwin unreachable), the artifact rebuild):
 Where the port was, as of 2026-09-10 (**PART 110 — THE PROFILER IS FIXED AND THE FOUR IDLE
 CORES HAVE A PRICE AND A CEILING.** The operator's instruction: *"You think you can make it
 so that we use more the third core last time you said it's pretty much only used like at 3%
-and if you can fix the profiler for the things he lie to us about?"* `docs/perf-plan-part110.md`
-§6-§7 is the plan AND the record, ~~`docs/part111-kickoff.md` THE LIVE HAND-OFF~~ — that
+and if you can fix the profiler for the things he lie to us about?"* `docs/archive/perf-plan-part110.md`
+§6-§7 is the plan AND the record, ~~`docs/archive/part111-kickoff.md` THE LIVE HAND-OFF~~ — that
 was true for one day; the live hand-off is `part112-kickoff.md` — gotchas
 547-550. **AND THE OPERATOR DECIDED, KNOWING THE CEILING: BUILD ITEM B.
-`docs/perf-plan-part111.md` WAS THE BUILD PLAN AND PART 111 EXECUTED IT TO ITS OWN KILL
+`docs/archive/perf-plan-part111.md` WAS THE BUILD PLAN AND PART 111 EXECUTED IT TO ITS OWN KILL
 RULE — B1 is a measured null, B2 is predicted dead and unbuilt, B3 was refuted by the
 census; see the part-111 block above.** ~~Its §1 INVERTS part 110's staging,
 because the constants CANNOT be deferred (their source is the register file the pump
@@ -7022,8 +7022,8 @@ than by the core that issues them):
 Where the port was, as of 2026-09-10 (**PART 111 — ITEM B WAS BUILT ON ITS CLEANEST JOB AND
 THE PUMP TURNS OUT TO BE BOUND BY BYTES.** The operator decided to build item B knowing its
 ~113 fps ceiling; part 111 ran the census, built B1, measured it, and STOPPED — which is
-exactly what B1's pre-registered kill was bought for. `docs/perf-plan-part111.md` §10 is the
-record, `phase5-notes.md` §6ez the narrative, `docs/part112-kickoff.md` was THE LIVE HAND-OFF for parts 112-115,
+exactly what B1's pre-registered kill was bought for. `docs/archive/perf-plan-part111.md` §10 is the
+record, `phase5-notes.md` §6ez the narrative, `docs/archive/part112-kickoff.md` was THE LIVE HAND-OFF for parts 112-115,
 gotchas 551-552):
 
 * **THE CENSUS (§3) ANSWERED MORE THAN IT WAS ASKED.** `CZ_VK_PARDRAW_CENSUS=1` counts the
@@ -7078,7 +7078,7 @@ gotchas 551-552):
 
 Where the port was, as of 2026-09-12, morning (**PART 116 — THE GUEST'S 8.8 ms WAS PROFILED FOR THE
 FIRST TIME, AND 1.1 ms OF IT WAS OURS.** The operator's 12-hour unattended order
-(`docs/perf-plan-part116.md`, its §4 the record; `docs/part116-kickoff.md` was the live
+(`docs/archive/perf-plan-part116.md`, its §4 the record; `docs/archive/part116-kickoff.md` was the live
 hand-off until part 117 that afternoon; gotchas 559-564):
 
 * **The threads have names.** The title names them from the main thread by id through

@@ -13,7 +13,7 @@
 // ENV VARS WIN OVER THE FILE, always. Every one of these settings shadows an existing
 // measurement arm (CZ_VK_RES, CZ_VK_SWAPCHAIN_FIFO, CZ_WINDOW_SIZE), and an A/B arm
 // that a menu file can silently override is an A/B that cannot be trusted
-// (docs/part60-kickoff.md §5). The precedence is enforced at each CONSUMER — the
+// (docs/archive/part60-kickoff.md §5). The precedence is enforced at each CONSUMER — the
 // consumer knows its own env var — and each consumer logs when it ignores the file.
 //
 // The file is deliberately human-readable key=value text so an operator can inspect

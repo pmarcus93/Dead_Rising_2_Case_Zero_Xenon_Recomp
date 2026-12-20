@@ -3,7 +3,7 @@
 //
 // WHY THIS EXISTS
 // ---------------
-// `docs/runtime-plan.md` gates each phase on "our kernel-call sequence matches
+// `docs/archive/runtime-plan.md` gates each phase on "our kernel-call sequence matches
 // Xenia's", never on "it seems to work". Xenia's side of that comparison comes out
 // of the A1 level-3 log mechanically, so ours has to be equally mechanical.
 //

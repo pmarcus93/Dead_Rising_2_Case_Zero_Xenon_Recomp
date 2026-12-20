@@ -2,8 +2,8 @@
 
 Written 2026-08-04 (session 4), while phase 1 is in progress. Status at the bottom.
 
-The plan is `docs/runtime-plan.md` §"Phase 1"; the hand-off that started this work is
-`docs/phase1-kickoff.md`. This file records what the work actually found — the parts
+The plan is `docs/archive/runtime-plan.md` §"Phase 1"; the hand-off that started this work is
+`docs/archive/phase1-kickoff.md`. This file records what the work actually found — the parts
 that were not in either document, because they came out of the ground truth or out of
 running the thing.
 
@@ -133,7 +133,7 @@ whole reason phase 1 converts the abort-stubs to honest failures is visible in o
 line here: an abort would have stopped at call 1 and told us nothing about ordering,
 whereas this diverged at a named call whose repair was obvious.
 
-It also decided the phase boundary. `docs/runtime-plan.md` puts the VFS in phase 2,
+It also decided the phase boundary. `docs/archive/runtime-plan.md` puts the VFS in phase 2,
 but A1's **22nd** distinct kernel call is already an `NtCreateFile`, so phase 1's own
 gate cannot be reached without a file layer. `kernel/vfs.cpp` and
 `kernel/file_imports.cpp` therefore moved forward into phase 1; what stays in phase 2
@@ -383,7 +383,7 @@ once and carries on (`gpu/pm4.cpp` explains why blocking would deadlock against 
 very thread that has to satisfy it), so our CP can run ahead of the CPU-side handshake
 and reach a later INTERRUPT with the mirror still poisoned.
 
-`docs/runtime-plan.md` predicted this shape before any of it was written — *"a packet's
+`docs/archive/runtime-plan.md` predicted this shape before any of it was written — *"a packet's
 contract can include when it runs relative to its neighbours"* — and it is worth noting
 that delivering **in-position** (from inside the walk, at the INTERRUPT packet) was
 already done and is not sufficient on its own.

@@ -3,7 +3,7 @@
 
 Why this exists
 ---------------
-Every phase in docs/runtime-plan.md is gated on "our kernel-call sequence matches
+Every phase in docs/archive/runtime-plan.md is gated on "our kernel-call sequence matches
 Xenia's", never on "it seems to work". Without a script that comparison is an
 eyeball claim over a 13.9 MB log and a growing one of our own, and it silently
 stops being done. This makes the gate a command.
