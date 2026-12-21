@@ -42,6 +42,10 @@ What changed since v1.1.3:
   next texture (`CZ_VK_NO_TEX_LRU=1` is the slot-recycling control), and a
   block-compressed fetch is never served from a resolve snapshot
   (`CZ_VK_SNAPSHOT_ANY_FORMAT=1` the control). `instruments.md` has both records.
+- **Present pacing on every platform** (`present-pacing.md`): `VK_EXT_present_timing`
+  first, else `VK_GOOGLE_display_timing`; a cap that does not divide the refresh rate
+  (60 fps on 75 or 144 Hz) gets a fixed cadence instead of standing down. Measured on
+  Windows only; macOS, Linux and a 75 Hz display are owed.
 - **Windows build:** XenonRecomp must be configured with the DLL C runtime
   (`windows-build-setup.md`).
 - **Docs:** 163 superseded hand-offs and executed plans moved to `docs/archive/`;

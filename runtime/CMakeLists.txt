@@ -403,6 +403,7 @@ add_executable(cz_runtime
     gpu/vd.cpp
     gpu/pm4.cpp
     gpu/pump_split.cpp
+    gpu/present_pacing.cpp           # 2026-12-21: present pacing arithmetic (whole + fractional cadence)
     gpu/vk_renderer.cpp              # phase 5; inert unless CZ_VKDRAW=1
     gpu/shader_translator.cpp        # release D.2; --translate-shaders and D.4's seam
     gpu/shader_prebuild.cpp          # release D.3; the first-run disc shader pass
@@ -815,3 +816,12 @@ if(GIT_FOUND)
 endif()
 message(STATUS "Game version for bug reports: ${CZ_GAME_VERSION}")
 set_source_files_properties(host/bug_report.cpp PROPERTIES COMPILE_DEFINITIONS "CZ_GAME_VERSION=\"${CZ_GAME_VERSION}\"")
+
+# THE PRESENT-PACING SCHEDULER'S CHECK (tools/present_pacing_test.cpp): the cadence
+# predictions for whole and fractional refresh ratios against a simulated FIFO display.
+# Pure arithmetic, so it builds in seconds and needs nothing the runtime needs. Run
+# `present_pacing_test` from the build tree; exit 1 = a prediction failed.
+add_executable(present_pacing_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/present_pacing_test.cpp
+    gpu/present_pacing.cpp)
+target_include_directories(present_pacing_test PRIVATE gpu)
