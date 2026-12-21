@@ -28,6 +28,11 @@
 #include <pthread.h>
 #include <time.h>
 #endif
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#endif
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
 #define SPLIT_PAUSE() _mm_pause()
@@ -67,6 +72,7 @@ constexpr uint32_t kStore = 0xFFFE0002u;      // va, value
 constexpr uint32_t kIrq = 0xFFFC0000u;        // (no payload)
 constexpr uint32_t kSwap = 0xFFFB0003u;       // front, w, h
 constexpr uint32_t kShader = 0xFFFA0006u;     // type, sizeDwords, hash lo/hi, ptr lo/hi
+constexpr uint32_t kTileClear = 0xFFF90003u;  // copy control, colour clear, depth clear
 constexpr uint32_t kDrawKind = 0xFFFDu;       // low halfword = payload dwords
 
 struct DrawRec
@@ -123,10 +129,21 @@ uint32_t g_palCover = 0, g_palPartial = 0, g_palCoverBursts = 0, g_palPartialBur
 uint32_t g_palHigh = 0;
 
 Stats g_stats{};
-// Another thread's CPU clock: pthread_getcpuclockid is Linux-only (macOS has none), so
-// WalkCpuSeconds reports -1 ("not measured") there, as it does on Windows.
+// The walk thread's CPU clock, read from the renderer's [fps] line on another thread.
+// Each platform spells "another thread's CPU time" differently, so the walk thread
+// captures its own handle at Start: a clock id on Linux, a real thread handle on Windows
+// (GetCurrentThread() is a pseudo-handle that means "the caller", useless to a reader on
+// another thread), a Mach port on macOS. Same sources as GuestThread::CpuSecondsOf, so the
+// `walk cpu` and `guest main/draw` columns are comparable. Until 2026-12-21 only Linux had
+// one, and the column read -1 on Windows and macOS.
 #if defined(__linux__)
 clockid_t g_wClock;
+bool g_haveWClock = false;
+#elif defined(_WIN32)
+HANDLE g_wThread = nullptr;
+bool g_haveWClock = false;
+#elif defined(__APPLE__)
+mach_port_t g_wMachThread = MACH_PORT_NULL;
 bool g_haveWClock = false;
 #endif
 
@@ -309,6 +326,11 @@ void Consume(uint64_t limit)
                 g_lastKind = 4;
                 break;
             }
+            case kTileClear:
+                VkRenderer_ClearRightTile(g_log[(t + 1) & kLogMask], g_log[(t + 2) & kLogMask],
+                                          g_log[(t + 3) & kLogMask]);
+                t += 4;
+                break;
             case kShader:
             {
                 const uint32_t type = g_log[(t + 1) & kLogMask];
@@ -450,6 +472,13 @@ bool Start(uint8_t* base, void (*deliverInterrupt)())
     memcpy(g_regsD, Pm4_Registers(), sizeof g_regsD);
 #if defined(__linux__)
     g_haveWClock = pthread_getcpuclockid(pthread_self(), &g_wClock) == 0;
+#elif defined(_WIN32)
+    // Never closed: the walk thread lives as long as the process.
+    g_wThread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentThreadId());
+    g_haveWClock = g_wThread != nullptr;
+#elif defined(__APPLE__)
+    g_wMachThread = pthread_mach_thread_np(pthread_self());
+    g_haveWClock = g_wMachThread != MACH_PORT_NULL;
 #endif
     ThreadBudget_Note("draw", 1,
                       "CZ_PUMP_SPLIT=1: the renderer on its own core; the pump thread keeps "
@@ -558,6 +587,18 @@ void EnqueueInterrupt()
     Publish();
 }
 
+void EnqueueTileClear(uint32_t control, uint32_t color, uint32_t depth)
+{
+    uint32_t* p = Reserve(4);
+    p[0] = kTileClear;
+    p[1] = control;
+    p[2] = color;
+    p[3] = depth;
+    g_head += 4;
+    ++g_stats.ops;
+    Publish();
+}
+
 void EnqueueSwap(uint32_t frontBuffer, uint32_t width, uint32_t height)
 {
     uint32_t* p = Reserve(4);
@@ -643,6 +684,28 @@ double WalkCpuSeconds()
     if (clock_gettime(g_wClock, &ts) != 0)
         return -1.0;
     return double(ts.tv_sec) + double(ts.tv_nsec) * 1e-9;
+#elif defined(_WIN32)
+    // Kernel + user time in 100 ns units. Windows charges it at the scheduler's clock
+    // tick, which main.cpp's timeBeginPeriod(1) makes 1 ms: coarse per frame, fine over
+    // the [fps] line's 5 s window.
+    if (!g_on || !g_haveWClock)
+        return -1.0;
+    FILETIME c, e, k, u;
+    if (!GetThreadTimes(g_wThread, &c, &e, &k, &u))
+        return -1.0;
+    const uint64_t kt = (uint64_t(k.dwHighDateTime) << 32) | k.dwLowDateTime;
+    const uint64_t ut = (uint64_t(u.dwHighDateTime) << 32) | u.dwLowDateTime;
+    return double(kt + ut) * 1e-7;
+#elif defined(__APPLE__)
+    if (!g_on || !g_haveWClock)
+        return -1.0;
+    thread_basic_info_data_t info{};
+    mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+    if (thread_info(g_wMachThread, THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info),
+                    &count) != KERN_SUCCESS)
+        return -1.0;
+    return double(info.user_time.seconds + info.system_time.seconds)
+         + 1e-6 * double(info.user_time.microseconds + info.system_time.microseconds);
 #else
     return -1.0;
 #endif

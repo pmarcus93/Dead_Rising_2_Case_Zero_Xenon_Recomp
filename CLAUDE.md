@@ -37,6 +37,7 @@ Then, by subject (all under `docs/`):
 |---|---|
 | performance (macOS) | `perf-plan-macos-cz-draw.md`, the log in `macos-build-setup.md` |
 | performance (the original project's to-do) | `perf-plan-part122.md` §7 |
+| drawing the predicated-tiled scene once (off by default) | `tile-once.md` |
 | present pacing (all platforms, fractional refresh ratios) | `present-pacing.md` |
 | recompiler register locals and their hazard gate | `register-locals.md` |
 | recompiler patches | `../patches/README.md`, `xenonrecomp-upstream-bugs.md` |

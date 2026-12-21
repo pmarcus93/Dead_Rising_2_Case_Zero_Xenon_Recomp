@@ -7353,3 +7353,17 @@ From phase C part 18 (the frame rate — and none of it was work):
     Fix: XenonRecomp patch 0017 (`ppc_vmaddfp` / `ppc_vnmsubfp`). Applies to every port
     built with this recompiler. (Case Zero, 2026-12-20,
     `docs/xenonrecomp-upstream-bugs.md`.)
+
+646. **"NO WORK IS OUTSTANDING" DOES NOT MEAN "NO WORKER IS LOOKING", SO A PER-FRAME RESET OF
+    A CLAIM COUNTER IS A RACE.** Workers claimed chunks by loading `claim` and `queued` and
+    exchanging `claim`; the frame boundary stored 0 to both, safely, it seemed, since every
+    chunk was done. A worker that read the new `claim` (0) with the old `queued` (1) won a
+    chunk that no longer existed, and the next real chunk was counted as claimed and done
+    without being recorded. The symptom was a null command buffer inside the driver, far from
+    the cause. The code dates from 2026-08-31; on arm64 the two stores can also be seen out
+    of order, which x86 does not allow. Put a generation in the same word as the count, so an
+    exchange from an older frame fails. Two lessons on the way: the fix made the crash go away
+    before anything had shown the cause, and a change that only moves the timing does that
+    too, so trace the OLD code until it names the bad claim. And a short uncapped run found in
+    16 s what a long VSync session had not. (Case Zero, 2026-12-21,
+    `docs/macos-build-setup.md`.)

@@ -4817,6 +4817,20 @@ CZ_PUMP_SPLIT=1    **THE TWO-CORE PUMP (item 1).** The pump thread (`cz-pump`) k
                    ALL CLEAN, A5 exit 0, sync validation 0 / poison 30, a 10-min soak.
                    The [fps] line gains `walk cpu N.NN` (the pump thread's CPU/frame);
                    `pump cpu` is the thread that calls DoDraw — cz-draw under the split.
+                   `walk cpu` read -1 on Windows and macOS until 2026-12-21; it now uses
+                   the same per-platform thread clock as `guest main/draw`
+                   (GetThreadTimes, Mach thread_info). Checked on Windows against the
+                   frame trace's walkUs, a wall clock around the same walk: 8.5-8.9 ms
+                   of CPU against 8.1-8.7 ms of wall at the crowd. The macOS branch is
+                   not yet built or run.
+                   WHICH THREAD IS BUSY, UNDER THE SPLIT. `pump cpu` includes
+                   cz-draw's paused spin (up to 16,000 pauses) before it parks, so it
+                   reads near 100% of a core with real idle time inside it. cz-draw's
+                   busy time is the frame minus `didle` below. In CZ_VK_FRAME_TRACE,
+                   walkUs, recordUs (walkUs minus the fence wait) and sleepUs all
+                   describe cz-pump, the WALK: they predate the split. recordUs is not
+                   Vulkan recording, and sleepUs is not the renderer waiting for the
+                   guest. Both were misread that way on 2026-12-21.
                    The wait-any wake's default follows this arm (CZ_WAITANY_WAKE below).
 [split] per frame: ops N draws N stores N irq N logdw N (N runs + N merged) | wspace N
         dempty N irqwait N ms/frame (N us each) | didle N ms/frame | waits unmet N/frame
@@ -5133,6 +5147,24 @@ CZ_VK_DRAW_CENSUS_EVERY=N  a draw census (CZ_VK_DRAW_CENSUS=<file>) of every N-t
 CZ_VK_DRAW_CENSUS_MINVERTS=N  keep only draws of at least N indices in the census — a roam's
                           worth of whole censuses is gigabytes of HUD quads otherwise. A
                           filtered census is blind to what it filtered (§6fa's frame 28672).
+CZ_PM4_TILE_ONCE=1        draw the predicated-tiled scene ONCE, at full width, and skip the second
+                          tile replay (docs/tile-once.md). Off by default. =N (N >= 2) runs both
+                          arms in one process, N swaps each: on a PAUSED scene that is the
+                          picture check (same-arm blocks are the null), on the crowd route it is
+                          a paired frame-time A/B. `[pm4] tile-once:` prints scenes drawn once,
+                          buffers skipped, clear changes (a new area may have one) and
+                          `unexpected` (must be 0; one switches it off).
+                          The `draws` column falls by ~43% at the crowd with it on: band by
+                          route position or API draws, never by PM4 draws, across its arms.
+CZ_PM4_TILE_ONCE_POISON=1|2|3  break it on purpose: 1 = right tile cleared to depth 0 and
+                          magenta (the check must fail on the right half only), 2 = tile rects at
+                          the left origin only, 3 = no right-tile clear (invisible on the street).
+CZ_PM4_STREAM_DUMP=path   whole frames of the executed packet stream: every packet at every depth
+                          with its body, the memory each LOAD_ALU_CONSTANT read, and the register
+                          file around each ring-level buffer. Read it with
+                          tools/pm4_tile_replay_diff.py. _DRAWS=N arms it after a frame of N draw
+                          packets (7000), _FRAMES=N frames (3), _EVERY=N swaps apart (600);
+                          ~7 MB a frame. The dumped frame is slow, the others are not.
 CZ_PM4_LOADTRACE_EVERY=N  on every N-th swap: every IM_LOAD/IM_LOAD_IMMEDIATE (stage, source
                           address, size, start, predicate, run/skip), every draw with the
                           shader bindings it will use, its window offset, EDRAM mode,

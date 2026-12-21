@@ -16264,8 +16264,31 @@ void CbReset_Prepare(uint32_t slot)
 // The frame's chunk list and the worker protocol: the pump publishes at `queued`,
 // recorders claim by CAS on `claim`, completion is `done`. All reset at BeginFrame,
 // when no chunk can be outstanding (the previous submit waited for them all).
+//
+// NO CHUNK OUTSTANDING IS NOT NO WORKER LOOKING. A worker can be between its two loads, or
+// between them and its CAS, while BeginFrame resets. With bare counts it could pair the new
+// frame's claim (0) with the old frame's queued (1) and win the CAS: it re-recorded a stale
+// chunk, the new frame's own chunk counted as claimed and done without being recorded, and
+// its null command buffer went to vkQueueSubmit (a crash in MoltenVK at address 0xC). On
+// arm64 the two reset stores can be SEEN in either order, so this needs no long preemption;
+// x86 keeps the order and leaves only the preempted worker.
+// So `queued` and `claim` carry the frame's epoch in their high half: counts are compared
+// only within one epoch, and a CAS from an older frame fails on the epoch.
 ParRecChunk* g_prList[kPrMaxChunks];
-std::atomic<uint32_t> g_prQueued{ 0 }, g_prClaim{ 0 }, g_prDone{ 0 };
+std::atomic<uint64_t> g_prQueued{ 0 }, g_prClaim{ 0 };
+std::atomic<uint32_t> g_prDone{ 0 };
+uint32_t g_prEpoch = 0;                      // cz-draw only
+std::atomic<uint64_t> g_prStaleClaims{ 0 };  // claims bare counts would have granted
+
+constexpr uint64_t ParRec_Tag(uint32_t epoch, uint32_t n) { return uint64_t(epoch) << 32 | n; }
+constexpr bool ParRec_Claimable(uint64_t claim, uint64_t queued)
+{
+    return (claim >> 32) == (queued >> 32) && uint32_t(claim) < uint32_t(queued);
+}
+static_assert(ParRec_Claimable(ParRec_Tag(7, 0), ParRec_Tag(7, 1)));
+static_assert(!ParRec_Claimable(ParRec_Tag(7, 1), ParRec_Tag(7, 1)));
+static_assert(!ParRec_Claimable(ParRec_Tag(8, 0), ParRec_Tag(7, 1)));   // the crash
+static_assert(!ParRec_Claimable(ParRec_Tag(7, 0), ParRec_Tag(8, 1)));
 
 // Engagement counters (gotcha 151: an arm with no counter cannot be shown to have
 // engaged) and the pump's one bill, the submit wait.
@@ -16277,8 +16300,8 @@ ParRecChunk g_prTailCounters;   // pump-tail replay skips, pump thread only
 
 bool ParRec_PendingChunks()
 {
-    return g_prClaim.load(std::memory_order_relaxed) <
-           g_prQueued.load(std::memory_order_acquire);
+    return ParRec_Claimable(g_prClaim.load(std::memory_order_relaxed),
+                            g_prQueued.load(std::memory_order_acquire));
 }
 
 VkCommandBuffer ParRec_AcquireCb(uint32_t slot, uint32_t rec)
@@ -16545,17 +16568,36 @@ void ParRec_RecordChunk(uint32_t rec, ParRecChunk* ch, uint32_t slot)
 // before its frame submits, but the stamp makes that true by construction).
 uint32_t g_prSlot = 0;
 
+// A claim the bare counts would have granted across BeginFrame's reset. Said once: the line
+// is the evidence that a machine meets the race the epoch closes, and by which path.
+void ParRec_NoteStale(const char* path, uint64_t claim, uint64_t other)
+{
+    if (g_prStaleClaims.fetch_add(1, std::memory_order_relaxed) == 0)
+        fprintf(stderr, "[vk] parallel record: refused a stale chunk claim (%s; chunk %u, "
+                        "epoch %u against %u)\n",
+                path, uint32_t(claim), uint32_t(claim >> 32), uint32_t(other >> 32));
+}
+
 void ParRec_WorkerDrain(uint32_t workerIdx)
 {
     for (;;)
     {
-        uint32_t c = g_prClaim.load(std::memory_order_relaxed);
-        const uint32_t q = g_prQueued.load(std::memory_order_acquire);
-        if (c >= q)
+        uint64_t c = g_prClaim.load(std::memory_order_relaxed);
+        const uint64_t q = g_prQueued.load(std::memory_order_acquire);
+        if (!ParRec_Claimable(c, q))
+        {
+            if ((c >> 32) != (q >> 32) && uint32_t(c) < uint32_t(q))
+                ParRec_NoteStale("the two loads straddled the reset", c, q);
             return;
+        }
+        const uint64_t seen = c;
         if (!g_prClaim.compare_exchange_weak(c, c + 1, std::memory_order_acq_rel))
+        {
+            if ((c >> 32) != (seen >> 32) && uint32_t(c) == uint32_t(seen))
+                ParRec_NoteStale("the reset came before the exchange", seen, c);
             continue;
-        ParRec_RecordChunk(workerIdx, g_prList[c], g_prSlot);
+        }
+        ParRec_RecordChunk(workerIdx, g_prList[uint32_t(c)], g_prSlot);
         g_prDone.fetch_add(1, std::memory_order_release);
     }
 }
@@ -16577,7 +16619,7 @@ void ParRec_Handoff()
 {
     if (R->capBuf.empty())
         return;
-    const uint32_t q = g_prQueued.load(std::memory_order_relaxed);
+    const uint32_t q = uint32_t(g_prQueued.load(std::memory_order_relaxed));
     if (q >= kPrMaxChunks || !GuardPoolWorkers() || !g_gp)
     {
         // No queue room or no pool: replay inline as a pump instance. Counted — a
@@ -16636,7 +16678,7 @@ void ParRec_Handoff()
     ch->state.store(1, std::memory_order_relaxed);
     ParRec_CutPumpSegment(ch);
     g_prList[q] = ch;
-    g_prQueued.store(q + 1, std::memory_order_release);
+    g_prQueued.store(ParRec_Tag(g_prEpoch, q + 1), std::memory_order_release);
     ++R->capPassInstances;
     // The empty lock section orders the store above with the workers' predicate
     // evaluation — without it a worker can check, miss the store, and sleep through
@@ -16700,18 +16742,19 @@ void ParRec_FlushTail()
 // never deadlock the frame, and the helped-chunk counter says how often it happened.
 void ParRec_WaitChunks()
 {
-    const uint32_t q = g_prQueued.load(std::memory_order_acquire);
+    const uint64_t queued = g_prQueued.load(std::memory_order_acquire);
+    const uint32_t q = uint32_t(queued);
     if (!q)
         return;
     const uint64_t t0 = NowNs();
     for (;;)
     {
-        uint32_t c = g_prClaim.load(std::memory_order_relaxed);
-        if (c >= q)
+        uint64_t c = g_prClaim.load(std::memory_order_relaxed);
+        if (!ParRec_Claimable(c, queued))
             break;
         if (!g_prClaim.compare_exchange_weak(c, c + 1, std::memory_order_acq_rel))
             continue;
-        ParRec_RecordChunk(kPrPumpRecorder, g_prList[c], g_prSlot);
+        ParRec_RecordChunk(kPrPumpRecorder, g_prList[uint32_t(c)], g_prSlot);
         g_prDone.fetch_add(1, std::memory_order_release);
         ++g_prPumpHelped;
     }
@@ -16985,8 +17028,9 @@ void BeginFrame()
             g_prCbUsed[slot][rec] = 0;
         }
         g_prChunkUsed[slot] = 0;
-        g_prQueued.store(0, std::memory_order_relaxed);
-        g_prClaim.store(0, std::memory_order_relaxed);
+        ++g_prEpoch;   // first, so nothing a stale worker holds can match (see g_prList)
+        g_prQueued.store(ParRec_Tag(g_prEpoch, 0), std::memory_order_relaxed);
+        g_prClaim.store(ParRec_Tag(g_prEpoch, 0), std::memory_order_relaxed);
         g_prDone.store(0, std::memory_order_relaxed);
         R->submitList.clear();
         R->prIdSeq.clear();
@@ -32601,6 +32645,52 @@ void VkRenderer_Draw(uint8_t* base, const Pm4Draw& draw)
         return;
     }
     DoDraw(base, draw, regs, Pm4_BoundShader(0), Pm4_BoundShader(1));
+}
+
+// The console clears the second tile through the first tile's last resolve; a scene drawn
+// once has no such resolve ahead of it, so the walk asks for that clear by itself. Latched
+// like a resolve's own clear (part 90) and emitted at the head of the scene's first pass,
+// with the same decode of the two clear registers. Only the right half: the title's own
+// rect has just cleared the left one.
+void VkRenderer_ClearRightTile(uint32_t control, uint32_t color, uint32_t depth)
+{
+    if (!g_active || g_d3dMode)
+        return;
+    BeginFrame();
+    EndRendering();
+    uint32_t passW, passH;
+    InternalRes(passW, passH);
+    const auto rect = [&](const Image& im) {
+        VkRect2D r{};
+        r.offset = { PassXi(640, passW), 0 };
+        const uint32_t right = std::min(PassX(1280, passW), im.width);
+        r.extent = { right - std::min(uint32_t(r.offset.x), right),
+                     std::min(PassY(720, passH), im.height) };
+        return r;
+    };
+    if (control & 0x100)
+    {
+        PendingClear p{};
+        p.isColor = true;
+        p.value.color.float32[0] = float((color >> 16) & 0xFF) / 255.0f;
+        p.value.color.float32[1] = float((color >> 8) & 0xFF) / 255.0f;
+        p.value.color.float32[2] = float(color & 0xFF) / 255.0f;
+        p.value.color.float32[3] = float((color >> 24) & 0xFF) / 255.0f;
+        p.rect = rect(R->color);
+        if (p.rect.extent.width && p.rect.extent.height)
+            R->pendingClears.push_back(p);
+    }
+    if (control & 0x200)
+    {
+        PendingClear p{};
+        p.isColor = false;
+        p.value.depthStencil.depth = float(depth >> 8) / float(0xFFFFFF);
+        p.value.depthStencil.stencil = depth & 0xFF;
+        p.rect = rect(R->depth);
+        if (p.rect.extent.width && p.rect.extent.height)
+            R->pendingClears.push_back(p);
+    }
+    COUNT("tile-once: right tile cleared ahead of the scene");
 }
 
 // Part 117: the same draw, from `cz-draw`, with the register file D replayed and the
