@@ -862,6 +862,25 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                 }
                 case 6:
                 {
+                    // FRAMES IN FLIGHT (buffering): 2 or 3, clamped at the ends
+                    // (gotcha 377). NEXT LAUNCH ONLY: the renderer allocates its
+                    // arenas and command buffers per slot at init. 2 is lower
+                    // latency; 3 gives the GPU one more slot ahead on platforms
+                    // where the encode is not on the draw thread (macOS's default).
+                    const int cur = Settings_FramesInFlight();
+                    int next = cur + dir;
+                    if (next < 2)
+                        next = 2;
+                    if (next > 3)
+                        next = 3;
+                    Settings_SetFramesInFlight(next);
+                    fprintf(stderr, "[pcopt] frames in flight %d — applies at next "
+                                    "launch (this run uses %d)\n",
+                            next, VkRenderer_FramesInFlight());
+                    break;
+                }
+                case 7:
+                {
                     // FIELD OF VIEW (part 61): degrees of adjustment, -10..+30,
                     // one degree per press, clamped at the ends (ordered ladder —
                     // gotcha 377). Applies LIVE: the renderer re-reads the value
@@ -877,7 +896,7 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                 }
                 // (the MOUSE CAMERA toggle that sat between FOV and SENS is
                 // retired — the mouse camera is always on, operator instruction)
-                case 7:
+                case 8:
                 {
                     // 1..10, clamped like every ordered ladder here (gotcha 377).
                     int sv = Settings_MouseSens() + dir;
@@ -889,7 +908,7 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                     fprintf(stderr, "[pcopt] mouse sensitivity %d — live\n", sv);
                     break;
                 }
-                case 8:
+                case 9:
                 {
                     // EXPOSURE (operator's spec, 2026-09-23): 1.0..5.0 in steps of
                     // 0.5, clamped at the ends like every ordered ladder here
@@ -910,7 +929,7 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                             double(Settings_ExposureX10()) * 0.1);
                     break;
                 }
-                case 9:
+                case 10:
                 {
                     // ZOMBIE DETAIL (operator's spec, 2026-10-08): the crowd LOD
                     // scale, 0.5..5.0 in steps of 0.5, clamped (gotcha 377). 1.0 is
@@ -921,7 +940,7 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                             double(Settings_CrowdLodX10()) * 0.1);
                     break;
                 }
-                case 10:
+                case 11:
                 {
                     // WORLD DETAIL (operator's spec, 2026-10-08): the scale on every
                     // static-geometry LOD switch distance, 1.0..4.0 in steps of 0.5,
@@ -932,7 +951,7 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                             double(Settings_WorldLodX10()) * 0.1);
                     break;
                 }
-                case 11:
+                case 12:
                 {
                     // SHADOW BIAS (2026-10-10): the scale on the title's per-cascade
                     // shadow depth bias, 0.25..1.00 in steps of 0.25, clamped
@@ -943,7 +962,7 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                             double(Settings_ShadowBiasX100()) * 0.01);
                     break;
                 }
-                case 12:
+                case 13:
                 {
                     // METALFX UPSCALING (macOS; the row exists only where MetalFX can
                     // run): OFF or ON. LIVE: the renderer reads it once a frame, and ON

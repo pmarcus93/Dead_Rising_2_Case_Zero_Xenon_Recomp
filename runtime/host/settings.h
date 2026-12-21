@@ -65,6 +65,12 @@ int           Settings_Msaa();          // EDRAM sample count (part 108): 0 = of
                                         // only — the persistent EDRAM is one image
                                         // and every pipeline states its count.
                                         // CZ_VK_MSAA (the dev arm) wins over this.
+int           Settings_FramesInFlight(); // 2 or 3 frames the CPU may be ahead of the
+                                        // GPU. NEXT LAUNCH only (per-slot arenas and
+                                        // command buffers are allocated at init).
+                                        // Default 3 on macOS, 2 elsewhere;
+                                        // CZ_VK_FRAMES_IN_FLIGHT wins over this.
+void          Settings_SetFramesInFlight(int n); // 2/3 only; anything else ignored
 int           Settings_FpsCap();        // 0=OFF (the 500 ceiling that never binds),
                                         // else 30/60/90/120/240/480
 int           Settings_Fov();           // FIELD OF VIEW (part 61): degrees of
@@ -230,7 +236,7 @@ int  Settings_ConsumePendingDisplayMode();
 bool Settings_OverlayVisible();
 void Settings_SetOverlayVisible(bool on);
 int  Settings_OverlaySelection();          // 0..Settings_OverlayRowCount()-1
-// How many rows the panel has: twelve since SHADOW BIAS, thirteen where METALFX
+// How many rows the panel has: thirteen since FRAMES IN FLIGHT, fourteen where METALFX
 // UPSCALING is offered (VkRenderer_MetalFxAvailable). The one answer both the drawing
 // (window.cpp) and the cursor (pc_options.cpp) use, so the two cannot drift apart.
 int  Settings_OverlayRowCount();

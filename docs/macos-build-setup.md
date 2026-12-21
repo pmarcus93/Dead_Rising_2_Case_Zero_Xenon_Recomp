@@ -513,3 +513,14 @@ Each entry is a change or a measurement, with its control arm and its numbers.
   boot clean (911 async uploads, no failures); autoroute async vs sync 17/17 matched
   pixelHash. Copy-command recording/finalization stays on cz-draw at the batch flush
   (shared cache + submission ordering); Windows/Linux copy-queue validation is owed.
+- **SHIPPED on branch `feat/frames-in-flight-setting` (2026-12-21, all platforms):**
+  `frames_in_flight=` (2 or 3) in `cz_settings.txt`, offered as the FRAMES IN FLIGHT row
+  in the in-game settings panel and the launcher. NEXT LAUNCH only — the renderer
+  allocates its per-slot arenas and command buffers at init — so the panel stars the
+  value while it differs from the running count and shows the next-launch footer.
+  Default stays platform-specific (3 on macOS, 2 elsewhere); `CZ_VK_FRAMES_IN_FLIGHT`
+  wins over the file and logs its source. Verified on macOS: build, `--smoke`, settings
+  load of 2/3, env override (file 2 + env 3 -> 3), invalid `frames_in_flight=9` refused
+  loudly to the platform default, launcher pad test stepped the row 3 -> 2 and wrote
+  the file, and boot from the saved file logged `frames in flight: 2
+  (frames_in_flight in cz_settings.txt)`.

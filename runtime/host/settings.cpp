@@ -40,6 +40,17 @@ struct State
                                 // The part-93 default is 2x. Applies at the NEXT
                                 // LAUNCH (the persistent EDRAM is one image and every
                                 // pipeline states its count); CZ_VK_MSAA wins (part 108).
+    // FRAMES IN FLIGHT (buffering): how many frames the CPU may be ahead of the
+    // GPU. 2 is lower latency; 3 hides a long submit-to-completion when encode is
+    // off the draw thread (macOS's async encode). Applies at the NEXT LAUNCH — the
+    // renderer allocates arenas and command buffers per slot at init. Default 3 on
+    // macOS (measured in docs/macos-build-setup.md) and 2 elsewhere;
+    // CZ_VK_FRAMES_IN_FLIGHT wins over the file.
+#ifdef __APPLE__
+    int framesInFlight = 3;
+#else
+    int framesInFlight = 2;
+#endif
     int fpsCap = 0;             // 0 = OFF, i.e. the part-54 500-ceiling that never binds
     int fov = 0;                // degrees of fov adjustment, -10..+30; 0 = OG (part 61)
     int aspect = 0;             // 0 = 16:9 (the title's own), 1 = 21:9 (part 60 wide mode)
@@ -121,6 +132,7 @@ void SaveLocked()
             "vsync=%d\n"
             "shadow_tier=%d\n"     // 0 low, 1 medium, 2 high
             "msaa=%d\n"            // 0 off, 2, 4 — next launch; CZ_VK_MSAA wins
+            "frames_in_flight=%d\n" // 2 or 3 — next launch; CZ_VK_FRAMES_IN_FLIGHT wins
             "fps_cap=%d\n"         // 0 = off, else 30/60/90/120/240/480
             "fov=%d\n"             // field-of-view adjustment in degrees, -10..+30, 0 = OG
             "aspect=%d\n"          // 0 = 16:9, 1 = 21:9 (applies at next launch)
@@ -134,7 +146,8 @@ void SaveLocked()
             "skip_intro_logos=%d\n" // 1 = jump straight to the title screen
             "metalfx=%d\n",      // macOS: 0 off, 1 on
             int(g_state.displayMode), g_state.resW, g_state.resH, g_state.renderScale,
-            g_state.vsync ? 1 : 0, g_state.shadowTier, g_state.msaa, g_state.fpsCap,
+            g_state.vsync ? 1 : 0, g_state.shadowTier, g_state.msaa,
+            g_state.framesInFlight, g_state.fpsCap,
             g_state.fov, g_state.aspect, g_state.rtShadows, g_state.exposureX10,
             g_state.crowdLodX10, g_state.worldLodX10, g_state.shadowBiasX100,
             g_state.mouseSens,
@@ -222,6 +235,16 @@ void Settings_Load(const std::string& path)
                 g_state.msaa = int(v);
             else
                 fprintf(stderr, "[settings] msaa=%ld is not 0/2/4 — using 2x\n", v);
+        }
+        else if (!strcmp(key, "frames_in_flight"))
+        {
+            // 2 or 3 (the panel's two values; 1 is the CZ_VK_FRAMES_IN_FLIGHT dev
+            // control arm only). Rejected loudly rather than clamped, like MSAA.
+            if (v == 2 || v == 3)
+                g_state.framesInFlight = int(v);
+            else
+                fprintf(stderr, "[settings] frames_in_flight=%ld is not 2/3 — "
+                                "keeping %d\n", v, g_state.framesInFlight);
         }
         else if (!strcmp(key, "rt_shadows") && v >= 0 && v <= 1)
             g_state.rtShadows = int(v);
@@ -325,10 +348,10 @@ void Settings_Load(const std::string& path)
     if (g_state.renderScale > 4) g_state.renderScale = 4;
     g_state.aspect = uint64_t(g_state.resW) * 9 > uint64_t(g_state.resH) * 16 ? 1 : 0;
     fprintf(stderr, "[settings] %s: display_mode=%d res=%ux%u vsync=%d "
-                    "shadow_tier=%d msaa=%d fps_cap=%d fov=%d\n", g_path.c_str(),
-            int(g_state.displayMode), g_state.resW, g_state.resH,
-            g_state.vsync ? 1 : 0, g_state.shadowTier, g_state.msaa, g_state.fpsCap,
-            g_state.fov);
+                    "shadow_tier=%d msaa=%d frames_in_flight=%d fps_cap=%d fov=%d\n",
+            g_path.c_str(), int(g_state.displayMode), g_state.resW, g_state.resH,
+            g_state.vsync ? 1 : 0, g_state.shadowTier, g_state.msaa,
+            g_state.framesInFlight, g_state.fpsCap, g_state.fov);
 }
 
 void Settings_Save()
@@ -587,7 +610,7 @@ const char* Settings_MetalFxModeName(int mode)
 
 int Settings_OverlayRowCount()
 {
-    return VkRenderer_MetalFxAvailable() ? 13 : 12;
+    return VkRenderer_MetalFxAvailable() ? 14 : 13;
 }
 
 void Settings_SetMetalFxMode(int mode)
@@ -609,6 +632,21 @@ void Settings_SetMsaa(int n)
         return;
     std::lock_guard<std::mutex> lock(g_mutex);
     g_state.msaa = n;
+    SaveLocked();
+}
+
+int Settings_FramesInFlight()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.framesInFlight;
+}
+
+void Settings_SetFramesInFlight(int n)
+{
+    if (n != 2 && n != 3)
+        return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_state.framesInFlight = n;
     SaveLocked();
 }
 

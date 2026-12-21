@@ -967,10 +967,19 @@ CZ_VK_DIM_DISAGREE=N  WHICH SHADERS DISAGREE WITH THEIR OWN FETCH CONSTANTS ABOU
                    a shader that disagrees here and agrees there is our register file,
                    and one that appears in no capture is a case hardware has never been
                    asked about
-CZ_VK_FRAMES_IN_FLIGHT=N  how many frames the CPU may be ahead of the GPU. **Default 2
-                   since part 23; `=1` is the pre-part-23 renderer exactly** — submit,
+CZ_VK_FRAMES_IN_FLIGHT=N  how many frames the CPU may be ahead of the GPU. **Default 3
+                   on macOS (measured 2026-12-15, docs/macos-build-setup.md), 2
+                   elsewhere; `=1` is the pre-part-23 renderer exactly** — submit,
                    block on the fence, read back, present — and is therefore this
                    change's control arm out of the same binary. Max 3.
+                   THE SETTING: the in-game panel's FRAMES IN FLIGHT row and the launcher
+                   persist `frames_in_flight=` (2 or 3, NEXT LAUNCH only — the per-slot
+                   arenas and command buffers are allocated at init). An unset env var
+                   reads the setting; the env arm still wins outright so a measurement
+                   recipe cannot be overridden by the menu. The log line names the source:
+                   `[vk] frames in flight: N (CZ_VK_FRAMES_IN_FLIGHT|frames_in_flight in
+                   cz_settings.txt)`. The panel shows a star while the persisted value
+                   differs from the count this run is using.
                    What it duplicates is only what the CPU writes and the GPU reads, or
                    the reverse: the command buffer, the bump arena (cut into N regions of
                    ONE buffer, allocated N times larger so a frame's own capacity is

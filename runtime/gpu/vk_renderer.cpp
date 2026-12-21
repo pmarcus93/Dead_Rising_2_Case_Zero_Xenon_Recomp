@@ -31305,13 +31305,16 @@ bool InitCommon()
     // 8.04/8.08/8.94 ms, p99 ~13-14 -> 11.0/11.0/12.0 ms, GPU and cz-draw unchanged. The
     // price is one more frame of latency (~8 ms here). CZ_VK_FRAMES_IN_FLIGHT=2 is the
     // control; other platforms keep two because their encode is not deferred.
-#if defined(__APPLE__)
-    constexpr uint32_t kDefaultFramesInFlight = 3;
-#else
-    constexpr uint32_t kDefaultFramesInFlight = 2;
-#endif
+    //
+    // THE SETTING: the in-game panel's FRAMES IN FLIGHT row (2/3, next launch) and the
+    // launcher persist `frames_in_flight=` in cz_settings.txt; an unset
+    // CZ_VK_FRAMES_IN_FLIGHT reads it, and the env arm still wins outright so a
+    // measurement recipe cannot be silently overridden by the menu.
     static const char* fifEnv = Env("CZ_VK_FRAMES_IN_FLIGHT");
-    R->framesInFlight = fifEnv ? uint32_t(strtoul(fifEnv, nullptr, 10)) : kDefaultFramesInFlight;
+    if (fifEnv)
+        R->framesInFlight = uint32_t(strtoul(fifEnv, nullptr, 10));
+    else
+        R->framesInFlight = uint32_t(Settings_FramesInFlight());
     if (R->framesInFlight < 1)
         R->framesInFlight = 1;
     if (R->framesInFlight > kMaxFramesInFlight)
@@ -31341,8 +31344,9 @@ bool InitCommon()
                             "of the frame being RECORDED, not the one being presented\n");
         R->framesInFlight = 1;
     }
-    fprintf(stderr, "[vk] frames in flight: %u%s\n", R->framesInFlight,
-            R->framesInFlight == 1 ? " (submit and wait; the pre-part-23 renderer)" : "");
+    fprintf(stderr, "[vk] frames in flight: %u%s (%s)\n", R->framesInFlight,
+            R->framesInFlight == 1 ? " (submit and wait; the pre-part-23 renderer)" : "",
+            fifEnv ? "CZ_VK_FRAMES_IN_FLIGHT" : "frames_in_flight in cz_settings.txt");
 
     // B1's arms, read BEFORE the buffers exist because the control arm must not allocate
     // the sub-arena at all — an arm that still pays for its subject's memory is not a
@@ -35898,6 +35902,11 @@ void VkRenderer_RequestSwapchainRebuild()
 int VkRenderer_MsaaSamples()
 {
     return R ? int(R->msaaSamples) : 0;
+}
+
+int VkRenderer_FramesInFlight()
+{
+    return R ? int(R->framesInFlight) : 0;
 }
 
 float VkRenderer_WideFovFactor()

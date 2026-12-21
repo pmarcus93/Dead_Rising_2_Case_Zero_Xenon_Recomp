@@ -768,8 +768,8 @@ const char* Glyph(char c)
 template <typename Rect>
 void EmitSettingsOverlay(int w, int h, Rect&& rect)
 {
-    // METALFX UPSCALING is a thirteenth row only where MetalFX can run (macOS 13+ on a
-    // supporting GPU); everywhere else the panel is the twelve rows it always was.
+    // METALFX UPSCALING is a fourteenth row only where MetalFX can run (macOS 13+ on a
+    // supporting GPU); everywhere else the panel is the thirteen rows it always was.
     const int nRows = Settings_OverlayRowCount();
     const int panelW = 640;
 
@@ -804,11 +804,15 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     const int msaaSet = Settings_Msaa();
     const int msaaRun = VkRenderer_MsaaSamples();
     const bool msaaPending = msaaRun && (msaaSet ? msaaSet : 1) != msaaRun;
+    const int fifSet = Settings_FramesInFlight();
+    const int fifRun = VkRenderer_FramesInFlight();
+    const bool fifPending = fifRun && fifSet != fifRun;
     const uint32_t scale = Settings_RenderScale();
     const int rtWhy = VkRenderer_RtUnavailableReason();
     const char* footer =
         resPending    ? UiText(UiStr::FooterApplyResolution)
         : msaaPending ? UiText(UiStr::FooterMsaaNextLaunch)
+        : fifPending  ? UiText(UiStr::FooterFifNextLaunch)
         : rtWhy == 3  ? UiText(UiStr::FooterRtOff)
         : rtWhy == 1  ? UiText(UiStr::FooterNoRayQuery)
         : rtWhy == 2  ? UiText(UiStr::FooterNoRtCache)
@@ -945,6 +949,11 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     snprintf(msaaName, sizeof msaaName, "%s%s",
              msaaSet == 0 ? UiText(UiStr::Off) : msaaSet == 2 ? "2X" : "4X",
              msaaPending ? " *" : "");
+    // FRAMES IN FLIGHT: the persisted slot count, starred while it differs from the
+    // count THIS run uses — next-launch like MSAA (arenas/command buffers are
+    // allocated per slot at boot).
+    char fifName[8];
+    snprintf(fifName, sizeof fifName, "%d%s", fifSet, fifPending ? " *" : "");
     // EXPOSURE (operator's spec, 2026-09-23): 1.0..5.0 in steps of 0.5, shown as the
     // number the player reasons about rather than the tenths the store keeps. A LARGER
     // value settles the picture DARKER — it scales the luminance reported to the
@@ -964,13 +973,14 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
     // The METALFX row's five values; the presets drive the resolution themselves.
     const int mfxMode = Settings_MetalFxMode();
     const char* mfxName = kOnOff[mfxMode > 0 ? 1 : 0];
-    const char* rows[13][2] = {
+    const char* rows[14][2] = {
         { UiText(UiStr::Resolution), resName },
         { UiText(UiStr::DisplayMode), Settings_DisplayModeName(Settings_DisplayMode()) },
         { UiText(UiStr::VSync), kOnOff[Settings_VSync() ? 1 : 0] },
         { UiText(UiStr::Shadow), kShadowRow[shadowRow % 6] },
         { UiText(UiStr::Msaa), msaaName },
         { UiText(UiStr::FrameCap), capName },
+        { UiText(UiStr::FramesInFlight), fifName },
         { UiText(UiStr::FieldOfView), fovName },
         { UiText(UiStr::MouseSens), sensName },
         { UiText(UiStr::Exposure), expName },
@@ -2208,6 +2218,8 @@ bool Host_RunLauncher()
         snprintf(resBuf, sizeof resBuf, "%ux%u", rw, rh);
         char fpsBuf[16];
         snprintf(fpsBuf, sizeof fpsBuf, "%d", Settings_FpsCap());
+        char fifBuf[8];
+        snprintf(fifBuf, sizeof fifBuf, "%d", Settings_FramesInFlight());
         char fovBuf[16];
         snprintf(fovBuf, sizeof fovBuf, "+%d", Settings_Fov());
         // Every label and value name comes from ui_strings.h in the SUBTITLES
@@ -2240,6 +2252,7 @@ bool Host_RunLauncher()
             { UiText(UiStr::Shadows), kShadowNames[Settings_ShadowTier() % 3] },
             { UiText(UiStr::Msaa), kMsaaNames[msaaIdx] },
             { UiText(UiStr::FpsCap), Settings_FpsCap() ? fpsBuf : UiText(UiStr::Off) },
+            { UiText(UiStr::FramesInFlight), fifBuf },
             { UiText(UiStr::Fov), Settings_Fov() ? fovBuf : UiText(UiStr::Default) },
             { UiText(UiStr::Subtitles), kLangNames[langIdx] },
             { UiText(UiStr::SkipIntroLogos), kOnOff[Settings_SkipIntroLogos() ? 1 : 0] },
@@ -2529,12 +2542,16 @@ bool Host_RunLauncher()
                     break;
                 }
                 case 7:
-                    Settings_SetFov(std::clamp(Settings_Fov() + dir * 5, 0, 20));
+                    Settings_SetFramesInFlight(
+                        std::clamp(Settings_FramesInFlight() + dir, 2, 3));
                     break;
                 case 8:
-                    Settings_SetLanguage(kLangIds[(langIdx + dir + 6) % 6]);
+                    Settings_SetFov(std::clamp(Settings_Fov() + dir * 5, 0, 20));
                     break;
                 case 9:
+                    Settings_SetLanguage(kLangIds[(langIdx + dir + 6) % 6]);
+                    break;
+                case 10:
                     Settings_SetSkipIntroLogos(!Settings_SkipIntroLogos());
                     break;
                 }

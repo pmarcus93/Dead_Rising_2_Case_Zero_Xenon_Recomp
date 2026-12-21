@@ -33,7 +33,8 @@ What changed since v1.1.3:
   window draw at the display's pixel density and the game opens on the launcher's
   display; the settings panel no longer steps twice on one press; the fall guard reads
   the clock on 1 firing in 64; the mouse camera captures the right object;
-  `CZ_SETTINGS_FILE` selects another settings file.
+  `CZ_SETTINGS_FILE` selects another settings file; frames in flight is a persisted
+  setting (2 or 3, panel and launcher; default 2, 3 on macOS).
 - **Issue #21 (a held crowbar showing other objects' textures), fixed in-tree and not yet
   confirmed in play:** a failed texture build no longer hands a live bindless slot to the
   next texture (`CZ_VK_NO_TEX_LRU=1` is the slot-recycling control), and a

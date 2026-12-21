@@ -127,6 +127,9 @@ float VkRenderer_WideFovFactor();
 // The EDRAM sample count this run is rendering with (1/2/4; 0 before init) — part
 // 108's panel row compares the persisted setting against it.
 int VkRenderer_MsaaSamples();
+// Frames in flight this run is using (1..3; 0 before init) — the panel's FRAMES IN
+// FLIGHT row compares its persisted setting against it.
+int VkRenderer_FramesInFlight();
 
 // ===================================================================================
 // Phase C (the D3D pivot): the SAME renderer driven from the API line
