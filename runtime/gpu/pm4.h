@@ -54,6 +54,10 @@
 
 #include <cstdint>
 
+// Reads CZ_PM4_TILE_ONCE and its poison arm. Call once from main(), after cz_defaults.env is
+// in the environment and before any guest thread starts: the walk reads the result unlocked.
+void Pm4_ReadTileOnceEnv();
+
 // From VdInitializeRingBuffer. `base` is a guest virtual address, `sizeBytes` the
 // ring's size (vd.cpp converts the log2 argument). Resets the read cursor — a
 // re-init is a new stream, not a continuation of the old one.
