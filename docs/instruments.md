@@ -3827,6 +3827,12 @@ CZ_VK_NO_TEX_WORKERS=1  **the control arm for async texture decode.** First-sigh
                   decode on `cz-draw` (the pre-change path byte for byte). Prints
                   `[texasync] ON|OFF` once. Also forced off by `CZ_VK_NO_SUBMIT` and the mip
                   guard verifier arms, which write shared diagnostic globals.
+CZ_VK_NO_COPY_QUEUE=1  the control arm for the dedicated texture-upload transfer queue.
+                  When the device exposes a non-graphics queue family with TRANSFER and
+                  timeline semaphores, texture copies are submitted there and the frame's
+                  graphics submit waits on the timeline value; otherwise (including
+                  MoltenVK's single family) upload copies stay on the frame queue. Prints
+                  `[texcopy] dedicated transfer queue ON|OFF` once.
 ```
 
 ```

@@ -47,21 +47,30 @@ and moving first-sight texture decode off the frame thread.
      and the bounded mip-chain range from `mipAddress`) into the job, allocates and returns
      the slot immediately (recorded in `pendingSlots` so a same-frame second fetch reuses
      it), and queues `DecodeTextureCore` onto the guard pool's workers.
-   - `DecodeTextureCore` runs the same base untile, mip chain, mip guards and source guard as
-     before, writing its counters/timings into the job instead of the renderer's global
-     ledgers. It reads only the job's snapshot, never guest memory.
+   - `DecodeTextureCore` runs the same base untile, mip chain, mip guards, source guard and
+     `CreateImage` (image creation moved here in the follow-up) as before, writing its
+     counters/timings into the job instead of the renderer's global ledgers. It reads only
+     the job's snapshot, never guest memory. `CreateImage` now takes one mutex around its
+     image pool and counters because it runs on workers too.
    - `FinalizePendingTextures` (called in `SubmitFrame` before `FlushTextureUploads`) waits
      for the jobs (helping drain the queue itself, so a starved pool cannot deadlock it),
      then runs the remaining cz-draw work in fetch order: golden store/quarantine, gravel,
-     scan diagnostics, `CreateImage`, staging memcpy, descriptor update, `TexInsert`.
-   - The upload copies themselves still use the existing batch copy path
-     (`FlushTextureUploads`, submitted on `R->queue` ahead of the frame's command buffer);
-     the picture and the ordering argument are unchanged. `CZ_VK_NO_TEX_WORKERS=1` is the
-     same-binary control arm and restores the synchronous path byte for byte.
-   - Separate Vulkan transfer queue: not enabled here. On MoltenVK there is only the
-     graphics family; on discrete GPUs where a second family exists, image/buffer sharing
-     and queue-family ownership add an untested path for the ~4 ms staging+copy-record
-     remainder after the ~57 ms decode moved. Kept as the follow-up.
+     scan diagnostics, descriptor update, `TexInsert`. The staging memcpy is dispatched
+     back to the guard workers as a parallel task into the slice reserved by
+     `StagingReserve`; `FlushTextureUploads`/`FinalizePendingTextures` wait for those tasks
+     before any copy command can read the staging buffer.
+   - **Dedicated transfer queue where the device exposes one.** A non-graphics queue family
+     with `VK_QUEUE_TRANSFER_BIT` and timeline semaphores is chosen at device creation on
+     drivers that have one (many discrete Windows/Linux configurations). Guest texture
+     images and the staging buffer use concurrent queue sharing; copies are recorded into
+     a copy-family command pool and submitted on `R->copyQueue` with a timeline signal;
+     `SubmitFrame` waits on that timeline value at TOP_OF_PIPE in the graphics submit. On
+     MoltenVK's single family this stays OFF and copies remain on the frame queue.
+     Controls: `CZ_VK_NO_COPY_QUEUE=1` (transfer queue) and `CZ_VK_NO_TEX_WORKERS=1`
+     (synchronous decode path).
+   - Copy-command recording and finalization (descriptor updates, `TexInsert`, golden
+     store) remain on `cz-draw` at the batch flush, where the shared cache and submission
+     ordering live; the remaining burst cost there is the small record/bookkeeping part.
 
 ## Verification so far
 
@@ -80,7 +89,12 @@ and moving first-sight texture decode off the frame thread.
   and `CZ_VK_FRAME_STATS_SURFACE=0684B000`: 18 content-matched frames (same draws,
   vertices, drawFingerprint, cameraFingerprint) had **18/18 identical pixelHash**; the
   surface address reported no scene content in this era, so the presented hash is the
-  comparison. No mismatches.
+  comparison. No mismatches. Re-run after moving `CreateImage`, staging memcpy and the
+  transfer queue: **17/17 matched frames identical**.
+- Transfer queue on MoltenVK: `[texcopy] dedicated transfer queue OFF (no non-graphics
+  transfer family)`; Mac always exercises the same-queue fallback. The copy-queue branch
+  is compiled on every platform but not runtime-tested here; `CZ_VK_NO_COPY_QUEUE=1` is
+  the control, and Windows/Linux validation is owed on a driver with a second family.
 - Preliminary windowed crowd-route campaign (1920x1080, VSync/MSAA/MetalFX off, details
   2.0, `CZ_NO_AUDIO_OUT=1`, 3 runs/arm attempted): the host was loaded and two runs were
   invalid (`base1` never held the crowd, `new3` ran at 12-18 ms wall across all loads).
