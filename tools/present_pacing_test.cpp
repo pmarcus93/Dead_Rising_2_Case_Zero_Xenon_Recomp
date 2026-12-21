@@ -1,0 +1,348 @@
+// Checks runtime/gpu/present_pacing.cpp, the present-pacing scheduler, against a
+// simulated FIFO display.
+//
+// WHY THIS EXISTS. The scheduler decides which refresh each capped frame is shown on,
+// and its fractional mode (a cap that does not divide the refresh rate, such as 60 fps
+// on 75 Hz) was written on a machine that has a 75 Hz display on only one of its two
+// GPUs. The arithmetic must be right before any run is read: a wrong cadence on screen
+// looks exactly like the judder the scheduler exists to remove. So this simulates the
+// presentation engine and states the predicted cadence for each case as an assertion.
+//
+// THE MODEL. The CPU submits a frame every P (the cap) with optional jitter; the GPU
+// finishes it G later. The display refreshes every R from a fixed phase. A FIFO engine
+// shows a frame at the first refresh at or after max(its target, GPU finish) and after
+// the previous frame's refresh. The renderer's anchor is a display time two frames old,
+// as the real feedback lags. Unscheduled FIFO (target 0) is simulated too, as the
+// control each scheduled case is compared with.
+//
+// Build and run (any C++17 compiler):
+//   clang++ -std=c++17 -O2 -I runtime/gpu tools/present_pacing_test.cpp \
+//       runtime/gpu/present_pacing.cpp -o present_pacing_test && ./present_pacing_test
+// It prints each case's hold histogram and exits 1 on the first failed prediction.
+
+#include "present_pacing.h"
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace PresentPacing;
+
+namespace
+{
+int g_failures = 0;
+
+void Check(bool ok, const std::string& what)
+{
+    std::printf("  %s %s\n", ok ? "ok  " : "FAIL", what.c_str());
+    if (!ok)
+        ++g_failures;
+}
+
+struct Result
+{
+    std::vector<uint32_t> holds;     // refreshes each frame stayed on screen
+    uint64_t rebases = 0;
+    uint64_t maxLeadNs = 0;          // the largest target - submit time
+    uint64_t missed = 0;             // frames shown later than their target
+};
+
+// Simulate `frames` frames. scheduled = false is unscheduled FIFO.
+Result Simulate(double fps, double hz, bool scheduled, bool allowFractional,
+                double jitterMs, double gpuMs, int frames, uint64_t phaseNs = 3'100'000)
+{
+    const uint64_t P = uint64_t(std::llround(1e9 / fps));
+    const uint64_t R = uint64_t(std::llround(1e9 / hz));
+    const Policy pol = Classify(P, R, allowFractional);
+    Scheduler s;
+    std::mt19937_64 rng(12345);
+    std::uniform_real_distribution<double> jit(-jitterMs, jitterMs);
+    std::vector<uint64_t> shown;
+    Result out;
+    uint64_t cpu = 50'000'000;   // the first submit, 50 ms in
+    for (int i = 0; i < frames; ++i)
+    {
+        // Symmetric jitter: a frame can finish either side of where the cap put it.
+        const uint64_t submit = uint64_t(int64_t(cpu) + int64_t(jit(rng) * 1e6));
+        const uint64_t ready = submit + uint64_t(gpuMs * 1e6);
+        const uint64_t anchor = shown.size() >= 2 ? shown[shown.size() - 2] : 0;
+        const uint64_t target = scheduled ? s.Next(pol, anchor, submit) : 0;
+        if (target && target > submit)
+            out.maxLeadNs = std::max(out.maxLeadNs, target - submit);
+        uint64_t earliest = std::max(target, ready);
+        if (!shown.empty())
+            earliest = std::max(earliest, shown.back() + R);
+        // The first refresh at or after `earliest` on the display's own grid.
+        const uint64_t n = earliest <= phaseNs ? 0 : (earliest - phaseNs + R - 1) / R;
+        const uint64_t t = phaseNs + n * R;
+        if (target && t > target + R / 2)
+            ++out.missed;
+        shown.push_back(t);
+        cpu += P;
+    }
+    for (size_t i = 1; i < shown.size(); ++i)
+        out.holds.push_back(uint32_t((shown[i] - shown[i - 1] + R / 2) / R));
+    out.rebases = s.rebases;
+    return out;
+}
+
+std::map<uint32_t, uint64_t> Hist(const std::vector<uint32_t>& h, size_t skip)
+{
+    std::map<uint32_t, uint64_t> m;
+    for (size_t i = skip; i < h.size(); ++i)
+        ++m[h[i]];
+    return m;
+}
+
+void Print(const char* name, const Result& r, size_t skip)
+{
+    std::printf("  %-28s holds", name);
+    for (auto [k, v] : Hist(r.holds, skip))
+        std::printf(" %u:%llu", k, (unsigned long long)v);
+    std::printf(" | rebases %llu, missed %llu, max lead %.2f ms\n",
+                (unsigned long long)r.rebases, (unsigned long long)r.missed,
+                double(r.maxLeadNs) / 1e6);
+}
+
+// The longest stretch over which the holds sum to something other than the ideal
+// count of refreshes, rounded: a cadence that keeps its pattern never strays more than
+// one refresh from n * ratio over any window.
+bool PatternHolds(const std::vector<uint32_t>& h, size_t skip, double ratio, int window)
+{
+    for (size_t i = skip; i + window <= h.size(); ++i)
+    {
+        uint64_t sum = 0;
+        for (int j = 0; j < window; ++j)
+            sum += h[i + j];
+        if (std::fabs(double(sum) - ratio * window) > 1.0 + 1e-9)
+            return false;
+    }
+    return true;
+}
+
+// Frames whose hold differs from the hold one pattern length earlier. A deterministic
+// cadence repeats exactly (60 fps on 75 Hz: every 4 frames), so a scheduled run should
+// have almost none; FIFO under jitter rotates its pattern at random, which is the uneven
+// motion a fractional ratio shows even when every hold is 1 or 2.
+uint64_t PatternBreaks(const std::vector<uint32_t>& h, size_t skip, size_t period)
+{
+    uint64_t n = 0;
+    for (size_t i = skip + period; i < h.size(); ++i)
+        n += h[i] != h[i - period];
+    return n;
+}
+
+void ClassifyCases()
+{
+    std::printf("Classify\n");
+    auto ns = [](double v) { return uint64_t(std::llround(1e9 / v)); };
+    Check(Classify(ns(60), ns(120), true).mode == Mode::Whole &&
+              Classify(ns(60), ns(120), true).k == 2,
+          "60 fps on 120 Hz is WHOLE, k = 2");
+    Check(Classify(ns(59.94), ns(119.88), true).k == 2, "59.94 on 119.88 Hz is k = 2");
+    Check(Classify(ns(30), ns(60), true).k == 2, "30 fps on 60 Hz is k = 2");
+    Check(Classify(ns(30), ns(144), true).mode == Mode::Fractional,
+          "30 fps on 144 Hz (4.8) is FRACTIONAL");
+    Check(Classify(ns(60), ns(75), true).mode == Mode::Fractional,
+          "60 fps on 75 Hz (1.25) is FRACTIONAL");
+    Check(Classify(ns(60), ns(75), false).mode == Mode::Off,
+          "60 fps on 75 Hz with fractional off stands down");
+    Check(Classify(ns(60), ns(60), true).mode == Mode::Off, "60 fps on 60 Hz is OFF");
+    Check(Classify(ns(60), ns(59.94), true).mode == Mode::Off,
+          "60 fps on 59.94 Hz is OFF (at the refresh rate)");
+    Check(Classify(ns(500), ns(144), true).mode == Mode::Off, "uncapped is OFF");
+    Check(Classify(16'000'000, ns(120), true).mode == Mode::Fractional,
+          "CZ_FPS_CAP=60's 16 ms (62.5 fps) on 120 Hz is FRACTIONAL (4.2% off 2)");
+    Check(Classify(ns(60), 0, true).mode == Mode::Off, "no refresh period is OFF");
+}
+
+void CadenceCases()
+{
+    const int N = 4000;
+    const size_t skip = 20;   // the first frames anchor the chain
+
+    std::printf("60 fps on 120 Hz (whole, k = 2), 2 ms submit jitter, GPU 6 ms\n");
+    {
+        Result s = Simulate(60, 120, true, true, 2.0, 6.0, N);
+        Result f = Simulate(60, 120, false, true, 2.0, 6.0, N);
+        Print("scheduled", s, skip);
+        Print("FIFO (control)", f, skip);
+        auto h = Hist(s.holds, skip);
+        Check(h.size() == 1 && h.count(2), "scheduled: every frame held exactly 2");
+        Check(s.maxLeadNs <= 2 * 16'666'667ull + 8'333'334ull,
+              "scheduled: target never more than 2 frames + 1 refresh ahead");
+    }
+
+    std::printf("60 fps on 75 Hz (fractional, 4 frames per 5 refreshes)\n");
+    {
+        Result s = Simulate(60, 75, true, true, 2.0, 6.0, N);
+        Result f = Simulate(60, 75, false, true, 2.0, 6.0, N);
+        Result off = Simulate(60, 75, true, false, 2.0, 6.0, N);
+        Print("scheduled", s, skip);
+        Print("FIFO (control)", f, skip);
+        Print("fractional off (control)", off, skip);
+        auto h = Hist(s.holds, skip);
+        Check(h.size() == 2 && h.count(1) && h.count(2), "scheduled: holds are only 1 and 2");
+        Check(h[1] == 3 * h[2] || h[1] + 3 == 3 * h[2] || h[1] == 3 * h[2] + 3 ||
+                  std::llabs(int64_t(h[1]) - int64_t(3 * h[2])) <= 3,
+              "scheduled: three 1-holds per 2-hold (4 frames per 5 refreshes)");
+        Check(PatternHolds(s.holds, skip, 1.25, 4) && PatternHolds(s.holds, skip, 1.25, 8),
+              "scheduled: every 4 and 8 frames span 5 and 10 refreshes, +-1 (no drift)");
+        Check(s.rebases <= 2, "scheduled: no rebases after the first");
+        const uint64_t bs = PatternBreaks(s.holds, skip, 4);
+        const uint64_t bf = PatternBreaks(f.holds, skip, 4);
+        std::printf("  pattern breaks (hold != hold 4 frames earlier): scheduled %llu, "
+                    "FIFO %llu\n", (unsigned long long)bs, (unsigned long long)bf);
+        Check(bs == 0, "scheduled: the 4-frame pattern repeats exactly");
+        Check(bf > 100, "FIFO control rotates its pattern under the same jitter "
+                        "(the simulation can fail)");
+    }
+
+    std::printf("60 fps on 144 Hz (fractional, 5 frames per 12 refreshes)\n");
+    {
+        Result s = Simulate(60, 144, true, true, 2.0, 6.0, N);
+        Result f = Simulate(60, 144, false, true, 2.0, 6.0, N);
+        Print("scheduled", s, skip);
+        Print("FIFO (control)", f, skip);
+        auto h = Hist(s.holds, skip);
+        Check(h.size() == 2 && h.count(2) && h.count(3), "scheduled: holds are only 2 and 3");
+        Check(PatternHolds(s.holds, skip, 2.4, 5), "scheduled: every 5 frames span 12 +-1");
+        const uint64_t bs = PatternBreaks(s.holds, skip, 5);
+        const uint64_t bf = PatternBreaks(f.holds, skip, 5);
+        std::printf("  pattern breaks (period 5): scheduled %llu, FIFO %llu\n",
+                    (unsigned long long)bs, (unsigned long long)bf);
+        Check(bs == 0 && bf > 100, "scheduled repeats exactly; FIFO does not");
+    }
+
+    std::printf("59.94 fps cap on a 119.88 Hz panel and 60 on 74.97 Hz\n");
+    {
+        Result a = Simulate(59.94, 119.88, true, true, 2.0, 6.0, N);
+        Print("59.94 on 119.88", a, skip);
+        auto h = Hist(a.holds, skip);
+        Check(h.size() == 1 && h.count(2), "59.94 on 119.88: every frame held 2");
+        Result b = Simulate(60, 74.97, true, true, 2.0, 6.0, N);
+        Print("60 on 74.97", b, skip);
+        Check(PatternHolds(b.holds, skip, 74.97 / 60.0, 8),
+              "60 on 74.97: the 8-frame window stays within a refresh of the ideal");
+    }
+
+    std::printf("62.5 fps (CZ_FPS_CAP=60's 16 ms) on 120 Hz\n");
+    {
+        Result s = Simulate(62.5, 120, true, true, 1.0, 6.0, N);
+        Print("scheduled", s, skip);
+        auto h = Hist(s.holds, skip);
+        Check(h.count(2) && h.count(1) && h.size() == 2 && h[2] > 10 * h[1],
+              "holds 2 with a 1 about every 12-13 frames (120/62.5 = 1.92)");
+    }
+
+    std::printf("A frame late on the GPU (one 30 ms frame every 300)\n");
+    {
+        // A slow frame must cost one slip and a rebase, not a lasting loss of cadence.
+        const uint64_t P = uint64_t(std::llround(1e9 / 60));
+        const uint64_t R = uint64_t(std::llround(1e9 / 120));
+        const Policy pol = Classify(P, R, true);
+        Scheduler s;
+        std::vector<uint64_t> shown;
+        uint64_t cpu = 50'000'000;
+        const uint64_t phase = 1'000'000;
+        for (int i = 0; i < 3000; ++i)
+        {
+            const uint64_t extra = (i % 300 == 150) ? 30'000'000 : 0;
+            const uint64_t submit = cpu + extra;
+            const uint64_t anchor = shown.size() >= 2 ? shown[shown.size() - 2] : 0;
+            const uint64_t target = s.Next(pol, anchor, submit);
+            uint64_t earliest = std::max(target, submit + 6'000'000);
+            if (!shown.empty())
+                earliest = std::max(earliest, shown.back() + R);
+            const uint64_t n = (earliest - phase + R - 1) / R;
+            shown.push_back(phase + n * R);
+            cpu = submit + P;
+        }
+        uint64_t off = 0;
+        for (size_t i = 21; i < shown.size(); ++i)
+            off += ((shown[i] - shown[i - 1] + R / 2) / R) != 2;
+        std::printf("  frames not held 2: %llu of %zu, rebases %llu\n",
+                    (unsigned long long)off, shown.size() - 21,
+                    (unsigned long long)s.rebases);
+        Check(off <= 2 * 10, "each slow frame disturbs at most 2 holds");
+    }
+}
+// The relative form (HoldCadence): each frame asks to be shown (holds - 1/2) refreshes
+// after the previous one reached the display; the engine shows it at the first refresh
+// at or after that, or when it is ready if later.
+Result SimulateRelative(double fps, double hz, double jitterMs, double gpuMs, int frames)
+{
+    const uint64_t P = uint64_t(std::llround(1e9 / fps));
+    const uint64_t R = uint64_t(std::llround(1e9 / hz));
+    const Policy pol = Classify(P, R, true);
+    HoldCadence c;
+    std::mt19937_64 rng(777);
+    std::uniform_real_distribution<double> jit(-jitterMs, jitterMs);
+    std::vector<uint64_t> shown;
+    Result out;
+    uint64_t cpu = 50'000'000;
+    const uint64_t phase = 2'300'000;
+    for (int i = 0; i < frames; ++i)
+    {
+        const uint64_t submit = uint64_t(int64_t(cpu) + int64_t(jit(rng) * 1e6));
+        const uint64_t ready = submit + uint64_t(gpuMs * 1e6);
+        const uint32_t h = c.Next(pol);
+        uint64_t earliest = ready;
+        if (!shown.empty())
+            earliest = std::max(earliest, h ? shown.back() + h * R - R / 2 : shown.back() + R);
+        const uint64_t n = earliest <= phase ? 0 : (earliest - phase + R - 1) / R;
+        shown.push_back(phase + n * R);
+        cpu += P;
+    }
+    for (size_t i = 1; i < shown.size(); ++i)
+        out.holds.push_back(uint32_t((shown[i] - shown[i - 1] + R / 2) / R));
+    return out;
+}
+
+void RelativeCases()
+{
+    const int N = 4000;
+    const size_t skip = 20;
+    std::printf("Relative form (HoldCadence), 2 ms jitter, GPU 6 ms\n");
+    {
+        Result r = SimulateRelative(60, 120, 2.0, 6.0, N);
+        Print("60 on 120", r, skip);
+        auto h = Hist(r.holds, skip);
+        Check(h.size() == 1 && h.count(2), "60 on 120: every frame held 2");
+    }
+    {
+        Result r = SimulateRelative(60, 75, 2.0, 6.0, N);
+        Print("60 on 75", r, skip);
+        Check(PatternBreaks(r.holds, skip, 4) == 0 && PatternHolds(r.holds, skip, 1.25, 4),
+              "60 on 75: 1,1,1,2 repeating exactly");
+    }
+    {
+        Result r = SimulateRelative(60, 144, 2.0, 6.0, N);
+        Print("60 on 144", r, skip);
+        Check(PatternBreaks(r.holds, skip, 5) == 0, "60 on 144: period-5 pattern exactly");
+    }
+    {
+        // The cadence's sum: 4 frames of 60 fps on 75 Hz are exactly 5 refreshes.
+        HoldCadence c;
+        const Policy pol = Classify(16'666'667, 13'333'333, true);
+        uint64_t sum = 0;
+        for (int i = 0; i < 400; ++i)
+            sum += c.Next(pol);
+        Check(sum == 500, "HoldCadence: 400 frames of 60 on 75 Hz hold 500 refreshes");
+    }
+}
+} // namespace
+
+int main()
+{
+    ClassifyCases();
+    CadenceCases();
+    RelativeCases();
+    std::printf(g_failures ? "\n%d FAILED\n" : "\nall predictions held\n", g_failures);
+    return g_failures ? 1 : 0;
+}
