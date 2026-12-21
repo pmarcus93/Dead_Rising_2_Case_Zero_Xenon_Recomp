@@ -303,6 +303,32 @@ not divide the refresh is red by construction (the summary warns); and a green l
 only evidence once the machine has shown it can produce red (`instruments.md`,
 `CZ_PACING_LOG`: the first Mac control did not).
 
+## The crowd-route speed benchmark (`tools/crowd_bench.py`, 2026-12-21)
+
+The throughput check, on macOS, Windows and Linux: it replays
+`config/part80_crowd_route.seq` and scores the crowd. Two ways to compare:
+
+```
+python3 tools/crowd_bench.py tile-once                      # both arms in ONE run, about 3 minutes
+python3 tools/crowd_bench.py run --runs 3 --label base
+python3 tools/crowd_bench.py run --runs 3 --label fif2 --env CZ_VK_FRAMES_IN_FLIGHT=2
+python3 tools/crowd_bench.py compare <set-base> <set-fif2>
+python3 tools/crowd_bench.py analyze <run-dir>              # re-score a saved run
+```
+
+`tile-once` alternates `CZ_PM4_TILE_ONCE` (`tile-once.md`) every 120 frames and compares each
+draw-once block with the per-tile blocks on either side, so route drift, random spawns and
+temperature cancel. `run` scores the stationary soak at the end of the route; its spread
+between runs is the spawns, so alternate the arms and take 3 a side.
+
+It copies your cz_settings.txt and turns VSync, the frame cap and fullscreen off in the copy;
+resolution, MSAA, MetalFX and detail stay yours (`--set key=value` changes one for the run).
+It records the power source, the power mode and the load average, and warns on battery, in a
+low-power mode, on a busy machine, or when frames over 100 ms distort the mean. The real
+mouse and keyboard are ignored during a run. It refuses to report rather than report a false null: a
+`tile-once` run whose arms did not issue different draw counts is an error, and a soak that
+missed the crowd is marked INVALID and dropped by `compare`.
+
 ## Reading a performance A/B on the autonomous route (part 75's corrections)
 
 Part 75 measured one change four different ways and got four different answers, three of

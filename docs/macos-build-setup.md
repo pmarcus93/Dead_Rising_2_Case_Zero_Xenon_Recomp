@@ -148,6 +148,9 @@ an M4 Pro, not on the original M1.
   (2026-12-21, `present-pacing.md` §6): the 60 fps / 120 Hz case against
   `CZ_VK_PRESENT_PACING=0`, the drag re-read, and a 60 fps cap on a 75/144 Hz external
   (now a fractional cadence, not a stand-down). The change was not compiled on macOS.
+- **Drawing the tiled scene once** (`CZ_PM4_TILE_ONCE`, off by default, `tile-once.md`) was
+  built and measured on Windows only. Owed here: a build, `python3 tools/crowd_bench.py
+  tile-once` on an idle machine, and a look at the picture.
 
 ## Closed from the original owed list (end of project, 2026-10-14)
 

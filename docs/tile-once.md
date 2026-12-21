@@ -99,8 +99,9 @@ Prediction before the run: 10-12 ms.
 
 ## Owed
 
-* macOS: build it, repeat the picture check, measure (idle machine). The renderer path is
-  shared; the GPU side is not (tile memory, chunk splits), so no number above transfers.
+* macOS: build it, repeat the picture check, measure on an idle machine with
+  `python3 tools/crowd_bench.py tile-once` (`measurement.md`). The renderer path is shared;
+  the GPU side is not (tile memory, chunk splits), so no number above transfers.
 * Interiors and cinematics, by the picture check or by eye.
 * A person playing it before it becomes the default.
 * The PM4 oracles (`measurement.md`) need the `.xtr` captures, which the machine this was
