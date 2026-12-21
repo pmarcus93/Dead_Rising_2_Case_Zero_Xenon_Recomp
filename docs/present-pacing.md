@@ -1,0 +1,198 @@
+# Present pacing on every platform, and fractional refresh ratios
+
+Status (2026-12-21): built on Windows, measured on one Windows laptop's 144 Hz panel at
+the title screen (§5: pattern breaks 28-31% -> 2.7%). macOS, Linux and a 75 Hz display are owed (§6). Code:
+`runtime/gpu/present_pacing.{h,cpp}` (the arithmetic), the `Pace_*` functions in
+`runtime/gpu/vk_renderer.cpp` (the Vulkan side), `tools/present_pacing_test.cpp` (the
+scheduler's check). Controls and stats: `docs/instruments.md`, "Present pacing".
+
+## 1. The problem, for any port
+
+A console title paces itself on vblank interrupts. A PC port that caps the frame rate
+replaces those with a CPU timer (here `gpu/vd.cpp`), and that timer knows nothing about
+the display. Under FIFO each frame is then shown on the first refresh after its GPU work
+ends, and frames that end near a refresh boundary fall either side of it at random:
+
+- **Whole ratios** (60 fps on 120 Hz, 2 refreshes a frame): most frames are held 2
+  refreshes, some 1 and some 3. On the M4 Pro's crowd route 59-91% were held exactly 2
+  before pacing (`macos-build-setup.md`, 2026-12-16).
+- **Fractional ratios** (60 fps on 75 Hz is 1.25 refreshes a frame; 60 on 144 Hz is 2.4):
+  no cadence holds every frame equally long. The best possible is a fixed rotation:
+  1,1,1,2 repeating for 75/60, and 2,2,3,2,3 (in some rotation) for 144/60. Unscheduled
+  FIFO gets the same average but rotates its pattern at random, and a frame that falls
+  the wrong side of a refresh is held 1 or 4 on a 144 Hz panel. Measured unpaced at the
+  title (§5): a quarter of the frames broke the 5-frame pattern.
+
+The fix is to name the refresh each frame is for. Vulkan has three ways to do it, and
+this port now uses two (§2).
+
+## 2. Backends
+
+Chosen at device creation, the first that works; each one that stands down says why in a
+`[pace]` line, and the line naming what engaged is `[pace] present pacing ... via ...`.
+
+| backend | what it offers | where it was seen |
+|---|---|---|
+| `VK_EXT_present_timing` (ratified 2025) | absolute and/or relative target times, per-stage feedback, a refresh period from the swapchain, time domains named by the swapchain | NVIDIA 621.47 on Windows (RTX 4050 Laptop): on the Optimus laptop panel, relative targets only, one time domain (present-stage-local) |
+| `VK_GOOGLE_display_timing` | absolute `desiredPresentTime`, past actual times, refresh period | MoltenVK (the macOS path since 2026-12-16); some Mesa WSI paths on Linux |
+| neither | nothing to schedule with | Intel UHD 101.7088 on Windows (same laptop): `[pace] present pacing and display-timing stats UNAVAILABLE` |
+
+`VK_EXT_present_timing` needs `VK_KHR_present_id2` and `VK_KHR_calibrated_timestamps`
+enabled on the device, `VK_KHR_get_surface_capabilities2` on the instance (to ask the
+SURFACE, through `VkPresentTimingSurfaceCapabilitiesEXT`, whether it supports timing and
+which form), the swapchain created with `VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT`, and a
+feedback queue size (`vkSetSwapchainPresentTimingQueueSizeEXT`, 32 here; a present that
+would overflow it is sent without a feedback request rather than failing with
+`VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT`). The device advertising absolute targets says
+nothing about a given surface: on the laptop above the device feature reads
+`absolute=1 relative=1` and the panel's surface `absolute=0 relative=1`. Ask the surface.
+
+### Absolute targets and the timebase
+
+An absolute target is a time on the presentation engine's clock, so the clock has to be
+known. `VK_EXT_present_timing` names it (the swapchain's time domains: QPC on Windows,
+`CLOCK_MONOTONIC[_RAW]` on Linux, or swapchain/stage-local domains). This port uses an
+absolute target only on a domain the host can read (`PresentPacing::Clock`). The
+swapchain-local and stage-local domains would need calibrating with
+`vkGetCalibratedTimestampsKHR`, which is not done. `VK_GOOGLE_display_timing` does not
+name its clock at all: the platform convention is assumed (MoltenVK
+`CLOCK_UPTIME_RAW`, Mesa `CLOCK_MONOTONIC`, QPC on Windows).
+
+**Either way the first 16 reported display times are checked against that host clock**
+(each must lie in the last second, not in the future). More than 2 misfits and scheduling
+is OFF for the run, loudly, with stats only. Until the check passes nothing is scheduled.
+
+### Relative targets
+
+`VK_PRESENT_TIMING_INFO_PRESENT_AT_RELATIVE_TIME_BIT_EXT` makes the target a DURATION
+after the previous present reached the chosen stage (first pixel out here). The renderer
+asks for `(holds - 1/2)` refreshes, so the frame lands on the refresh `holds` later
+however the timestamps jitter, or later if it is not ready. No clock is involved, so
+nothing is calibrated, and a late frame needs no rebase: the next is placed after it.
+
+Its one risk: durations average to the cap only as exactly as the refresh period is known.
+A display that falls behind would let presents queue to the swapchain's depth (latency,
+then a blocking acquire on cz-draw). So when `VK_KHR_present_wait` shows more than two
+presents not yet on the display, that present goes as soon as possible (one short hold)
+and the cadence continues. The stats count these as catch-ups. With no present_wait the
+guard is absent, and none of the drivers seen lacks it.
+
+## 3. The policy (`present_pacing.h`)
+
+P is the cap's frame period (`Vd_VblankPeriodUs() * 2`), R the refresh period.
+
+| ratio P/R | mode | what each frame gets |
+|---|---|---|
+| < 1.02 | OFF | uncapped, or the cap at/above the refresh rate: FIFO already shows every frame on the next refresh |
+| within 3% of a whole k >= 2 | WHOLE | held exactly k refreshes (absolute: a chain kR apart, the macOS rule unchanged) |
+| anything else | FRACTIONAL | absolute: the first refresh at or after the frame's exact ideal time `anchor + n*P` (no rounding carried forward). Relative: a Bresenham sequence of floor/ceil(ratio) whose running sum stays within one refresh of `n * ratio` |
+
+Also OFF whatever the ratio: VSync off (MAILBOX/IMMEDIATE; the extension forbids targets
+there), `CZ_VK_PRESENT_PACING=0`, an unknown refresh period (`refreshDuration` 0, which
+the extension uses for variable refresh), an unverified timebase (absolute only), and
+`CZ_VK_PACE_FRACTIONAL=0` for a fractional ratio (the control for the new mode: the old
+macOS rule exactly).
+
+Predicted cadences (`tools/present_pacing_test.cpp` asserts each against a simulated FIFO
+display with ±2 ms jitter):
+
+| cap on refresh | ratio | pattern | per period |
+|---|---|---|---|
+| 60 on 120 Hz | 2 | 2 | every frame 2 refreshes |
+| 59.94 on 119.88 Hz | 2 | 2 | the same, no drift |
+| 60 on 75 Hz | 1.25 | 1,1,1,2 | 4 frames in 5 refreshes |
+| 60 on 74.97 Hz | 1.2495 | 1,1,1,2 with a 1 replacing a 2 about every 33 s | the running sum never strays a refresh from n * ratio |
+| 60 on 144 Hz | 2.4 | 2,2,3,2,3 rotation | 5 frames in 12 refreshes |
+| 62.5 on 120 Hz | 1.92 | 2 with a 1 every ~12-13 frames | `CZ_FPS_CAP=60`'s 16 ms (below) |
+
+In the simulation the scheduled runs break their pattern 0 times in 4,000 frames; FIFO
+under the same jitter breaks it 902 (75 Hz) and 1,473 (144 Hz) times.
+
+**`CZ_FPS_CAP=60` is not 60 fps.** The env path keeps the old whole-millisecond vblank
+arithmetic (`vd.cpp`): 60 -> an 8 ms vblank -> 16 ms frames -> 62.5 fps, 4.2% off two
+120 Hz refreshes. The old macOS rule stood down on it; it is now a fractional cadence. The
+settings-file and menu cap is exact (8,333 us). **Measure pacing with the settings cap**
+(`title_bench.py --settings FILE` with `fps_cap=60`), never `CZ_FPS_CAP`.
+
+The refresh period is re-read every ~120 presents and after every swapchain rebuild
+(another monitor), and when `VK_EXT_present_timing`'s timing-properties counter moves. A
+change counts only above 0.1%: NVIDIA's period is MEASURED (6.9433-6.9438 ms on a
+144 Hz panel), and the first build reset the cadence on every wobble.
+
+## 4. How to tell it engaged
+
+```
+[pace] VK_EXT_present_timing: features presentTiming=1 absolute=1 relative=1; this surface: supported=1 absolute=0 relative=1, stage queries 0x5
+[pace] present pacing ON when a frame cap is below the refresh rate via VK_EXT_present_timing (...)
+[pace] present timing RELATIVE on the present-stage-local domain (time domains: PRESENT_STAGE_LOCAL): ...
+[pace] display refresh 6.9435 ms (144.020 Hz)
+[pace] cap 60.00 fps on 144.020 Hz: FRACTIONAL cadence, 2.4002 refreshes a frame, holds 2 and 3 in a fixed rotation (relative targets)
+```
+
+`CZ_VK_PACE_STATS=1` adds a histogram every 1,200 presents (gaps between consecutive
+display times in refreshes, with scheduled / rebased / late / catch-up counts), and, on a
+domain the host cannot read, four `feedback gap ... refreshes (units check)` lines: the
+stage-local domain's units are assumed to be nanoseconds, and gaps that land on whole
+refreshes show the assumption holds (they did: 4.00, 2.00, 5.00 on the laptop).
+
+## 5. Measured
+
+Windows 11, i5-13420H + RTX 4050 Laptop (NVIDIA 621.47), on AC power, the game
+borderless-fullscreen on the 144 Hz laptop panel (Optimus), 1080p internal, MSAA off,
+VSync on (FIFO), a 60 fps cap from a scratch settings file (`fps_cap=60`, exact 8,333 us),
+title screen (`tools/title_bench.py`, ~2,470 draws a frame), 2026-12-21. Same binary,
+`CZ_VK_PRESENT_PACING=0` against the default, alternated, plus the pre-change binary
+(e36b02c) as the null check. Pacing engaged in the RELATIVE form with the fractional
+2.4-refresh cadence (§4).
+
+| arm | frames scored | holds outside {2,3} | pattern breaks (period 5) | p99.9 ms | fps |
+|---|---|---|---|---|---|
+| pacing off, run 1 | 250 | 0.8% | 31.0% | 28.7 | 59.9 |
+| pacing off, run 2 | 1,943 | 1.1% | 28.4% | 35.7 | 59.4 |
+| pacing off, run 3 | 1,115 | 0.8% | 27.8% | 41.9 | 59.8 |
+| old binary e36b02c | 2,074 | 1.3% | 29.3% | 63.5 | 59.0 |
+| **paced, run 1** | 3,581 | 0.5% | **2.7%** | 30.0 | 59.7 |
+| **paced, run 2** | 2,041 | 0.3% | **2.8%** | 27.5 | 59.7 |
+
+The prediction was "pattern breaks fall from about a quarter of frames to near zero, holds
+of 1 and 4+ mostly disappear, frame rate and median unchanged". Pattern breaks fell 10x
+(27.8-31.0% to 2.7-2.8%, with no overlap between the arms). Frames held 1 or 4+ refreshes
+halved but did not disappear. Frame rate and median (14.7-14.8 ms in every run) are
+unchanged. `pacing off` and the old binary agree, so the arm is a valid control. The green
+share is ~59% in every arm, as it must be at 2.4 refreshes a frame (60% is the ceiling):
+it cannot see this change, which is why the bench gained its CADENCE line. A first paced
+probe built before the 0.1% refresh tolerance (§3) scored 9.0% breaks, because the cadence
+was reset every couple of seconds.
+
+**Caveats.** Most windows are SHORTER than the 60 s asked for. The fullscreen window was
+minimised partway through (`currentExtent 0x0` in run.log; the bench now flags these as
+INVALID), so each row scores the frames presented before that. Only paced run 1 is a full
+window, and the third paced run was not kept. The two arms do not overlap and every run
+has 250-3,581 frames, so the direction is not in doubt. The size of the change (the exact
+2.7%) is still a two-run number. The residual is not the catch-up guard (0 or 1 per 1,200
+presents in the CZ_VK_PACE_STATS lines). It is frames held 4+ refreshes (0.3-2.3% per
+window), so frames that were late, not frames sent early. Their source (the GPU, or the
+title's ~3,050-draw frames every couple of seconds) is not measured.
+
+## 6. Owed
+
+- **macOS (MoltenVK, `VK_GOOGLE_display_timing`)**: the code path moved out of
+  `#if defined(__APPLE__)` and gained the timebase check, the in-order guard and the
+  fractional mode, so it must be re-measured: 60 fps cap (settings file) on the 120 Hz
+  panel, `CZ_VK_PACE_STATS=1` against `CZ_VK_PRESENT_PACING=0`, expecting 98.8-99.8% held
+  exactly 2 as on 2026-12-16; the swapchain-drag refresh re-read; and a 60 fps cap into a
+  75 Hz or 144 Hz external, now fractional instead of standing down. Not compiled on macOS
+  in this change: the Apple-only `clock_gettime_nsec_np` use moved into
+  `present_pacing.cpp` behind `__APPLE__`. If MoltenVK ever advertises
+  `VK_EXT_present_timing`, that backend now wins over `VK_GOOGLE_display_timing` there.
+- **A 75 Hz display on Windows**: the laptop's 75 Hz ultrawide is driven by the NVIDIA GPU
+  directly (not through Optimus), so its surface may offer ABSOLUTE targets and a QPC
+  domain, which would exercise the absolute path and its timebase check. The game window
+  opens on display 0, so the run needs the ultrawide as the main display.
+- **Linux**: compiles in principle (POSIX clocks behind `#if`), not built or run. Mesa's
+  `VK_GOOGLE_display_timing` (X11/Wayland, RADV/ANV) and any driver's
+  `VK_EXT_present_timing` would each take their own path.
+- **Absolute targets on a stage-local or swapchain-local domain** (calibration via
+  `vkGetCalibratedTimestampsKHR`): stands down today, and says so.
+- **The macOS title-screen loss** (`macos-build-setup.md`, 2026-12-16, some windows at
+  73.7%) is not investigated here.

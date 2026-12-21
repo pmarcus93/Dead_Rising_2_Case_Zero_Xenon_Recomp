@@ -5421,3 +5421,41 @@ that display was running variable refresh or MoltenVK's present_wait completion 
 the scanout time. Not resolved. Until it is, a green line on macOS is not evidence of
 even pacing on the glass; on a new Windows or Linux machine, run the same control
 (`--env CZ_FPS_CAP=60` on a refresh 60 does not divide) and see red before trusting green.
+
+**Windows positive control, passed (2026-12-21).** The i5-13420H / RTX 4050 laptop, the
+game fullscreen on its 144 Hz panel (Optimus: NVIDIA renders, the Intel GPU scans out),
+pre-pacing binary e36b02c, `CZ_FPS_CAP=60` (62.5 fps): 68.5% green, holds 1:5 2:2544
+3:1130 4:29 5:6 6:2. The meter can fail on this machine. For a fractional ratio read the
+summary's CADENCE line, not the green share (`docs/present-pacing.md` §5).
+
+### Present pacing (`docs/present-pacing.md`; `Pace_*` in `gpu/vk_renderer.cpp`)
+
+A capped frame is shown on a NAMED refresh (`VK_EXT_present_timing`, else
+`VK_GOOGLE_display_timing`), whole ratios held exactly k refreshes and fractional ones
+(60 fps on 75 or 144 Hz) in a fixed rotation. On by default on every platform whose
+driver offers either extension; ON only with VSync on and a cap below the refresh rate.
+Device creation prints what engaged or why nothing did (`[pace] present pacing ... via
+...`, or `[pace] present pacing and display-timing stats UNAVAILABLE (...)`).
+
+```
+CZ_VK_PRESENT_PACING=0     the same-binary control: no target on any present. The
+                           feedback requests still go out, so CZ_VK_PACE_STATS reads the
+                           same data in both arms. Prints "present pacing OFF via ...".
+CZ_VK_PACE_FRACTIONAL=0    the control for the fractional mode: a cap that is not a whole
+                           number (>= 2) of refreshes stands down, as the pre-2026-12-21
+                           macOS rule did. Whole ratios are unaffected.
+CZ_VK_PACE_STATS=1         every 1,200 presents (and at a cap change, marked partial):
+                           "[pace] cap C fps on H Hz (mode): N presents, gap in refreshes:
+                           1:..% 2:..% ... 6+:..% | scheduled S, rebased B, late L,
+                           catch-ups K". Gaps are between consecutive DISPLAY times as the
+                           presentation engine reported them. `late` = reported over half
+                           a refresh after an absolute target; `catch-ups` = relative-form
+                           presents sent early because >2 presents had not reached the
+                           display. Needs one of the two extensions; with neither it says
+                           so at start-up and prints nothing (the F6 graph still has
+                           present_wait).
+```
+
+Read pacing at a cap set in the SETTINGS FILE, not `CZ_FPS_CAP`: the env path's
+whole-millisecond vblank makes `CZ_FPS_CAP=60` a 16 ms (62.5 fps) cap, which is 4.2% off
+two 120 Hz refreshes and so a fractional cadence, not a whole one.

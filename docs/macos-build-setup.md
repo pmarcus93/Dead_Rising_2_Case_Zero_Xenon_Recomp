@@ -144,6 +144,10 @@ an M4 Pro, not on the original M1.
   v1.1.3, but the PM4 oracles and the A5 kernel-call gate have never run on a Mac (no
   Xenia captures there).
 - A dev `.app` for Game Mode is not automated (entry below).
+- **Present pacing must be re-measured on macOS** after it moved to all platforms
+  (2026-12-21, `present-pacing.md` §6): the 60 fps / 120 Hz case against
+  `CZ_VK_PRESENT_PACING=0`, the drag re-read, and a 60 fps cap on a 75/144 Hz external
+  (now a fractional cadence, not a stand-down). The change was not compiled on macOS.
 
 ## Closed from the original owed list (end of project, 2026-10-14)
 
