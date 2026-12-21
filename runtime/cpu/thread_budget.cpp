@@ -724,6 +724,9 @@ struct PinPlan
     KAFFINITY rest = 0;              // the process mask minus `reserved`
     KAFFINITY mainMask = 0, drawMask = 0, pumpMask = 0, rendMask = 0;   // one bit each
     std::set<DWORD> pinnedTids;      // Main, Draw, cz-pump, cz-draw once known
+    // Why the default stayed off on a machine big enough for it: the performance-core
+    // count, when it is 4 or fewer (see Plan()). 0 = not the reason.
+    int fewPCores = 0, coreCount = 0;
 };
 std::mutex g_pinMutex;
 
@@ -745,8 +748,8 @@ PinPlan& Plan()
         const char* e = Env("CZ_GUEST_PIN");
         if (e && strcmp(e, "0") == 0)
             return p;
-        // Cores: (highest logical index, mask, smt), from the topology.
-        struct Core { int top; KAFFINITY mask; bool smt; };
+        // Cores: (highest logical index, mask, smt, efficiency class), from the topology.
+        struct Core { int top; KAFFINITY mask; bool smt; int eff; };
         std::vector<Core> cores;
         DWORD bytes = 0;
         GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &bytes);
@@ -768,7 +771,8 @@ PinPlan& Plan()
                     int top = -1;
                     for (int i = 63; i >= 0; --i)
                         if (m & (KAFFINITY(1) << i)) { top = i; break; }
-                    cores.push_back({ top, m, (rec->Processor.Flags & LTP_PC_SMT) != 0 });
+                    cores.push_back({ top, m, (rec->Processor.Flags & LTP_PC_SMT) != 0,
+                                      int(rec->Processor.EfficiencyClass) });
                 }
             }
             off += rec->Size;
@@ -776,12 +780,35 @@ PinPlan& Plan()
         bool anySmt = false;
         for (const Core& c : cores)
             anySmt = anySmt || c.smt;
+        // PERFORMANCE CORES: the cores at the highest EfficiencyClass. Windows reports
+        // class 0 for every core of a non-hybrid CPU, so there this is every core; on a
+        // hybrid Intel part the P-cores sit one class above the E-cores. Only P-cores
+        // have SMT on Intel hybrids, so there mode 2 (four SMT cores) takes EVERY P-core
+        // of a 4P part and confines all other threads, the guest's workers included, to
+        // the E-cores. (A hybrid whose small cores also have SMT is gated the same way,
+        // unmeasured: mode 2 would still hold four of its few fast cores.) On
+        // the i5-13420H (4P+4E) that made the frame rate uneven: the Main Thread's
+        // multi-object waits on its workers rose from 0.5-0.7 to 4.3-4.8 ms a frame, and
+        // at the crowd frames over 2x the median went from 0.01% to 0.6-1.2% (p99 22-23
+        // -> 28-37 ms, medians equal; 3 v 3, CZ_GUEST_PIN=0 the other arm, 2026-12-21).
+        // Part 118 measured mode 2 as a win on a 6P+8E i7-12700H, so the default now
+        // needs MORE than four performance cores. CZ_GUEST_PIN=1/2 still forces it.
+        int topEff = 0, pCores = 0;
+        for (const Core& c : cores)
+            topEff = std::max(topEff, c.eff);
+        for (const Core& c : cores)
+            pCores += c.eff == topEff ? 1 : 0;
+        p.coreCount = int(cores.size());
         if (e)
             p.mode = atoi(e) >= 2 ? 2 : 1;
-        else if (cores.size() >= 8 && anySmt)
-            p.mode = 2;     // the same default as Linux: eight physical cores with SMT
+        else if (cores.size() >= 8 && anySmt && pCores > 4)
+            p.mode = 2;     // the Linux default (eight physical cores with SMT), plus 5+ P-cores
         else
+        {
+            if (cores.size() >= 8 && anySmt)
+                p.fewPCores = pCores;
             return p;
+        }
         // Cores with an SMT sibling only, highest index first (see the Linux note).
         std::sort(cores.begin(), cores.end(), [](const Core& a, const Core& b) { return a.top > b.top; });
         const int want = p.mode == 2 ? 4 : 2;
@@ -832,6 +859,9 @@ void ThreadBudget_PinProcessAway()
     {
         if (Env("CZ_GUEST_PIN") && strcmp(Env("CZ_GUEST_PIN"), "0") != 0)
             fprintf(stderr, "[pin] CZ_GUEST_PIN: refused (no SMT topology, too few cores, or no mask)\n");
+        else if (p.fewPCores)
+            fprintf(stderr, "[pin] thread placement OFF (%d performance cores of %d, the default "
+                            "needs 5+; CZ_GUEST_PIN=1/2 forces it)\n", p.fewPCores, p.coreCount);
         else
             fprintf(stderr, "[pin] thread placement OFF (%s; CZ_GUEST_PIN=1/2 forces it)\n",
                     Env("CZ_GUEST_PIN") ? "CZ_GUEST_PIN=0" : "under eight physical cores or no SMT");
@@ -843,7 +873,7 @@ void ThreadBudget_PinProcessAway()
     fprintf(stderr, "[pin] thread placement mode %d (%s; CZ_GUEST_PIN=0 is the control): threads "
                     "confined to mask %llx; Main Thread -> cpu %d, Draw Thread -> cpu %d, "
                     "cz-pump -> %d, cz-draw -> %d (Windows: per-thread masks, the process mask stays whole)\n",
-            p.mode, Env("CZ_GUEST_PIN") ? "CZ_GUEST_PIN" : "the default from 8 physical cores with SMT",
+            p.mode, Env("CZ_GUEST_PIN") ? "CZ_GUEST_PIN" : "the default from 8 physical cores with SMT and 5+ performance cores",
             (unsigned long long)p.rest, LowBit(p.mainMask), LowBit(p.drawMask),
             p.mode == 2 ? LowBit(p.pumpMask) : -1, p.mode == 2 ? LowBit(p.rendMask) : -1);
 }

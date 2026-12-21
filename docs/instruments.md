@@ -4891,8 +4891,8 @@ tools/part116_ab.sh <tagA> <binA> <tagB> <binB>   three runs a side, alternated,
 
 ```
 CZ_GUEST_PIN=0     **THE CONTROL ARM FOR THREAD PLACEMENT (campaign 2), which is ON BY
-                   DEFAULT from eight physical cores with SMT.** Mode 2 (the default
-                   there): the title's Main Thread and Draw Thread and our cz-pump and
+                   DEFAULT from eight physical cores with SMT (Windows: and more than
+                   four performance cores, see below).** Mode 2 (the default there): the title's Main Thread and Draw Thread and our cz-pump and
                    cz-draw each get a physical core of its own — the four highest in the
                    affinity mask, cpu 0 avoided because the kernel lands interrupt
                    handling there — with the SMT sibling kept EMPTY, and every other
@@ -4905,8 +4905,20 @@ CZ_GUEST_PIN=0     **THE CONTROL ARM FOR THREAD PLACEMENT (campaign 2), which is
                    window catches every spawn that inherited a pinned creator's mask —
                    the first build skipped that and put the Havok workers on the Main
                    Thread's core (25 fps; gotcha 571). Prints `[pin] ...` once and
-                   `[pin] sweep moved N` when it moves something. Linux only; a no-op on
-                   Windows (owed). Measured (§4, three runs an arm, matched bands):
+                   `[pin] sweep moved N` when it moves something. Windows has its own
+                   spelling (per-thread masks, a Toolhelp32 sweep; the process mask stays
+                   whole) and, since 2026-12-21, ONE MORE CONDITION FOR THE DEFAULT: more
+                   than four PERFORMANCE cores (the cores at the highest EfficiencyClass,
+                   i.e. every core on a non-hybrid CPU). On a hybrid part with four
+                   P-cores, mode 2 takes every P-core and leaves only the E-cores to the
+                   guest's workers: on the i5-13420H (4P+4E) the Main Thread's
+                   multi-object waits went 0.5-0.7 -> 4.3-4.8 ms a frame and crowd frames
+                   over 2x the median 0.01% -> 0.6-1.2% (p99 22-23 -> 28-37 ms, medians
+                   equal; 3 v 3 on AC). Such a machine prints `[pin] thread placement OFF
+                   (4 performance cores of 8 ...)`; =1/=2 still force it. Linux keeps the
+                   eight-cores-with-SMT rule (not measured on a 4P hybrid there).
+                   The original Linux measurement (part 118 §4, three runs an arm,
+                   matched bands):
                    cz-draw −0.52, the Main Thread −0.35, the Draw Thread −0.58 ms/frame,
                    every column monotone in every band; p99 12.0 -> 11.0; the A/B/A on
                    the shipped binary reads the wall MEAN −0.6. The wall MEDIAN cannot
