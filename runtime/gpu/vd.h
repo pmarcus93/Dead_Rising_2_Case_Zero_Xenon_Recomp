@@ -155,6 +155,14 @@ void Vd_SetFpsCapLive(int fps);
 // The live guest vblank period in microseconds (the title presents every SECOND
 // vblank, so a frame is twice this). The renderer's present pacing reads it.
 int Vd_VblankPeriodUs();
+// The screen's exact refresh period changed (host/window.cpp publishes it: another
+// monitor, a rate change, or the first exact reading). A cap from the settings file or
+// the menu is re-snapped to the new screen's nearest divisor (host/refresh_caps.h) and
+// the snap is logged; a CZ_FPS_CAP/CZ_VBLANK_MS period is left alone.
+void Vd_DisplayRefreshChanged(uint64_t refreshNs);
+// The cap actually in force when it came from the settings file or the menu, in fps,
+// or 0 (OFF, or pinned by an env var). For the menus' labels.
+double Vd_EffectiveCapFps();
 
 // True once the guest has registered an interrupt callback and the pump is live.
 bool Vd_PumpRunning();

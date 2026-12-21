@@ -331,6 +331,10 @@ const char* Host_Glyph5x7(char c);
 // The refresh rate of the display the window is on, in whole Hz (0 = not known yet).
 // Re-read once a second by the window thread; safe to call from any thread.
 int Host_DisplayRefreshHz();
+// The EXACT refresh period of that display in ns (0 = not known yet), from the best
+// source available: the presentation engine (VkRenderer_PresentRefreshNs), else the OS
+// (host/display_refresh.h), else SDL's whole Hz. The refresh-aware frame caps divide it.
+uint64_t Host_DisplayRefreshNs();
 
 // Host-rendered replacement for the retail build's missing blue debug-menu layer.
 // The labels still come from the genuine guest cDebugMenu nodes.

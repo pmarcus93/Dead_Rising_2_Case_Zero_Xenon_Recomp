@@ -45,7 +45,7 @@ void AddSample(double ms, Source src);
 // t_ms is a steady clock in milliseconds since the log opened. State is the engine's own
 // state name (SpeedrunBlock_StateName), "?" when it is not known.
 void LogPresent(uint64_t frame, uint64_t presentId, uint32_t draws, double cpuMs,
-                int refreshHz, int capFps, const char* state);
+                int refreshHz, double capFps, const char* state);
 void LogDisplay(uint64_t presentId, double ms);
 void LogDisplayReset(uint64_t presentId);
 
