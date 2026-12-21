@@ -1,7 +1,7 @@
 # Drawing the tiled scene once (`CZ_PM4_TILE_ONCE`)
 
-**State (2026-12-21): built, measured on Windows, OFF by default.** Not yet built or
-measured on macOS or Linux, and not yet played through by a person.
+**State (2026-12-21): built, measured on Windows and macOS, OFF by default.** Not
+yet built or measured on Linux, and not yet played through by a person.
 
 ## The idiom
 
@@ -122,11 +122,32 @@ The same laptop at 2560x1080, shadows medium, windowed, with the checks above in
 in 19 of 19), p99 25.55 -> 19.72, walk 9.01 -> 5.86, GPU 5.78 -> 5.01, 0 unexpected in 5,826
 scenes.
 
+### macOS (M4 Pro, 2026-12-21): a small gain, provisional
+
+`crowd_bench.py tile-once`, 1080p, one run each, **on battery** and with a load average of
+4-11 at the start, so these say which way it goes and not how far:
+
+| at the crowd | per tile | once | change | lower in |
+|---|---|---|---|---|
+| **default settings**, median | 7.65 ms | 7.36 ms | -0.29 | 30 of 37 |
+| mean | 7.83 | 7.57 | -0.27 | 20 of 37 |
+| p99 | 10.08 | 10.08 | 0 | |
+| packet walk | 2.47 | 1.62 | -0.85 | 37 of 37 |
+| GPU | 5.15 | 5.18 | +0.03 | 14 of 37 |
+| wait for GPU | 1.71 | 3.23 | +1.52 | 3 of 37 |
+| **`CZ_VK_NO_PAR_RECORD=1`**, median | 6.97 | 5.91 | -1.07 | 32 of 44 |
+| packet walk | 2.43 | 1.59 | -0.84 | 44 of 44 |
+| GPU | 5.26 | 4.80 | -0.46 | 34 of 44 |
+
+The walk saves the same 0.85 ms both times, but with the default settings it turns into
+waiting for the GPU. 0 unexpected scenes. The two runs are not an A/B of parallel recording.
+
 ## Owed
 
-* macOS: build it, repeat the picture check, measure on an idle machine with
-  `python3 tools/crowd_bench.py tile-once` (`measurement.md`). The renderer path is shared;
-  the GPU side is not (tile memory, chunk splits), so no number above transfers.
+* macOS: the picture check, and both rows above again on AC and an idle machine, with
+  parallel recording A/B'd as well.
+* `CZ_PM4_TILE_ONCE` in `cz_defaults.env` does nothing: `pm4.cpp` reads it in a static
+  initialiser, before `main()` applies that file. It has to be in the real environment.
 * Interiors and cinematics, by the picture check or by eye.
 * A person playing it before it becomes the default.
 * The PM4 oracles (`measurement.md`) need the `.xtr` captures, which the machine this was
