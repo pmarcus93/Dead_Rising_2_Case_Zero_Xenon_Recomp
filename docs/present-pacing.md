@@ -196,3 +196,66 @@ title's ~3,050-draw frames every couple of seconds) is not measured.
   `vkGetCalibratedTimestampsKHR`): stands down today, and says so.
 - **The macOS title-screen loss** (`macos-build-setup.md`, 2026-12-16, some windows at
   73.7%) is not investigated here.
+
+## 7. Refresh-aware frame caps (2026-12-21, branch `feat/refresh-aware-caps`)
+
+Pacing makes a fractional cadence regular, but it stays uneven (60 fps on 144 Hz still
+holds 2 and 3). The cap menus therefore offer only caps the screen's refresh divides,
+refresh/n down to a 20 fps floor, plus OFF (`host/refresh_caps.h`):
+
+| refresh | rungs |
+|---|---|
+| 144 Hz | 20.57, 24, 28.8, 36, 48, 72, 144 |
+| 75 Hz | 25, 37.5, 75 |
+| 60 Hz | 20, 30, 60 |
+| 59.94 Hz | 29.97, 59.94 (19.98 is under the floor) |
+
+- **The exact refresh period** comes from the presentation engine (present pacing's
+  `refreshDuration`, which follows the swapchain's display), else the OS (Windows
+  `QueryDisplayConfig`, a rational such as 59940/1000; `host/display_refresh.cpp`), else
+  SDL's whole Hz, which is logged as approximate. It is re-read with the window's
+  once-a-second display check, and a change above 0.1% (another monitor, a mode change)
+  re-snaps the cap: `[refresh] display refresh ... — changed`, then `[vd] frame cap
+  re-snapped`.
+- **The saved value is the whole number shown rounded** (28.8 is saved as `fps_cap=29`).
+  At runtime it snaps to the current screen's nearest divisor; ties go to the lower cap,
+  so 60 on 144 Hz becomes 48. The snap is logged (`[vd] frame cap 29 fps does not divide
+  144.002 Hz: SNAPPED to 28.8 fps (refresh/5) ...; the saved value stays 29`), and the
+  file is not rewritten, so moving back to the old screen restores the old cap. The
+  settings file now accepts any 0 or 20..500.
+- **The settings/menu path only**, in microseconds (`gpu/vd.cpp` `SettingsCapUs`: the
+  vblank is half of n refreshes, rounded to the microsecond). `CZ_FPS_CAP` and
+  `CZ_VBLANK_MS` are untouched: they keep the whole-millisecond measurement arm and are
+  never re-snapped. Fractional pacing (§3) remains the fallback for a refresh change
+  mid-run before the re-snap, for VRR screens, and for env caps.
+- Checked by `tools/refresh_caps_test.cpp` (CMake target `refresh_caps_test`): the rung
+  lists above, the snaps, the round trip of every rung's saved value, and menu stepping.
+- The pacing log's P line now carries the cap with two decimals (`28.80`), so
+  `title_bench.py` scores a 144/28.8 cadence as exactly 5 refreshes a frame.
+
+**Measured** on the same laptop: 144 Hz panel, title screen, settings-file cap, one 30 s
+run per rung, AC power, 1080p, VSync on.
+
+| cap | `[pace]` | green | pattern breaks |
+|---|---|---|---|
+| 144 (refresh/1) | stands down: cap at the refresh rate | 56.6% | — (the scene runs ~90 fps here) |
+| 72 | WHOLE, 2 refreshes | 99.03% | 1.81% |
+| 48 | WHOLE, 3 | 99.93% | 0.14% |
+| 36 | WHOLE, 4 | 99.20% | 1.40% |
+| 28.8 | WHOLE, 5 | 94.85% / 95.71% (two runs) | 3.48% (second run) |
+| 24 | WHOLE, 6 | 99.86% | 0.28% |
+| 20.57 | WHOLE, 7 | 100.00% / 99.84% | 0 / 0.32% |
+
+The prediction was about 100% green, no pattern breaks and WHOLE in `[pace]` on every
+divisor below the refresh rate. WHOLE held on every rung. Five of the six rungs below the
+refresh rate scored 99-100% green.
+
+**28.8 fps is the exception, in both runs.** The misses are frames held 6 refreshes plus
+4-12 catch-ups per 1,200 presents. The rungs on either side (24 and 36) are clean, so the
+cause is something specific to the 17,361 us vblank. It is not explained. The top rung
+equals the refresh rate, where pacing correctly stands down; its 56.6% only says this
+machine cannot hold 144 fps in this scene at 1080p.
+
+Owed: a 75 Hz and a 59.94/119.88 Hz screen (only the arithmetic is checked for those);
+macOS and Linux exact-refresh sources in practice (the presentation engine's period should
+cover macOS); the 28.8 fps residual.

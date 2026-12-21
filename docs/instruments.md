@@ -5456,6 +5456,12 @@ CZ_VK_PACE_STATS=1         every 1,200 presents (and at a cap change, marked par
                            present_wait).
 ```
 
+**Refresh-aware caps (2026-12-21).** The menus offer only refresh/n (down to 20 fps)
+and a saved cap snaps to the screen's nearest divisor at runtime, logged as `[vd] frame
+cap ... SNAPPED to ...`; the exact refresh is announced as `[refresh] display refresh
+... from <source>`. `CZ_FPS_CAP` is never snapped: it is the unsnapped control.
+`docs/present-pacing.md` §7.
+
 Read pacing at a cap set in the SETTINGS FILE, not `CZ_FPS_CAP`: the env path's
 whole-millisecond vblank makes `CZ_FPS_CAP=60` a 16 ms (62.5 fps) cap, which is 4.2% off
 two 120 Hz refreshes and so a fractional cadence, not a whole one.
