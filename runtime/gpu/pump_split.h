@@ -83,6 +83,8 @@ void EnqueueStore(uint32_t va, uint32_t value);   // rides the log, not the op r
 void Nap(int us);
 void EnqueueInterrupt();
 void EnqueueSwap(uint32_t frontBuffer, uint32_t width, uint32_t height);
+// CZ_PM4_TILE_ONCE: the right tile's clear, ahead of a scene drawn once (pm4.cpp).
+void EnqueueTileClear(uint32_t control, uint32_t color, uint32_t depth);
 void EnqueueShaderBind(uint32_t type, uint64_t hash, const uint8_t* code, uint32_t sizeDwords);
 // Deliver the interrupts D is waiting on. Called at the top of every pump tick, between
 // packets inside the walk, and inside every wait for queue space.

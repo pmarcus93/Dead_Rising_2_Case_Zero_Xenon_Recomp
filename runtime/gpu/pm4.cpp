@@ -1791,6 +1791,226 @@ inline uint32_t ConsumeFillerRun(Census& cs, const Source& fetch, uint32_t pos,
     return n;
 }
 
+// CZ_PM4_TILE_ONCE=1 — draw the predicated-tiled scene ONCE, at full width.
+//
+// The console's EDRAM cannot hold a 1280x720 colour+depth target at 2x, so the title
+// records the scene into indirect buffers and the ring runs the same list twice: under
+// bin select 80000003 for columns 0..640, then under 0000000C for 640..1280. Ours holds
+// both halves at their true screen position, so the second run repeats the walk, the
+// recording and the vertex work to rasterize what one wider scissor would have covered.
+// It is 43% of the executed draws at the crowd.
+//
+// Measured over 14 whole frames (CZ_PM4_STREAM_DUMP, tools/pm4_tile_replay_diff.py):
+//   * the ring is SELECT(S0), list, SELECT(S1), the SAME list, SELECT(all), nothing else;
+//   * the second run stores nothing, interrupts nothing, and waits only on
+//     COHER_STATUS_HOST, which this executor completes instantly;
+//   * the only packets it runs that the first did not are SET_CONSTANTs (window offset and
+//     scissor, RB_COPY_DEST_BASE) and the tile's own resolves and Clear(Z);
+//   * first-run end state + those SET_CONSTANTs == second-run end state, 14 of 14.
+//
+// So the first run is executed with its scissor widened to both tiles, which also widens
+// its resolves (they copy the window scissor), and the second run is replaced by the
+// SET_CONSTANTs the first one skipped. Two things need more than the scissor:
+//   * THE RIGHT HALF'S CLEAR. BeginTiling clears the first tile with a rect and the
+//     others through the clear bits of the PREVIOUS tile's last resolve. With no previous
+//     tile that clear never happens, so it is issued up front, with the values the last
+//     tiled scene's resolve carried; this scene's own are compared when they arrive.
+//   * EDRAM-SPACE RECTS (Clear(Z) after the near-actor prepass, phase5-notes 6fa.1) are
+//     relative to the tile, not the screen: each is drawn at both tile origins.
+//
+// IT COMMITS BEFORE IT CAN KNOW. The driver kicks the first run buffer by buffer while it
+// is still recording the scene, so when the walk meets SELECT(S0) exactly one buffer is in
+// the ring and there is no second run to look ahead at (the first build did look, and
+// declined every scene). Holding the ring until the second run arrives would serialize the
+// guest's recording with our drawing. So the scene is committed on the title's own rule and
+// CHECKED as the second run arrives, buffer by buffer. If it does not match, one frame was
+// drawn wrong: that is reported and the arm turns itself off for the rest of the run. The
+// first tiled scene of a run is always drawn the old way, because nothing has been learned.
+constexpr uint32_t kTile0Select = 0x80000003u, kTile1Select = 0x0000000Cu;
+constexpr uint32_t kTile0Br = 0x02D00280u, kBothBr = 0x02D00500u;
+constexpr uint32_t kTile1Offset = 0x00007D80u;   // PA_SC_WINDOW_OFFSET x = -640
+struct TileOnce
+{
+    bool active = false, broken = false;
+    bool inTile0 = false;                // the walk is under S0 (in either arm)
+    uint32_t phase = 0;                  // 0 = the first run, 1 = the second
+    std::vector<uint32_t> list;          // the buffers the first run executed, in order
+    uint32_t next = 0;                   // the second run's position in it
+    struct Deferred { uint32_t va, dwords; };
+    std::vector<Deferred> deferred;      // SET_CONSTANTs only the second run executes
+    struct Clear
+    {
+        uint32_t control, color, depth;
+        bool operator!=(const Clear& o) const
+        {
+            return control != o.control || color != o.color || depth != o.depth;
+        }
+    };
+    bool haveClear = false;
+    Clear clear{}, used{};               // last seen on a tile-0 resolve; issued up front
+    uint64_t engaged = 0, declined = 0, unexpected = 0;
+    uint64_t skippedBuffers = 0, twiceRects = 0;
+};
+TileOnce g_tileOnce;
+// 0 = off, 1 = on, N >= 2 = both arms in one run: N swaps on, N swaps off. The last form is
+// the picture check — on a paused scene consecutive blocks are the same frame drawn both
+// ways, and two blocks of the same arm are the null.
+const uint32_t g_tileOncePeriod = [] {
+    const char* e = getenv("CZ_PM4_TILE_ONCE");
+    const uint32_t n = e ? uint32_t(strtoul(e, nullptr, 10)) : 0;
+    if (n == 1)
+        fprintf(stderr, "[pm4] CZ_PM4_TILE_ONCE=1 — the tiled scene is drawn once, at full "
+                        "width; the second tile replay is skipped\n");
+    else if (n)
+        fprintf(stderr, "[pm4] CZ_PM4_TILE_ONCE=%u — ALTERNATING: %u swaps drawn once, then "
+                        "%u drawn per tile\n", n, n, n);
+    return n;
+}();
+const bool g_tileOnceOn = g_tileOncePeriod != 0;
+// CZ_PM4_TILE_ONCE_POISON — break it on purpose, so the picture check can be seen to fail:
+// 1 = the right tile is cleared to depth 0 and magenta (every LEQUAL draw there must fail),
+// 2 = tile rects at the left only, 3 = the right tile is not cleared at all. On the street
+// 3 is INVISIBLE: the shadow atlas's resolve has already cleared the whole stand-in that
+// frame. The clear stays because nothing promises a pass like that before every scene.
+const uint32_t g_tileOncePoison = [] {
+    const char* e = getenv("CZ_PM4_TILE_ONCE_POISON");
+    const uint32_t n = e ? uint32_t(strtoul(e, nullptr, 10)) : 0;
+    if (n)
+        fprintf(stderr, "[pm4] CZ_PM4_TILE_ONCE_POISON=%u — the picture is WRONG on purpose\n", n);
+    return n;
+}();
+inline bool TileOnceFirstRun() { return g_tileOnceOn && g_tileOnce.active && g_tileOnce.phase == 0; }
+
+void TileOnceUnexpected(const char* what, uint32_t detail)
+{
+    if (g_tileOnce.unexpected++ < 16)
+        fprintf(stderr, "[pm4] tile-once: UNEXPECTED %s (%08X) at frame %llu — the measured "
+                        "shape of the tiled scene does not hold here; OFF from the next "
+                        "scene\n",
+                what, detail, (unsigned long long)g_frames.load(std::memory_order_relaxed));
+    g_tileOnce.broken = true;
+}
+
+void TileOnceReport()
+{
+    const TileOnce& t = g_tileOnce;
+    fprintf(stderr, "[pm4] tile-once: %llu scenes drawn once (%llu buffers skipped, %llu "
+                    "tile rects drawn at both origins), %llu drawn per tile, unexpected "
+                    "%llu\n",
+            (unsigned long long)t.engaged, (unsigned long long)t.skippedBuffers,
+            (unsigned long long)t.twiceRects, (unsigned long long)t.declined,
+            (unsigned long long)t.unexpected);
+}
+
+uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_t avail,
+                       int depth);
+
+// Leave the register file as the second run would have.
+void TileOnceApplyDeferred(uint8_t* base)
+{
+    const uint64_t mask = g_binMask;
+    g_binMask = ~0ull;
+    for (const TileOnce::Deferred& w : g_tileOnce.deferred)
+        ExecutePacket(base, Source{ base, w.va, 0 }, 0, w.dwords, 1);
+    g_binMask = mask;
+    g_tileOnce.deferred.clear();
+}
+
+// SET_BIN_SELECT_LO at ring level: the three edges of a tiled scene.
+void TileOnceSelect(uint8_t* base, uint32_t select)
+{
+    TileOnce& t = g_tileOnce;
+    if (t.active && t.phase == 0 && select == kTile1Select)
+    {
+        t.phase = 1;
+        t.next = 0;
+        t.inTile0 = false;
+        if (t.clear != t.used)
+            TileOnceUnexpected("tile clear unlike the last scene's", t.clear.depth);
+        return;
+    }
+    if (t.active)
+    {
+        TileOnceApplyDeferred(base);
+        if (t.phase == 0 || t.next != t.list.size())
+            TileOnceUnexpected("end of a tiled scene without its second run", select);
+        t.active = false;
+        if ((t.engaged & 0x3FF) == 0)
+            TileOnceReport();
+    }
+    t.inTile0 = select == kTile0Select;
+    if (!t.inTile0)
+        return;
+    const bool offBlock =
+        g_tileOncePeriod > 1 &&
+        ((g_frames.load(std::memory_order_relaxed) / g_tileOncePeriod) & 1);
+    // Alternating: one line per block, so a paused scene shows whether it holds the case
+    // under test (tile rects per scene) and not only that a run met it somewhere.
+    static bool wasOff = false;
+    if (offBlock && !wasOff && t.engaged)
+        TileOnceReport();
+    wasOff = offBlock;
+    if (offBlock || t.broken || !t.haveClear)
+    {
+        ++t.declined;
+        return;
+    }
+    t.active = true;
+    t.phase = 0;
+    t.next = 0;
+    t.list.clear();
+    t.deferred.clear();
+    t.used = t.clear;
+    const uint32_t color = g_tileOncePoison == 1 ? 0xFFFF00FFu : t.used.color;
+    const uint32_t depth = g_tileOncePoison == 1 ? 0u : t.used.depth;
+    if (g_tileOncePoison == 3)
+        ;
+    else if (split::g_on)
+        split::EnqueueTileClear(t.used.control, color, depth);
+    else
+        VkRenderer_ClearRightTile(t.used.control, color, depth);
+    if (++t.engaged == 1)
+        TileOnceReport();
+}
+
+// A ring-level buffer under the second run. True = the first run already drew it.
+bool TileOnceSkipBuffer(uint8_t* base, uint32_t addr)
+{
+    TileOnce& t = g_tileOnce;
+    if (!g_tileOnceOn || !t.active || t.phase != 1)
+        return false;
+    if (t.next < t.list.size() && t.list[t.next] == addr)
+    {
+        ++t.next;
+        ++t.skippedBuffers;
+        return true;
+    }
+    // Not one the first run executed, so it belongs to the right tile alone: run it there.
+    TileOnceUnexpected("buffer in the second run", addr);
+    TileOnceApplyDeferred(base);
+    return false;
+}
+
+// A packet the first run skips on predication. If the second would have run it, a
+// register write is kept for the end; the tile's own rects and resolves are what the
+// widened first run already covers.
+void TileOnceNoteSkipped(uint32_t opcode, uint32_t va, uint32_t dwords)
+{
+    if (!(uint32_t(g_binMask) & kTile1Select))
+        return;
+    if (opcode == 0x2D)
+        g_tileOnce.deferred.push_back({ va, dwords });
+    else if (opcode != 0x22 && opcode != 0x36)
+        TileOnceUnexpected("packet only the second tile runs", opcode);
+}
+
+// A side effect in the first run that the second would have repeated.
+inline void TileOnceSideEffect(uint32_t header, uint32_t opcode)
+{
+    if (TileOnceFirstRun() && (!(header & 1) || (uint32_t(g_binMask) & kTile1Select)))
+        TileOnceUnexpected("side effect both tiles run", opcode);
+}
+
 // CZ_PM4_STREAM_DUMP=path — whole frames of the executed packet stream, every packet at
 // every depth with its body, plus the register file around each ring-level indirect
 // buffer. The question it was built for: what does the SECOND tile replay do that the
@@ -2238,6 +2458,8 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
     {
         if (opcode == 0x22 || opcode == 0x36)
             CensusAdd(cs.drawsPredicatedOut, g_drawsPredicatedOut);
+        if (TileOnceFirstRun() && depth > 0)
+            TileOnceNoteSkipped(opcode, fetch.va + pos * 4, bodyCount + 1);
         if (!noPredication)
             return bodyCount + 1;
     }
@@ -2384,6 +2606,33 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
                 if (d.tileWindowOffset)
                     g_tileOffsetDraws.fetch_add(1, std::memory_order_relaxed);
             }
+            // CZ_PM4_TILE_ONCE: an EDRAM-space rect belongs to the tile, not the screen,
+            // so the one wide run draws it at both tile origins (TileOnce above).
+            bool bothTiles = false;
+            if (g_tileOnce.inTile0 && (g_regs[0x2208] & 7) == 6 &&
+                (g_regs[xenos::kRbCopyControl] & 0x300))
+            {
+                g_tileOnce.clear = { g_regs[xenos::kRbCopyControl],
+                                     g_regs[xenos::kRbColorClear],
+                                     g_regs[xenos::kRbDepthClear] };
+                g_tileOnce.haveClear = true;
+            }
+            if (TileOnceFirstRun())
+            {
+                const bool resolve = (g_regs[0x2208] & 7) == 6;
+                const uint32_t br = g_regs[xenos::kPaScWindowScissorBr];
+                const bool tileRect = !resolve && !(g_regs[xenos::kPaClVteCntl] & 1);
+                bothTiles = tileRect && g_tileOncePoison != 2;
+                if (resolve && br != kBothBr)
+                    TileOnceUnexpected("resolve outside the tile's scissor", br);
+                if (tileRect && br == kBothBr)
+                    TileOnceUnexpected("tile rect clipped by the tile's scissor", br);
+                g_tileOnce.twiceRects += tileRect;   // counted under the poison too
+            }
+            for (int origin = 0; origin < (bothTiles ? 2 : 1); ++origin)
+            {
+            if (origin)
+                d.tileWindowOffset = kTile1Offset;
             if (split::g_on)
             {
                 // Part 117: the draw and everything DoDraw read off this module's
@@ -2399,15 +2648,21 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
             }
             else
                 g_drawSink(base, d);
+            }
             break;
         }
 
         case 0x60: g_binMask = (g_binMask & 0xFFFFFFFF00000000ull) | body(0); break;
         case 0x61: g_binMask = (g_binMask & 0xFFFFFFFFull) | (uint64_t(body(0)) << 32); break;
-        case 0x62: g_binSelect = (g_binSelect & 0xFFFFFFFF00000000ull) | body(0); break;
+        case 0x62:
+            g_binSelect = (g_binSelect & 0xFFFFFFFF00000000ull) | body(0);
+            if (g_tileOnceOn && depth == 0)
+                TileOnceSelect(base, body(0));
+            break;
         case 0x63: g_binSelect = (g_binSelect & 0xFFFFFFFFull) | (uint64_t(body(0)) << 32); break;
 
         case 0x3D: // MEM_WRITE: addr(+endian), then the dwords to write
+            TileOnceSideEffect(header, opcode);
             for (uint32_t i = 1; i < bodyCount; i++)
                 StoreGpu(base, body(0), body(i), i - 1);
             break;
@@ -2447,12 +2702,16 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
         case 0x59: // EVENT_WRITE_CFL  (cache-flush-done fence)
             WriteRegister(base, 0x21F9 /* VGT_EVENT_INITIATOR */, body(0) & 0x3F);
             if (bodyCount >= 3)
+            {
+                TileOnceSideEffect(header, opcode);
                 StoreGpu(base, body(1), body(2));
+            }
             break;
 
         // EVENT_WRITE_EXT — the SCREEN EXTENT QUERY, and the whole of phase C part 11.
         case 0x5A:
             WriteRegister(base, 0x21F9 /* VGT_EVENT_INITIATOR */, body(0) & 0x3F);
+            TileOnceSideEffect(header, opcode);
             if (bodyCount >= 3)
                 StoreGpu(base, body(1), body(2));
             else if (bodyCount >= 2)
@@ -2577,6 +2836,7 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
 
         case 0x54: // INTERRUPT: delivered HERE rather than after the walk — see pm4.h.
             g_interrupts.fetch_add(1, std::memory_order_relaxed);
+            TileOnceSideEffect(header, opcode);
             if (split::g_on)
                 split::EnqueueInterrupt();   // delivered by THIS thread at D's position
             else if (g_interruptSink)
@@ -2678,6 +2938,12 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
             CensusAdd(cs.regWrites, g_regWrites, bodyCount - 1);
             // `body(i)` is `fetch(pos + 1 + i)`, so body(1) is at pos + 2.
             WriteRegisterRun(base, fetch, pos + 2, index, bodyCount - 1);
+            // The tile's scissor becomes both tiles' (TileOnce above). Only the exact tile
+            // rectangle: an unbounded scissor inside the bracket is a Clear's own.
+            if (TileOnceFirstRun() && index <= xenos::kPaScWindowScissorBr &&
+                index + bodyCount - 1 > xenos::kPaScWindowScissorBr &&
+                g_regs[xenos::kPaScWindowScissorBr] == kTile0Br)
+                WriteRegister(base, xenos::kPaScWindowScissorBr, kBothBr);
             break;
         }
 
@@ -2819,6 +3085,9 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
                                 "-> addr=%08X size=%u (bodyCount=%u)\n",
                                 header, body(0), body(1), addr, size, bodyCount);
                 }
+                // CZ_PM4_TILE_ONCE: the second run of a scene the first already drew.
+                if (depth == 0 && TileOnceSkipBuffer(base, addr))
+                    break;
                 // TILE REPLAYS BEGIN WITH THE STATE THE FIRST REPLAY BEGAN WITH
                 // (player issue #3, "zombies close to the camera are not shaded
                 // correctly on the right side of the screen").
@@ -2903,6 +3172,8 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
                         }
                         return 0;
                     }
+                    if (depth == 0 && TileOnceFirstRun())
+                        g_tileOnce.list.push_back(addr);
                 }
                 else
                 {

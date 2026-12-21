@@ -32603,6 +32603,52 @@ void VkRenderer_Draw(uint8_t* base, const Pm4Draw& draw)
     DoDraw(base, draw, regs, Pm4_BoundShader(0), Pm4_BoundShader(1));
 }
 
+// The console clears the second tile through the first tile's last resolve; a scene drawn
+// once has no such resolve ahead of it, so the walk asks for that clear by itself. Latched
+// like a resolve's own clear (part 90) and emitted at the head of the scene's first pass,
+// with the same decode of the two clear registers. Only the right half: the title's own
+// rect has just cleared the left one.
+void VkRenderer_ClearRightTile(uint32_t control, uint32_t color, uint32_t depth)
+{
+    if (!g_active || g_d3dMode)
+        return;
+    BeginFrame();
+    EndRendering();
+    uint32_t passW, passH;
+    InternalRes(passW, passH);
+    const auto rect = [&](const Image& im) {
+        VkRect2D r{};
+        r.offset = { PassXi(640, passW), 0 };
+        const uint32_t right = std::min(PassX(1280, passW), im.width);
+        r.extent = { right - std::min(uint32_t(r.offset.x), right),
+                     std::min(PassY(720, passH), im.height) };
+        return r;
+    };
+    if (control & 0x100)
+    {
+        PendingClear p{};
+        p.isColor = true;
+        p.value.color.float32[0] = float((color >> 16) & 0xFF) / 255.0f;
+        p.value.color.float32[1] = float((color >> 8) & 0xFF) / 255.0f;
+        p.value.color.float32[2] = float(color & 0xFF) / 255.0f;
+        p.value.color.float32[3] = float((color >> 24) & 0xFF) / 255.0f;
+        p.rect = rect(R->color);
+        if (p.rect.extent.width && p.rect.extent.height)
+            R->pendingClears.push_back(p);
+    }
+    if (control & 0x200)
+    {
+        PendingClear p{};
+        p.isColor = false;
+        p.value.depthStencil.depth = float(depth >> 8) / float(0xFFFFFF);
+        p.value.depthStencil.stencil = depth & 0xFF;
+        p.rect = rect(R->depth);
+        if (p.rect.extent.width && p.rect.extent.height)
+            R->pendingClears.push_back(p);
+    }
+    COUNT("tile-once: right tile cleared ahead of the scene");
+}
+
 // Part 117: the same draw, from `cz-draw`, with the register file D replayed and the
 // bindings the walk captured at the packet (gpu/pump_split.h).
 void VkRenderer_DrawQueued(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,

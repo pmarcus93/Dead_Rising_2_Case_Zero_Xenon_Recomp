@@ -72,6 +72,7 @@ constexpr uint32_t kStore = 0xFFFE0002u;      // va, value
 constexpr uint32_t kIrq = 0xFFFC0000u;        // (no payload)
 constexpr uint32_t kSwap = 0xFFFB0003u;       // front, w, h
 constexpr uint32_t kShader = 0xFFFA0006u;     // type, sizeDwords, hash lo/hi, ptr lo/hi
+constexpr uint32_t kTileClear = 0xFFF90003u;  // copy control, colour clear, depth clear
 constexpr uint32_t kDrawKind = 0xFFFDu;       // low halfword = payload dwords
 
 struct DrawRec
@@ -325,6 +326,11 @@ void Consume(uint64_t limit)
                 g_lastKind = 4;
                 break;
             }
+            case kTileClear:
+                VkRenderer_ClearRightTile(g_log[(t + 1) & kLogMask], g_log[(t + 2) & kLogMask],
+                                          g_log[(t + 3) & kLogMask]);
+                t += 4;
+                break;
             case kShader:
             {
                 const uint32_t type = g_log[(t + 1) & kLogMask];
@@ -577,6 +583,18 @@ void EnqueueInterrupt()
     uint32_t* p = Reserve(1);
     p[0] = kIrq;
     g_head += 1;
+    ++g_stats.ops;
+    Publish();
+}
+
+void EnqueueTileClear(uint32_t control, uint32_t color, uint32_t depth)
+{
+    uint32_t* p = Reserve(4);
+    p[0] = kTileClear;
+    p[1] = control;
+    p[2] = color;
+    p[3] = depth;
+    g_head += 4;
     ++g_stats.ops;
     Publish();
 }

@@ -63,6 +63,11 @@ struct Pm4ShaderBinding;
 void VkRenderer_DrawQueued(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
                            const Pm4ShaderBinding& vs, const Pm4ShaderBinding& ps);
 
+// CZ_PM4_TILE_ONCE (pm4.cpp): clear columns 640..1280 before a tiled scene that will be
+// drawn once. `control` is the RB_COPY_CONTROL whose clear bits would have done it (8 =
+// colour, 9 = depth), with that copy's RB_COLOR_CLEAR and RB_DEPTH_CLEAR.
+void VkRenderer_ClearRightTile(uint32_t control, uint32_t color, uint32_t depth);
+
 // The XE_SWAP packet: submit the frame, read the resolved surface back and publish it
 // to the window. Called from the same walk, at the swap's own position in the stream.
 void VkRenderer_OnSwap(uint8_t* base, uint32_t frontBuffer, uint32_t width,

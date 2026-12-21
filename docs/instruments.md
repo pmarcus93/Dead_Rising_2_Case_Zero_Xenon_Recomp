@@ -5147,6 +5147,17 @@ CZ_VK_DRAW_CENSUS_EVERY=N  a draw census (CZ_VK_DRAW_CENSUS=<file>) of every N-t
 CZ_VK_DRAW_CENSUS_MINVERTS=N  keep only draws of at least N indices in the census — a roam's
                           worth of whole censuses is gigabytes of HUD quads otherwise. A
                           filtered census is blind to what it filtered (§6fa's frame 28672).
+CZ_PM4_TILE_ONCE=1        draw the predicated-tiled scene ONCE, at full width, and skip the second
+                          tile replay (docs/tile-once.md). Off by default. =N (N >= 2) runs both
+                          arms in one process, N swaps each: on a PAUSED scene that is the
+                          picture check (same-arm blocks are the null), on the crowd route it is
+                          a paired frame-time A/B. `[pm4] tile-once:` prints scenes drawn once,
+                          buffers skipped and `unexpected` (must be 0; one switches it off).
+                          The `draws` column falls by ~43% at the crowd with it on: band by
+                          route position or API draws, never by PM4 draws, across its arms.
+CZ_PM4_TILE_ONCE_POISON=1|2|3  break it on purpose: 1 = right tile cleared to depth 0 and
+                          magenta (the check must fail on the right half only), 2 = tile rects at
+                          the left origin only, 3 = no right-tile clear (invisible on the street).
 CZ_PM4_STREAM_DUMP=path   whole frames of the executed packet stream: every packet at every depth
                           with its body, the memory each LOAD_ALU_CONSTANT read, and the register
                           file around each ring-level buffer. Read it with
