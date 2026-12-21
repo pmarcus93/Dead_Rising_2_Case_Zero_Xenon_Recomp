@@ -32,6 +32,7 @@
 // gone off the rails must be distinguishable from a genuinely short stack, or an
 // unmarked bad walk reads as merely uninformative and quietly wastes the capture.
 #include "crash_report.h"
+#include "caller_lr.h"
 #include "../host/log_file.h"
 
 #include <atomic>
@@ -122,6 +123,14 @@ void Emit(const char* buf, size_t n)
 int FormatGuestBacktrace(char* b, int cap, PPCContext* ctx, const char* prefix)
 {
     uint8_t* base = g_memory.base;
+#ifdef PPC_CONFIG_SKIP_LR
+    // skip_lr suppresses mflr/mtlr, so the guest's saved-LR slots are not written and
+    // cannot be walked. Say so instead of printing stale/zero addresses as frames.
+    (void)base;
+    return Append(b, cap, 0,
+                  "%s  #0 (caller LR and saved-LR stack chain unavailable under skip_lr)\n",
+                  prefix);
+#else
     int n = Append(b, cap, 0, "%s  #0 %08X  (lr)\n", prefix, uint32_t(ctx->lr));
     uint32_t sp = ctx->r1.u32;
     for (int i = 1; i < 24 && sp >= 0x10000 && sp < PPC_MEMORY_SIZE - 8 && n < cap - 128; i++)
@@ -140,6 +149,7 @@ int FormatGuestBacktrace(char* b, int cap, PPCContext* ctx, const char* prefix)
         sp = prev;
     }
     return n;
+#endif
 }
 
 // THE PORTABLE CORE. It used to take (int, siginfo_t*, void*) and reach into
@@ -301,12 +311,12 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
     // ctr_as_local: the recompiled code keeps ctr in a C++ local, so neither its value
     // nor the null-indirect-call tests below are available. Say so rather than print
     // a zero that reads as "null function pointer".
-    n = Append(b, int(sizeof b), n, "lr=%08X ctr=(local, not visible) r1(sp)=%08X r13(pcr)=%08X\n",
-                  uint32_t(ctx->lr), ctx->r1.u32, ctx->r13.u32);
+    n = Append(b, int(sizeof b), n, "lr=%s ctr=(local, not visible) r1(sp)=%08X r13(pcr)=%08X\n",
+                  CZ_CALLER_LR_PTR_TEXT(ctx), ctx->r1.u32, ctx->r13.u32);
 #else
     const uint32_t ctr = ctx->ctr.u32;
-    n = Append(b, int(sizeof b), n, "lr=%08X ctr=%08X r1(sp)=%08X r13(pcr)=%08X\n",
-                  uint32_t(ctx->lr), ctr, ctx->r1.u32, ctx->r13.u32);
+    n = Append(b, int(sizeof b), n, "lr=%s ctr=%08X r1(sp)=%08X r13(pcr)=%08X\n",
+                  CZ_CALLER_LR_PTR_TEXT(ctx), ctr, ctx->r1.u32, ctx->r13.u32);
 
     // An indirect call that could not go anywhere. Two distinct shapes, and the
     // original version of this test only recognised the second:
@@ -328,8 +338,8 @@ void Report(int sig, const void* faultAddr, unsigned long long hostPc)
                       "LIKELY null indirect call: ctr is ZERO — the guest called "
                       "through a function pointer that was never written (an object "
                       "whose vtable/callback slot is still 0). The `bctrl` is at the "
-                      "guest address just before lr=%08X.\n",
-                      uint32_t(ctx->lr));
+                      "guest address just before lr=%s.\n",
+                      CZ_CALLER_LR_PTR_TEXT(ctx));
     }
     else if (faultAddr == nullptr && ctr >= uint32_t(PPC_IMAGE_BASE) &&
              ctr < uint32_t(PPC_IMAGE_BASE + PPC_IMAGE_SIZE))
@@ -599,8 +609,8 @@ extern "C" void CzDumpGuestBacktrace(const char* label)
     }
 
     char b[2048];
-    int n = Append(b, int(sizeof b), 0, "[stall] %s: tid=%08X lr=%08X ctr=%08X r1=%08X r3=%08X\n",
-                     label, GuestThread::GetCurrentThreadId(), uint32_t(ctx->lr),
+    int n = Append(b, int(sizeof b), 0, "[stall] %s: tid=%08X lr=%s ctr=%08X r1=%08X r3=%08X\n",
+                     label, GuestThread::GetCurrentThreadId(), CZ_CALLER_LR_PTR_TEXT(ctx),
 #ifndef PPC_CONFIG_CTR_AS_LOCAL
                      ctx->ctr.u32,
 #else

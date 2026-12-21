@@ -139,7 +139,7 @@ proved a texcoord swap mask double-compensated it (the striped materials, gotcha
   `assets/game/default_image.bin` (the loaded image) — all gitignored, copyrighted.
 - `assets/shader_spv/` — the SPIR-V shader cache, gitignored, built by the runtime.
 - `ppc/` — generated C++ (gitignored; ~57,800 functions, 228 TUs).
-- `patches/` — the XenonRecomp (17) and XenosRecomp (23) patches with their base commits.
+- `patches/` — the XenonRecomp (18) and XenosRecomp (23) patches with their base commits.
   Without them the generated code and the shaders are wrong.
 - `tools/` — analysis and release scripts; each opens with a docstring saying why it
   exists. `gdis.py` (the guest disassembler) is usually the first stop for what the

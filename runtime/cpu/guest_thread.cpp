@@ -1,4 +1,5 @@
 #include "guest_thread.h"
+#include "caller_lr.h"
 #include <cstdio>
 #include <exception>
 
@@ -206,11 +207,14 @@ static const char* CurrentThreadComm()
 static void WaitCallerRecord(GuestThread::WaitKind kind, uint64_t ns)
 {
     static const char* const kindName[] = {"single", "multi", "sleep", "fence"};
-    const uint32_t lr = g_ppcContext ? uint32_t(g_ppcContext->lr) : 0;
+    const uint32_t lr = CZ_CALLER_LR_PTR_VALUE(g_ppcContext);
     // Two more frames up the guest's back chain (*(r1) = the caller's r1, its lr at
     // -8 from there), because the title's waits go through a WaitForMultipleObjects
     // wrapper (sub_82822548) and the lr at the import names only the wrapper.
+    // skip_lr suppresses the mflr/mtlr that filled those saved-LR slots, so the chain
+    // prints n/a instead of zeroed or stale addresses.
     uint32_t lr2 = 0, lr3 = 0;
+#ifndef PPC_CONFIG_SKIP_LR
     if (g_ppcContext)
     {
         uint8_t* base = g_memory.base;
@@ -224,11 +228,14 @@ static void WaitCallerRecord(GuestThread::WaitKind kind, uint64_t ns)
             sp = prev;
         }
     }
+#endif
     char key[128];
     // The comm alone aggregates: a thread inherits its creator's name until the title
     // names it, so four host threads read "Main Thread". The guest tid separates them.
-    snprintf(key, sizeof(key), "%-12s %08X %-6s %08X<%08X<%08X", CurrentThreadComm(),
-             GuestThread::GetCurrentThreadId(), kindName[kind], lr, lr2, lr3);
+    snprintf(key, sizeof(key), "%-12s %08X %-6s %s<%s<%s", CurrentThreadComm(),
+             GuestThread::GetCurrentThreadId(), kindName[kind],
+             CZ_CALLER_LR_TEXT_VALUE(lr), CZ_CALLER_LR_TEXT_VALUE(lr2),
+             CZ_CALLER_LR_TEXT_VALUE(lr3));
     std::lock_guard lk(g_waitCallerMutex);
     auto& r = g_waitCallers[key];
     r.ns += ns;
@@ -391,6 +398,7 @@ uint32_t GuestThread::Run(const GuestThreadParams& params)
     bool terminated = false;
     try
     {
+        CZ_RESET_CALLER_LR(ctx.ppcContext);
         func(ctx.ppcContext, g_memory.base);
     }
     catch (const GuestThreadExit&)

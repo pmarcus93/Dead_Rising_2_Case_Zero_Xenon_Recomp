@@ -47,6 +47,7 @@
 // independently on the same binary, which is what makes either one measurable.
 #include "audio.h"
 #include "../cpu/thread_budget.h"
+#include "../cpu/caller_lr.h"
 
 #include <atomic>
 #include <chrono>
@@ -1322,6 +1323,7 @@ void RenderDriverPump()
 
         // The cell, not the context — see the note above the declaration.
         threadContext.ppcContext.r3.u64 = g_clientContextCell;
+        CZ_RESET_CALLER_LR(threadContext.ppcContext);
         try
         {
             func(threadContext.ppcContext, base);

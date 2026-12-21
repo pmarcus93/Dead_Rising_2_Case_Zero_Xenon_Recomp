@@ -62,6 +62,7 @@
 #include <ppc_context.h>
 
 #include "coop_objects.h"
+#include "../cpu/caller_lr.h"
 
 #include "memory.h"
 
@@ -140,18 +141,18 @@ void PrintRecord(uint8_t* base, uint32_t clothing, uint32_t part)
 PPC_FUNC(sub_821B5880)
 {
     if (Enabled())
-        fprintf(stderr, "[outfit] SetOutfit player %u -> row %d (%s) r6=%u r7=%u lr %08X\n",
+        fprintf(stderr, "[outfit] SetOutfit player %u -> row %d (%s) r6=%u r7=%u lr %s\n",
                 ctx.r4.u32, int32_t(ctx.r5.u32), OutfitName(base, int32_t(ctx.r5.u32)),
-                ctx.r6.u32 & 0xFF, ctx.r7.u32 & 0xFF, uint32_t(ctx.lr));
+                ctx.r6.u32 & 0xFF, ctx.r7.u32 & 0xFF, CZ_CALLER_LR_TEXT(ctx));
     __imp__sub_821B5880(ctx, base);
 }
 
 PPC_FUNC(sub_821B58D8)
 {
     if (Enabled())
-        fprintf(stderr, "[outfit] SetOutfitPart player %u row %d (%s) part %d lr %08X\n",
+        fprintf(stderr, "[outfit] SetOutfitPart player %u row %d (%s) part %d lr %s\n",
                 ctx.r4.u32, int32_t(ctx.r5.u32), OutfitName(base, int32_t(ctx.r5.u32)),
-                int32_t(ctx.r6.u32), uint32_t(ctx.lr));
+                int32_t(ctx.r6.u32), CZ_CALLER_LR_TEXT(ctx));
     __imp__sub_821B58D8(ctx, base);
 }
 
@@ -160,8 +161,8 @@ PPC_FUNC(sub_821B5650)
     if (Enabled())
     {
         const int idx = int32_t(PPC_LOAD_U32(kLastOutfitIdx));
-        fprintf(stderr, "[outfit] ApplyRow player %u row %d (%s) r5=%u lr %08X\n",
-                ctx.r4.u32, idx, OutfitName(base, idx), ctx.r5.u32 & 0xFF, uint32_t(ctx.lr));
+        fprintf(stderr, "[outfit] ApplyRow player %u row %d (%s) r5=%u lr %s\n",
+                ctx.r4.u32, idx, OutfitName(base, idx), ctx.r5.u32 & 0xFF, CZ_CALLER_LR_TEXT(ctx));
     }
     __imp__sub_821B5650(ctx, base);
 }
@@ -170,9 +171,9 @@ PPC_FUNC(sub_8238C6F8)
 {
     const uint32_t clothing = ctx.r3.u32, part = ctx.r4.u32;
     if (Enabled())
-        fprintf(stderr, "[outfit] SetPart clothing %08X part %u '%s' tag %d lr %08X\n",
+        fprintf(stderr, "[outfit] SetPart clothing %08X part %u '%s' tag %d lr %s\n",
                 clothing, part, GuestStr(base, ctx.r5.u32), int32_t(ctx.r6.u32),
-                uint32_t(ctx.lr));
+                CZ_CALLER_LR_TEXT(ctx));
     __imp__sub_8238C6F8(ctx, base);
     if (Enabled() && part < 7)
         PrintRecord(base, clothing, part);
@@ -182,8 +183,8 @@ PPC_FUNC(sub_82371978)
 {
     const uint32_t clothing = ctx.r3.u32, part = ctx.r4.u32;
     if (Enabled())
-        fprintf(stderr, "[outfit] CoopSetPart clothing %08X part %u '%s' lr %08X\n",
-                clothing, part, GuestStr(base, ctx.r5.u32), uint32_t(ctx.lr));
+        fprintf(stderr, "[outfit] CoopSetPart clothing %08X part %u '%s' lr %s\n",
+                clothing, part, GuestStr(base, ctx.r5.u32), CZ_CALLER_LR_TEXT(ctx));
     // The name is empty when the sender had no outfit (a save-less joiner): the
     // host-side half of the default-outfit rule (coop_outfit_default.cpp).
     const char* name = GuestStr(base, ctx.r5.u32);
@@ -202,17 +203,17 @@ PPC_FUNC(sub_82371978)
 PPC_FUNC(sub_82371B88)
 {
     if (Enabled())
-        fprintf(stderr, "[outfit] Attach clothing %08X part %u '%s' model %08X x %08X lr %08X\n",
+        fprintf(stderr, "[outfit] Attach clothing %08X part %u '%s' model %08X x %08X lr %s\n",
                 ctx.r3.u32, ctx.r4.u32, SsoStr(base, ctx.r5.u32), ctx.r6.u32, ctx.r7.u32,
-                uint32_t(ctx.lr));
+                CZ_CALLER_LR_TEXT(ctx));
     __imp__sub_82371B88(ctx, base);
 }
 
 PPC_FUNC(sub_8254BB70)
 {
     if (Enabled())
-        fprintf(stderr, "[outfit] DressBoth: player 0 -> row 0, player 1 -> row 16 (%s) lr %08X\n",
-                OutfitName(base, 16), uint32_t(ctx.lr));
+        fprintf(stderr, "[outfit] DressBoth: player 0 -> row 0, player 1 -> row 16 (%s) lr %s\n",
+                OutfitName(base, 16), CZ_CALLER_LR_TEXT(ctx));
     __imp__sub_8254BB70(ctx, base);
 }
 
@@ -222,10 +223,10 @@ PPC_FUNC(sub_82167318)
     __imp__sub_82167318(ctx, base);
     // Only the receiver's call (0x82570FC8) is interesting; sub_821B4D80 asks
     // it for every row of the db in a loop, with a different second argument.
-    if (Enabled() && uint32_t(ctx.lr) == 0x82570FCC)
+    if (Enabled() && CZ_CALLER_LR_AVAILABLE && CZ_CALLER_LR_VALUE(ctx) == 0x82570FCC)
     {
-        fprintf(stderr, "[outfit] IsWearing entry %08X player %08X -> %u lr %08X\n",
-                entry, player, ctx.r3.u32 & 0xFF, uint32_t(ctx.lr));
+        fprintf(stderr, "[outfit] IsWearing entry %08X player %08X -> %u lr %s\n",
+                entry, player, ctx.r3.u32 & 0xFF, CZ_CALLER_LR_TEXT(ctx));
         for (uint32_t i = 0; i < 7 && entry; ++i)
             fprintf(stderr, "[outfit]     entry piece %u: hash %08X '%s'\n", i,
                     PPC_LOAD_U32(entry + i * 4), SsoStr(base, entry + 0x1C + i * 0x24));
@@ -260,15 +261,15 @@ PPC_FUNC(sub_82165710)
     const uint32_t out = ctx.r6.u32;
     __imp__sub_82165710(ctx, base);
     if (Enabled())
-        fprintf(stderr, "[outfit] PieceFile part %u -> '%s' lr %08X\n", ctx.r5.u32,
-                GuestStr(base, out), uint32_t(ctx.lr));
+        fprintf(stderr, "[outfit] PieceFile part %u -> '%s' lr %s\n", ctx.r5.u32,
+                GuestStr(base, out), CZ_CALLER_LR_TEXT(ctx));
 }
 
 // (texMgr, name, buf, 3, size|flags, 0) -> texture, 0 on failure
 PPC_FUNC(sub_827B87C0)
 {
     const uint32_t name = ctx.r4.u32, size = ctx.r7.u32;
-    const bool trace = Enabled() && uint32_t(ctx.lr) == 0x8222722C;
+    const bool trace = Enabled() && CZ_CALLER_LR_AVAILABLE && CZ_CALLER_LR_VALUE(ctx) == 0x8222722C;
     __imp__sub_827B87C0(ctx, base);
     if (trace)
         fprintf(stderr, "[outfit] TexCreate '%s' size %u (%08X) -> %08X\n",
@@ -279,7 +280,7 @@ PPC_FUNC(sub_827B87C0)
 PPC_FUNC(sub_827C9708)
 {
     const uint32_t name = ctx.r4.u32, size = ctx.r7.u32;
-    const bool trace = Enabled() && uint32_t(ctx.lr) == 0x822272EC;
+    const bool trace = Enabled() && CZ_CALLER_LR_AVAILABLE && CZ_CALLER_LR_VALUE(ctx) == 0x822272EC;
     __imp__sub_827C9708(ctx, base);
     if (trace)
         fprintf(stderr, "[outfit] ModelCreate '%s' size %u -> %08X\n",
@@ -321,6 +322,6 @@ PPC_FUNC(sub_82165D00)
 PPC_FUNC(sub_821B4F60)
 {
     if (Enabled())
-        fprintf(stderr, "[outfit] AllocRecords player %u lr %08X\n", ctx.r4.u32, uint32_t(ctx.lr));
+        fprintf(stderr, "[outfit] AllocRecords player %u lr %s\n", ctx.r4.u32, CZ_CALLER_LR_TEXT(ctx));
     __imp__sub_821B4F60(ctx, base);
 }

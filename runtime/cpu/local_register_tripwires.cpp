@@ -22,17 +22,18 @@
 #include <cstdio>
 
 #include "ppc_recomp_shared.h"
+#include "caller_lr.h"
 
 namespace
 {
-void Tripwire(const char* name, std::atomic<int>& hits, uint64_t lr)
+void Tripwire(const char* name, std::atomic<int>& hits, PPCContext& ctx)
 {
     if (hits.fetch_add(1, std::memory_order_relaxed) < 4)
         fprintf(stderr,
-                "[local-reg TRIPWIRE] %s ENTERED (lr=%08X): accepted as unreachable in "
+                "[local-reg TRIPWIRE] %s ENTERED (lr=%s): accepted as unreachable in "
                 "config/local_register_accepted.txt, and with register locals it reads "
                 "registers its caller set. Report this line.\n",
-                name, uint32_t(lr));
+                name, CZ_CALLER_LR_TEXT(ctx));
 }
 } // namespace
 
@@ -41,7 +42,7 @@ void Tripwire(const char* name, std::atomic<int>& hits, uint64_t lr)
     PPC_FUNC(sub_##addr)                                                               \
     {                                                                                  \
         static std::atomic<int> hits{ 0 };                                             \
-        Tripwire("sub_" #addr, hits, ctx.lr);                                          \
+        Tripwire("sub_" #addr, hits, ctx);                                             \
         __imp__sub_##addr(ctx, base);                                                  \
     }
 

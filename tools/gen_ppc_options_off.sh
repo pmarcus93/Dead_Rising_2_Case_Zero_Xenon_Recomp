@@ -19,11 +19,11 @@ mkdir -p "$OUT"
 CFG="$REPO/config/.CaseZero_options_off.toml"
 trap 'rm -f "$CFG"' EXIT
 sed -E \
-    -e 's/^(skip_msr|ctr_as_local|xer_as_local|reserved_as_local|cr_as_local|non_argument_as_local|non_volatile_as_local) = true/\1 = false/' \
+    -e 's/^(skip_lr|skip_msr|ctr_as_local|xer_as_local|reserved_as_local|cr_as_local|non_argument_as_local|non_volatile_as_local) = true/\1 = false/' \
     -e '/^local_sync_file_path/d' \
     -e "s#^out_directory_path = .*#out_directory_path = \"$OUT\"#" \
     "$REPO/config/CaseZero.toml" > "$CFG"
-if grep -qE '_as_local = true|^skip_msr = true' "$CFG"; then
+if grep -qE '_as_local = true|^skip_msr = true|^skip_lr = true' "$CFG"; then
     echo "an option is still on in $CFG" >&2; exit 1
 fi
 (cd "$REPO/config" && "$RECOMP" "$(basename "$CFG")" "$CTX" > "$OUT/recomp.log" 2>&1)

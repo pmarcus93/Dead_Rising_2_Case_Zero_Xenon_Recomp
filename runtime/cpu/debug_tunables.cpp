@@ -92,6 +92,7 @@
 #include <sys/stat.h>
 #include <string>
 #include <vector>
+#include "caller_lr.h"
 
 #include "../kernel/memory.h"
 #include "../kernel/heap.h"
@@ -532,6 +533,7 @@ static bool SetAutoChuckState(PPCContext& ctx, uint8_t* base, uint32_t state,
         PPC_STORE_U8(0x82A586DB, 1);
         ctx.r3.u64 = autoChuck;
         const uint32_t method = PPC_LOAD_U32(PPC_LOAD_U32(autoChuck) + 0x14);
+        CZ_RESET_CALLER_LR(ctx);
         PPC_CALL_INDIRECT_FUNC(method);
     }
     PPC_STORE_U32(autoChuck + 0x70, state);
@@ -1248,6 +1250,7 @@ static void CallGuestAt(PPCContext& ctx, uint8_t* base, uint32_t addr)
     // Straight through the dispatch table. This used to stage the target in ctx.ctr
     // as a guest bctrl would; under ctr_as_local that field does not exist, and no
     // callee may read ctr on entry anyway (tools/find_local_register_hazards.py).
+    CZ_RESET_CALLER_LR(ctx);
     PPC_CALL_INDIRECT_FUNC(addr);
 }
 
@@ -2138,6 +2141,7 @@ void DebugTunables_PumpDebugMenu(PPCContext& ctx, uint8_t* base)
             fprintf(stderr, "[debug] menu action '%s' -> callback %08X\n",
                     label, callback);
             ctx.r3.u64 = 1;
+            CZ_RESET_CALLER_LR(ctx);
             PPC_CALL_INDIRECT_FUNC(callback);
         }
     }
@@ -2881,7 +2885,7 @@ PPC_FUNC(sub_82189B00)
     static std::atomic<uint32_t> sequence{0};
     const bool capture = getenv("CZ_ZOMBIE_CAPTURE") != nullptr;
     const uint32_t id = capture ? sequence.fetch_add(1) : 0;
-    const uint32_t caller = static_cast<uint32_t>(ctx.lr);
+    const uint32_t caller = CZ_CALLER_LR_VALUE(ctx);
     const uint32_t factory = ctx.r3.u32;
     const uint32_t descriptor = ctx.r4.u32;
     const uint32_t source = ctx.r5.u32;
@@ -2996,9 +3000,9 @@ PPC_FUNC(sub_82189B00)
 
     if (capture && id < 512)
     {
-        fprintf(stderr, "[zcap %03u] lr=%08X r13=%08X factory=%08X desc=%08X "
+        fprintf(stderr, "[zcap %03u] lr=%s r13=%08X factory=%08X desc=%08X "
                         "source=%08X:%u '%s' result=%08X words=",
-                id, caller, ctx.r13.u32, factory, descriptor, source, line,
+                id, CZ_CALLER_LR_TEXT_VALUE(caller), ctx.r13.u32, factory, descriptor, source, line,
                 sourceText, ctx.r3.u32);
         for (uint32_t word : words)
             fprintf(stderr, "%08X,", word);

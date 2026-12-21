@@ -61,6 +61,7 @@ extern "C" PPC_FUNC(__imp__sub_825C2E20);
 extern "C" PPC_FUNC(__imp__sub_825C61B0);
 
 #include "coop_objects.h"
+#include "../cpu/caller_lr.h"
 
 namespace coop
 {
@@ -86,6 +87,7 @@ bool GuestCall(PPCContext& call, uint8_t* base, uint32_t fn, const char* what)
                 what, fn);
         return false;
     }
+    CZ_RESET_CALLER_LR(call);
     f(call, base);
     return true;
 }
@@ -365,8 +367,8 @@ PPC_FUNC(sub_824C0668)
 PPC_FUNC(sub_825C2E20)
 {
     if (HostRequested())
-        fprintf(stderr, "[coop] online %08X SetActiveUser(%u) (was %u) from lr %08X\n",
-                ctx.r3.u32, ctx.r4.u32, LoadU32(base, ctx.r3.u32 + 0x5C), uint32_t(ctx.lr));
+        fprintf(stderr, "[coop] online %08X SetActiveUser(%u) (was %u) from lr %s\n",
+                ctx.r3.u32, ctx.r4.u32, LoadU32(base, ctx.r3.u32 + 0x5C), CZ_CALLER_LR_TEXT(ctx));
     __imp__sub_825C2E20(ctx, base);
 }
 

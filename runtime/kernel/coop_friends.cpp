@@ -64,6 +64,7 @@
 #include <ppc_context.h>
 
 #include "coop_objects.h"
+#include "../cpu/caller_lr.h"
 #include "xlive_session.h"
 
 #include <xlive/client.h>
@@ -298,11 +299,11 @@ PPC_FUNC(sub_825CD500)
     const uint32_t go = ctx.r4.u32, arg5 = ctx.r5.u32;
     const uint64_t xnkid = ctx.r6.u64, xuid = ctx.r7.u64;
     const uint32_t stateWord = PPC_LOAD_U32(session + 0x110);
-    const uint32_t lr = uint32_t(ctx.lr);
+    const uint32_t lr = CZ_CALLER_LR_VALUE(ctx);
     __imp__sub_825CD500(ctx, base);
-    fprintf(stderr, "[coop] session search-by-id (from %08X): go=%u arg5=%08X friend=%016llX self=%016llX "
+    fprintf(stderr, "[coop] session search-by-id (from %s): go=%u arg5=%08X friend=%016llX self=%016llX "
                     "(+0x110 was %08X) -> %u%s\n",
-            lr, go, arg5, (unsigned long long)xnkid, (unsigned long long)xuid, stateWord, ctx.r3.u32,
+            CZ_CALLER_LR_TEXT_VALUE(lr), go, arg5, (unsigned long long)xnkid, (unsigned long long)xuid, stateWord, ctx.r3.u32,
             stateWord ? " REFUSED: \"MM Session is unclear\"" : "");
 }
 

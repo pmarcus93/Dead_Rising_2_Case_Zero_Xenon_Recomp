@@ -46,6 +46,7 @@
 #include "pm4.h"
 #include "d3d_draw.h"
 #include "../cpu/chain_stats.h"
+#include "../cpu/caller_lr.h"
 #include "../cpu/fence_probe.h"
 #include "../host/window.h"
 
@@ -230,7 +231,7 @@ void BinMaskNote(PPCContext& ctx)
     static std::atomic<uint64_t> calls{ 0 };
 
     const uint32_t mask = ctx.r4.u32;
-    const uint32_t lr = uint32_t(ctx.lr);
+    const uint32_t lr = CZ_CALLER_LR_VALUE(ctx);
     {
         std::lock_guard<std::mutex> lock(mutex);
         size_t i = 0;
@@ -263,8 +264,9 @@ void BinMaskNote(PPCContext& ctx)
         fprintf(stderr, "[binmask] after %llu calls (overflow=%llu):\n",
                 (unsigned long long)n, (unsigned long long)overflow.load());
         for (size_t i = 0; i < kSites && sites[i].used; i++)
-            fprintf(stderr, "[binmask]   mask=%08X from lr=%08X  x%llu\n",
-                    sites[i].mask, sites[i].lr, (unsigned long long)sites[i].count);
+            fprintf(stderr, "[binmask]   mask=%08X from lr=%s  x%llu\n",
+                    sites[i].mask, CZ_CALLER_LR_TEXT_VALUE(sites[i].lr),
+                    (unsigned long long)sites[i].count);
     }
 }
 

@@ -1,0 +1,330 @@
+From c983a20295cfb83b7048cf7d02c74ff7cb7dfae2 Mon Sep 17 00:00:00 2001
+From: Marcus Pereira <6492177+pmarcus93@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 15:12:55 -0300
+Subject: [PATCH] skip_lr: keep caller identity for a configured set of hook
+ targets
+
+skip_lr suppresses every ctx.lr write (b/bl/bctrl and mflr/mtlr), which is
+right for guest semantics because the recompiled C++ returns directly, but
+port hooks that identify their call site by reading the caller's LR on entry
+need that value at a small set of targets.
+
+Add caller_lr_file_path (a TOML list of function addresses) and, when skip_lr
+is also on, emit `ctx.lr = return_address` only at:
+
+  * direct `bl` calls whose target is in the configured set or its closure
+    over tail branches (b / conditional / bdnz out of function and generated
+    fall-through into the next function);
+  * every indirect call (`bctrl`), whose target is known only at runtime;
+  * nothing else (mflr/mtlr stay suppressed; tail branches preserve ctx.lr).
+
+Functions containing an indirect tail call (`bctr`/`bnectr`) are seeded into
+the set so their callers record the return address they preserve. Untracked
+direct calls write nothing, and host-side guest-call trampolines clear the
+field, so an untracked call cannot expose a stale tracked value.
+
+PPCContext keeps `lr` when PPC_CONFIG_CALLER_LR is emitted (skip_lr plus a
+caller_lr list), so existing hook code that reads ctx.lr compiles and sees an
+exact value for tracked targets. Without the list, skip_lr behaves as before.
+
+Prediction, checked: on Case Zero the configured set is 8 behavioural hook
+targets; with 745 indirect-tail seeds and the tail-branch closure the tracked
+set is 781 functions (3,783 direct call sites get ctx.lr); all 30,248 bctrl
+sites keep it; 111,548 direct calls drop it. tools/verify_caller_lr.py checks
+the generated ppc/ and all ten behavioural call-site return addresses; the
+runtime CZ_CALLER_LR_SELFTEST=1 exercises the real hooks.
+---
+ XenonRecomp/recompiler.cpp        | 164 +++++++++++++++++++++++++++++-
+ XenonRecomp/recompiler.h          |  10 ++
+ XenonRecomp/recompiler_config.cpp |  19 ++++
+ XenonRecomp/recompiler_config.h   |   2 +
+ XenonUtils/ppc_context.h          |   6 +-
+ 5 files changed, 197 insertions(+), 4 deletions(-)
+
+diff --git a/XenonRecomp/recompiler.cpp b/XenonRecomp/recompiler.cpp
+index 6525506..e5b8b01 100644
+--- a/XenonRecomp/recompiler.cpp
++++ b/XenonRecomp/recompiler.cpp
+@@ -257,6 +257,156 @@ void Recompiler::Analyse()
+ 
+     std::sort(functions.begin(), functions.end(), [](auto& lhs, auto& rhs) { return lhs.base < rhs.base; });
+ 
++    ComputeCallerLrTracked();
++}
++
++// CALLER LR UNDER skip_lr.
++//
++// skip_lr stops writing ctx.lr on every call. A few port hooks still identify their
++// call site by reading ctx.lr on entry, so when caller_lr_file_path is set we write
++// ctx.lr only at:
++//   * every direct call (bl) whose target is in callerLrTracked;
++//   * every indirect call (bctrl), because its target is only known at runtime;
++//   * and nothing else (mflr/mtlr stay suppressed; tail branches preserve ctx.lr).
++// A function that tail-branches into a tracked target would otherwise see a stale ctx.lr
++// from its caller, whose direct call was not recorded. So the tracked set is closed over
++// all tail-branch edges (b/conditional/bdnz out of function, and generated fall-through
++// into the next function). A function with an indirect tail call (bctr/bnectr, target
++// unknown) is seeded into the set so its callers record ctx.lr for whatever it transfers
++// to. Untracked direct calls never write ctx.lr, so an untracked call cannot expose a
++// stale tracked value at a tracked target.
++void Recompiler::ComputeCallerLrTracked()
++{
++    callerLrTracked = config.callerLrTargets;
++    if (!CallerLrActive())
++        return;
++
++    auto operandTarget = [](const ppc_insn& insn, size_t index) -> uint32_t
++        {
++            return index < 8 ? insn.operands[index] : 0u;
++        };
++
++    struct TailInfo
++    {
++        uint32_t function = 0;
++        std::vector<uint32_t> targets;
++        bool indirectTail = false;
++    };
++    std::vector<TailInfo> tails;
++    tails.reserve(functions.size());
++
++    size_t indirectSeeds = 0;
++    for (const auto& fn : functions)
++    {
++        const uint32_t begin = uint32_t(fn.base);
++        const uint32_t end = uint32_t(fn.base + fn.size);
++        const auto* data = reinterpret_cast<const uint32_t*>(image.Find(fn.base));
++        TailInfo info;
++        info.function = begin;
++
++        uint32_t lastId = 0;
++        uint32_t lastAddress = 0;
++        bool anyDecoded = false;
++        bool lastTrapAlways = false;
++
++        for (uint32_t addr = begin; addr < end; addr += 4, ++data)
++        {
++            ppc_insn insn{};
++            ppc::Disassemble(data, 4, addr, insn);
++            if (insn.opcode == nullptr)
++                continue;
++
++            const uint32_t id = insn.opcode->id;
++            auto outside = [&](uint32_t target) { return target < begin || target >= end; };
++            switch (id)
++            {
++            case PPC_INST_B:
++                if (outside(operandTarget(insn, 0)))
++                    info.targets.push_back(operandTarget(insn, 0));
++                break;
++            case PPC_INST_BEQ:
++            case PPC_INST_BGE:
++            case PPC_INST_BGT:
++            case PPC_INST_BLE:
++            case PPC_INST_BLT:
++            case PPC_INST_BNE:
++                if (outside(operandTarget(insn, 1)))
++                    info.targets.push_back(operandTarget(insn, 1));
++                break;
++            case PPC_INST_BDZ:
++            case PPC_INST_BDNZ:
++                if (outside(operandTarget(insn, 0)))
++                    info.targets.push_back(operandTarget(insn, 0));
++                break;
++            case PPC_INST_BDNZF:
++            case PPC_INST_BDNZT:
++            case PPC_INST_BDZF:
++            case PPC_INST_BDZT:
++                if (outside(operandTarget(insn, 1)))
++                    info.targets.push_back(operandTarget(insn, 1));
++                break;
++            case PPC_INST_BCTR:
++                if (config.switchTables.find(addr) == config.switchTables.end())
++                    info.indirectTail = true;
++                break;
++            case PPC_INST_BNECTR:
++                info.indirectTail = true;
++                break;
++            default:
++                break;
++            }
++
++            lastId = id;
++            lastTrapAlways = id == PPC_INST_TWI && insn.operands[0] == 31;
++            lastAddress = addr;
++            anyDecoded = true;
++        }
++
++        // Same fall-through rule as Recompile(const Function&): a non-returning tail
++        // branch into the next function preserves ctx.lr.
++        if (anyDecoded && !lastTrapAlways && lastId != PPC_INST_B && lastId != PPC_INST_BCTR &&
++            lastId != PPC_INST_BLR)
++        {
++            const uint32_t next = lastAddress + 4;
++            auto nextSymbol = image.symbols.find(next);
++            if (next == end && nextSymbol != image.symbols.end() &&
++                nextSymbol->address == next && nextSymbol->type == Symbol_Function)
++            {
++                info.targets.push_back(next);
++            }
++        }
++
++        if (info.indirectTail)
++        {
++            callerLrTracked.insert(begin);
++            ++indirectSeeds;
++        }
++        if (!info.targets.empty())
++            tails.push_back(std::move(info));
++    }
++
++    bool changed = true;
++    while (changed)
++    {
++        changed = false;
++        for (const auto& info : tails)
++        {
++            if (callerLrTracked.find(info.function) != callerLrTracked.end())
++                continue;
++            for (uint32_t target : info.targets)
++            {
++                if (callerLrTracked.find(target) != callerLrTracked.end())
++                {
++                    callerLrTracked.insert(info.function);
++                    changed = true;
++                    break;
++                }
++            }
++        }
++    }
++
++    fmt::println("caller_lr: {} configured target(s), {} indirect-tail seed(s), {} function(s) tracked after tail-branch closure",
++                 config.callerLrTargets.size(), indirectSeeds, callerLrTracked.size());
+ }
+ 
+ bool Recompiler::Recompile(
+@@ -737,7 +887,10 @@ bool Recompiler::Recompile(
+         break;
+ 
+     case PPC_INST_BCTRL:
+-        if (!config.skipLr)
++        // Under skip_lr an indirect call's target is only known at runtime; keep the
++        // return address for the tracked hook targets a bctrl may reach (see
++        // ComputeCallerLrTracked).
++        if (!config.skipLr || CallerLrActive())
+             println("\tctx.lr = 0x{:X};", base + 4);
+         println("\tPPC_CALL_INDIRECT_FUNC({}.u32);", ctr());
+         csrState = CSRState::Unknown; // the call could change it
+@@ -801,7 +954,10 @@ bool Recompiler::Recompile(
+         break;
+ 
+     case PPC_INST_BL:
+-        if (!config.skipLr)
++        // Under skip_lr only a direct call whose target (or tail-call closure target)
++        // reads caller LR gets the store. See ComputeCallerLrTracked.
++        if (!config.skipLr ||
++            (CallerLrActive() && callerLrTracked.find(uint32_t(insn.operands[0])) != callerLrTracked.end()))
+             println("\tctx.lr = 0x{:X};", base + 4);
+         printFunctionCall(insn.operands[0]);
+         csrState = CSRState::Unknown; // the call could change it
+@@ -3082,7 +3238,9 @@ void Recompiler::Recompile(const std::filesystem::path& headerFilePath)
+         println("#define PPC_CONFIG_H_INCLUDED\n");
+ 
+         if (config.skipLr)
+-            println("#define PPC_CONFIG_SKIP_LR");      
++            println("#define PPC_CONFIG_SKIP_LR");
++        if (CallerLrActive())
++            println("#define PPC_CONFIG_CALLER_LR");
+         if (config.ctrAsLocalVariable)
+             println("#define PPC_CONFIG_CTR_AS_LOCAL");      
+         if (config.xerAsLocalVariable)
+diff --git a/XenonRecomp/recompiler.h b/XenonRecomp/recompiler.h
+index cd9daab..7f91722 100644
+--- a/XenonRecomp/recompiler.h
++++ b/XenonRecomp/recompiler.h
+@@ -34,6 +34,16 @@ struct Recompiler
+     std::string out;
+     size_t cppFileIndex = 0;
+     RecompilerConfig config;
++    // Targets from caller_lr_file_path plus every function that can reach one through
++    // tail branches (and indirect tail calls, whose target is not statically known).
++    std::unordered_set<uint32_t> callerLrTracked;
++
++    bool CallerLrActive() const
++    {
++        return config.skipLr && !config.callerLrFilePath.empty();
++    }
++
++    void ComputeCallerLrTracked();
+ 
+     bool LoadConfig(const std::string_view& configFilePath);
+ 
+diff --git a/XenonRecomp/recompiler_config.cpp b/XenonRecomp/recompiler_config.cpp
+index a827ac0..0bfb133 100644
+--- a/XenonRecomp/recompiler_config.cpp
++++ b/XenonRecomp/recompiler_config.cpp
+@@ -18,6 +18,7 @@ void RecompilerConfig::Load(const std::string_view& configFilePath)
+         outDirectoryPath = main["out_directory_path"].value_or<std::string>("");
+         switchTableFilePath = main["switch_table_file_path"].value_or<std::string>("");
+         localSyncFilePath = main["local_sync_file_path"].value_or<std::string>("");
++        callerLrFilePath = main["caller_lr_file_path"].value_or<std::string>("");
+ 
+         skipLr = main["skip_lr"].value_or(false);
+         skipMsr = main["skip_msr"].value_or(false);
+@@ -125,6 +126,24 @@ void RecompilerConfig::Load(const std::string_view& configFilePath)
+             }
+         }
+ 
++        if (!callerLrFilePath.empty())
++        {
++            toml::table callerLrToml = toml::parse_file(directoryPath + callerLrFilePath)
++#if !TOML_EXCEPTIONS
++                .table()
++#endif
++                ;
++            if (auto targetArray = callerLrToml["caller_lr"].as_array())
++            {
++                for (auto& entry : *targetArray)
++                {
++                    auto& table = *entry.as_table();
++                    uint32_t address = *table["address"].value<uint32_t>();
++                    callerLrTargets.insert(address);
++                }
++            }
++        }
++
+         if (!switchTableFilePath.empty())
+         {
+             toml::table switchToml = toml::parse_file(directoryPath + switchTableFilePath)
+diff --git a/XenonRecomp/recompiler_config.h b/XenonRecomp/recompiler_config.h
+index bc5c4b9..2c972ea 100644
+--- a/XenonRecomp/recompiler_config.h
++++ b/XenonRecomp/recompiler_config.h
+@@ -64,6 +64,8 @@ struct RecompilerConfig
+     std::unordered_map<uint32_t, RecompilerSwitchTable> switchTables;
+     std::string localSyncFilePath;
+     std::unordered_map<uint32_t, RecompilerLocalSync> localSync;
++    std::string callerLrFilePath;
++    std::unordered_set<uint32_t> callerLrTargets;
+     bool skipLr = false;
+     bool ctrAsLocalVariable = false;
+     bool xerAsLocalVariable = false;
+diff --git a/XenonUtils/ppc_context.h b/XenonUtils/ppc_context.h
+index 8caa332..d08c254 100644
+--- a/XenonUtils/ppc_context.h
++++ b/XenonUtils/ppc_context.h
+@@ -425,7 +425,11 @@ struct alignas(0x40) PPCContext
+     PPCRegister r31;
+ #endif
+ 
+-#ifndef PPC_CONFIG_SKIP_LR
++// skip_lr removes the guest's LR register, but a caller_lr list keeps this field as
++// the recompiler's caller-identity channel: written only before indirect calls and
++// before direct calls to the tracked targets + their tail-call closure. Ports that
++// use it must set caller_lr_file_path in the recompiler config.
++#if !defined(PPC_CONFIG_SKIP_LR) || defined(PPC_CONFIG_CALLER_LR)
+     uint64_t lr;
+ #endif
+ #ifndef PPC_CONFIG_CTR_AS_LOCAL
+-- 
+2.56.1.windows.2
+

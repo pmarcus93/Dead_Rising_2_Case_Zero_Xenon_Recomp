@@ -105,6 +105,7 @@
 #include "native_kbm.h"
 #include "thread_budget.h"
 #include "ppc_recomp_shared.h"
+#include "caller_lr.h"
 
 extern "C" PPC_FUNC(__imp__sub_828053C8);
 extern "C" PPC_FUNC(__imp__sub_82805510);
@@ -390,6 +391,7 @@ bool GuestCall(PPCContext& ctx, uint8_t* base, uint32_t fnAddr, const char* what
                 what, fnAddr);
         return false;
     }
+    CZ_RESET_CALLER_LR(ctx);
     fn(ctx, base);
     return true;
 }

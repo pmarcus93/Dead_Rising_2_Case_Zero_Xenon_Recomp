@@ -22,7 +22,7 @@ Each moves a group of guest registers into C++ locals (`cr6` instead of `ctx.cr6
 | `skip_msr` | stops emitting mfmsr/mtmsrd | **ON** (step 1) |
 | `non_argument_as_local` | r0, r2, r11, r12, f0, v32-v63 | **ON** (step 2, with local_sync) |
 | `non_volatile_as_local` | r14-r31, f14-f31, v14-v31, v64-v127; also elides the save/restore ladder calls | **ON** (step 2, with local_sync) |
-| `skip_lr` | stops writing LR on every call | off: 63 reads of `ctx.lr` in our hooks identify callers by it |
+| `skip_lr` | stops writing LR on every call | **ON** (step 3, with `caller_lr_file_path`; patch 0018) |
 
 ## The hazard, and the gate: `tools/find_local_register_hazards.py`
 
@@ -183,7 +183,146 @@ Picture: a title-screen boot against the original build, 0 pixel mismatches over
 2,333 frames whose draw list occurs in both. Not run here: the Xenia-capture gates. Not
 built: Linux, Windows. Owed: an operator play session.
 
-## Still off
+## Step 3: `skip_lr`, with a targeted caller-identity channel
 
-`skip_lr`: 63 reads of `ctx.lr` in our hooks identify callers by it. Each would need to
-move to an argument or a mid-asm hook first; it is the last option.
+`skip_lr` removes the LR writes from every `bl`/`bctrl` and suppresses `mflr`/`mtlr`:
+guest functions return through the C++ `return`, not through LR. Turning it on exposed
+two separate dependencies in the runtime: behavioural hooks that identify their call site
+from `ctx.lr` on entry, and diagnostics that print caller addresses (or walk saved-LR
+slots) for humans.
+
+### Audit of the runtime's `ctx.lr` reads (2026-12-21)
+
+The HEAD tree had 93 syntactic references across 22 runtime files (`ctx.lr`, `ctx->lr`,
+`g_ppcContext->lr`, `.lr` in diagnostic map keys and `crash_report`'s pointer). Classified
+one by one:
+
+**Behavioural (8 targets, 10 call sites; every one reads LR on entry):**
+
+| target | hook / gate | call site (return address) | verification |
+|---|---|---|---|
+| `sub_8277F0B8` | `zombie_heap.cpp`: grow the title's Zombie heap block only for `sub_825B7548` | direct `bl` at `0x825B76B8` → `0x825B76BC` | live boot log |
+| `sub_8277DD40` | `zombie_heap.cpp`: grow the heap only for `sub_825B7548` | direct `bl` at `0x825B76D0` → `0x825B76D4` | live boot log |
+| `sub_8246BF48` | `camera_fov.cpp`: game-side FOV substitution only at the roaming camera getter | `bctrl` at `0x8246E318` → `0x8246E31C` | live `fov=10` log (`43 -> 53 deg`) |
+| `sub_82805510` | `native_kbm.cpp`: record the camera object only for the camera update's queries | direct `bl` at `0x8246FA68`/`0x8246FA80` → `0x8246FA6C`/`0x8246FA84` | live `CZ_KBM_CAM_TRACE` log |
+| `sub_82553130` | `coop_outfit_default.cpp`: session predicate is level-start only at `sub_8249D924` | direct `bl` at `0x8249D924` → `0x8249D928` | static generated-call-site check (no local two-instance harness) |
+| `sub_8247B020` | `coop_items.cpp`: bring-item `GetUserPlayer` substitution | direct `bl` at `0x823E744C` → `0x823E7450` | `CZ_CALLER_LR_SELFTEST` real-hook check |
+| `0x829C2734` (`__imp__XamGetSystemVersion`) | `imports.cpp`: return the co-op session version only to the two session wrappers | direct `bl` at `0x825F209C`/`0x825F2218` → `0x825F20A0`/`0x825F221C` | `CZ_CALLER_LR_SELFTEST` |
+| `sub_8255B910` | `online_log.cpp`: arm the joiner-ready default-outfit dress | direct `bl` at `0x8257CE74` → `0x8257CE78` | `CZ_CALLER_LR_SELFTEST` (arms `g_hostDressArmedByReady`) |
+
+The rest were diagnostics or dead code: `coop_call.cpp`, `coop_host.cpp`,
+`coop_friends.cpp`, `coop_outfit.cpp` (trace gates and print lines), the remaining
+`coop_items.cpp` logs/chain/key fields, `pc_options.cpp`, `prop_attach_guard.cpp`,
+`rumble_guest.cpp`, `zombie_parts_trace.cpp`, `d3d_hooks.cpp` (`CZ_BINMASK_PROBE`),
+`guest_probe.cpp`, `debug_tunables.cpp` (the live capture log plus an `if (false)` branch),
+`local_register_tripwires.cpp`, `guest_thread.cpp` (`CZ_WAIT_CALLERS`), `crash_report.cpp`
+(and its saved-LR back-chain walk), `imports.cpp`'s `g_ppcContext->lr` logs and
+`KeBugCheck` backtrace, and `d3d_draw.cpp`'s reserve log. They now go through
+`runtime/cpu/caller_lr.h`: under `PPC_CONFIG_SKIP_LR` they print `n/a` and any value-only
+use is 0, so none can print a stale tracked address as truth. Guest saved-LR stack walks
+also stop honestly (`FormatGuestChain`, `FormatGuestBacktrace`, `WaitCallerRecord`,
+`KeBugCheck`), because `mflr`/`mtlr` suppression leaves those stack slots unwritten.
+
+**The three non-r12 `mflr`s** out of 26,266 (the other 26,263 are the standard
+`mflr r12` / `mtlr r12` save/restore): `sub_8281B350` (`mflr r31` around a call to
+`__imp__RtlUnwind`, then `mtlr r31`), `sub_82991B80` (`mflr r0` saved at `8(r1)` and
+restored on the RtlUnwind path), and `sub_82991EA0` (a setjmp-shaped context save, already
+on `config/local_register_accepted.txt` with a tripwire). The first two are safe:
+`RtlUnwind` is the honest-failure stub in `import_stubs.cpp` that returns normally, and
+the function then returns through C++; the saved LR is not consumed as a value. The
+third is unreachable and remains tripwired. No other guest code reads LR as data.
+
+### XenonRecomp patch 0018: targeted caller identity
+
+`patches/XenonRecomp/0018-skip_lr-keep-caller-identity-for-a-configured-set-of-hoo.patch`
+adds `caller_lr_file_path` (here `config/caller_lr.toml`, the eight behavioural targets
+listed above). With `skip_lr = true` and a caller-LR list, the recompiler:
+
+* emits `ctx.lr = call+4` before a direct `bl` whose target is in the tracked set;
+* emits it before every `bctrl` (target known only at runtime; this is what preserves
+  the virtual FOV getter);
+* closes the tracked set over tail branches (`b`, conditional branches, `bdnz`, and the
+  patch-0016 fall-through into the next function) and seeds it with every function that
+  executes an indirect tail call (`bctr`/`bnectr`), so a tracked function reached by a
+  tail call still sees its caller and an untracked direct call cannot observe a stale
+  tracked value;
+* leaves `mflr`/`mtlr` suppressed and does not write `ctx.lr` on untracked direct calls.
+
+`ppc_context.h` keeps `uint64_t lr` when `PPC_CONFIG_CALLER_LR` is defined (skip_lr plus
+a caller-LR list) so hook code compiles against it; without the list the patch is
+inert/upstream-identical. Host-initiated guest calls (`coop::GuestCall`, pc-options
+`GuestCall`, `CallGuestAt`, APC/timer/audio callbacks, new-thread entry) clear `ctx.lr`
+under skip_lr (`CZ_RESET_CALLER_LR`) because they have no guest return address.
+
+Census after regeneration (from the recompiler log and `tools/verify_caller_lr.py`):
+8 configured targets, 745 indirect-tail seeds, 781 tracked functions after tail closure
+(28 tail-branch ancestors); **3,783 direct `bl` sites keep `ctx.lr`, 30,248 `bctrl` sites
+keep it, 111,548 direct `bl` sites drop it** — 34,031 LR stores remain of the previous
+159,394 (78.6% static sites removed).
+
+### Verification (Windows x64, this fork session)
+
+* `XenonRecomp` rebuilt patched; `ppc/` regenerated with a clean log (0 `ERROR:`,
+  0 `jump outside function`); `config/local_sync.toml` still solved at 219 entries by
+  `tools/find_local_register_hazards.py` on an options-off `ppc/` (CLEAN: 0).
+* `tools/find_unlowered_switches.py`: 0 unlowered dispatches, 0 defects (2 benign
+  frameless thunks); `find_dropped_branches.py`: no dropped branches.
+* `tools/verify_caller_lr.py`: gate OK over all 227 generated TUs and all ten behavioural
+  return addresses.
+* `cz_runtime --smoke`: OK, 58,287 mapping entries; headless DebugJump boot clean (no
+  fault, no tripwire); current player settings via an untouched copy with
+  `CZ_SETTINGS_FILE`.
+* Live behaviour: `[zombieheap]` SW Texture heap and Zombie heap growth lines fire
+  (both `sub_8277F0B8`/`sub_8277DD40` caller gates); `[fovparam] lr=8246E31C` and, with
+  `fov=10`, `[fovgame] game-side fov ACTIVE ... base+10 deg ... -> 53.00 deg`;
+  `[camlook] captured camera object ... (from lr=8246FA6C)`.
+* `CZ_CALLER_LR_SELFTEST=1 CZ_XLIVE_COOP=1 CZ_COOP_ITEM_SYNC=0`: OK — exercises the real
+  `XamGetSystemVersion`, `sub_8255B910` + joiner-ready flag, `sub_8247B020` bring-item
+  substitution, and the host `GuestCall` stale-LR clear. `coop_outfit_default`'s
+  `sub_82553130` gate is verified at its generated call site; no local two-instance
+  co-op harness was available.
+* Picture parity (headless title boot with `CZ_VK_FRAME_STATS`, settings copy with
+  `skip_intro_logos=0`, 1920x1080): 18 draw-list+camera-fingerprint-matched frames had
+  **0 pixelHash mismatches** for base vs new, new async vs sync
+  (`CZ_VK_NO_TEX_WORKERS=1`, `[texasync] ON/OFF` confirmed), and base async vs sync.
+  The shorter DebugJump run's larger animated menu/gameplay draw sets were not used for
+  the pixel claim because the same draw fingerprint recurs at different animation phases
+  (256 of 575 keys had >1 pixelHash within one run).
+* Not run here: macOS/Linux builds, Xenia-capture gates (no captures on this machine),
+  co-op two-instance play test. Owed: those and an idle-machine macOS windowed campaign.
+
+### Measured (step 3 against base, Windows x64)
+
+Both arms were built from the same current runtime source and recompiler options except
+`skip_lr`/`caller_lr_file_path`; the baseline `ppc/` was regenerated with `skip_lr =
+false` (the prebuilt binary in the tree was a stale `fix/windows-pin-few-pcores`
+artifact and was discarded). Windows x64, clang-cl
+Release, 8 physical cores / 12 logical CPUs, headless (`CZ_NO_WINDOW=1`), 1920x1080,
+ZOMBIE/WORLD DETAIL 2.0, VSync/MSAA/FOV off, `CZ_FPS_CAP=500`, same settings file via
+`CZ_SETTINGS_FILE`, `config/part80_crowd_route.seq` + 25 s soak, 145 s per run. Three
+runs an arm alternated A1/B1/A2/B2/A3/B3; each run had 11-12 `[fps]` windows at >= 8,000
+draws (`draws med` 8,560..11,089). Values are the per-run linear fit against draws read at
+10,000 draws (mean +- half-range of the three runs; per-run values in brackets). The
+machine was **not** a clean idle bench: it is a Windows desktop with the user's background
+applications, and the A-arm spread is large (guest Main 7.08..10.15 ms).
+
+| column | base (`skip_lr=false`) | `skip_lr=true` | change |
+|---|---|---|---|
+| binary size | 31,432,704 B | 29,929,472 B | **-1.50 MB (-4.8%)** |
+| guest Main Thread | 8.91 ? 1.54 [7.08, 10.15, 9.51] | 8.71 ? 0.19 [8.47, 8.83, 8.84] | ?0.20 ms mean, inside the base spread; B below A2/A3 by ~0.9-1.1 ms, above the A1 outlier |
+| guest Draw Thread | 5.82 ? 0.83 [4.94, 6.61, 5.91] | 6.05 ? 0.36 [5.61, 6.33, 6.21] | +0.23 ms mean; not the expected drop |
+| `cz-draw` (`pump cpu`) | 17.94 ? 2.35 [15.42, 20.12, 18.27] | 18.48 ? 1.02 [17.19, 19.23, 19.02] | +0.54 ms mean, inside the base spread |
+| Draw Thread fence wait (`guestwait` draw fence) | 15.22 ? 1.46 [13.73, 16.65, 15.26] | 16.05 ? 0.46 [15.48, 16.26, 16.41] | +0.83 ms mean |
+| frame time, median | 19.60 ? 2.15 [17.44, 21.74, 19.61] | 20.30 ? 0.48 [19.67, 20.61, 20.63] | +0.70 ms; wall null/not a win |
+| frame time, p99 | 34.31 ? 2.99 [31.35, 37.34, 34.25] | 37.12 ? 0.38 [37.26, 37.43, 36.67] | +2.81 ms |
+
+Prediction: removing 78.6% of static LR stores should cut guest Main/Draw CPU, while the
+wall remains bound by `cz-draw`/pump and the GPU (so wall should be a null). What this
+campaign establishes: the binary shrinks by 1.50 MB and the guest columns do not regress
+beyond the loaded-desktop spread; `cz-draw` remains ~18 ms and the wall/fence columns move
+with it, not with the LR stores. What it does **not** establish: a clean-machine size for
+the guest saving, because the user's desktop was not idle and one baseline run (A1) was a
+fast outlier (43% spread in guest Main within the base arm). The expected guest saving is
+still owed a clean idle-machine A/B/A (macOS M4 Pro per this file's step 1/2 runbook, or
+Windows/Linux with background load controlled). The wall and p99 are explicitly **not**
+a claimed improvement here.
