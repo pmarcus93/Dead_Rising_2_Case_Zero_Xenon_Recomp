@@ -4817,6 +4817,20 @@ CZ_PUMP_SPLIT=1    **THE TWO-CORE PUMP (item 1).** The pump thread (`cz-pump`) k
                    ALL CLEAN, A5 exit 0, sync validation 0 / poison 30, a 10-min soak.
                    The [fps] line gains `walk cpu N.NN` (the pump thread's CPU/frame);
                    `pump cpu` is the thread that calls DoDraw — cz-draw under the split.
+                   `walk cpu` read -1 on Windows and macOS until 2026-12-21; it now uses
+                   the same per-platform thread clock as `guest main/draw`
+                   (GetThreadTimes, Mach thread_info). Checked on Windows against the
+                   frame trace's walkUs, a wall clock around the same walk: 8.5-8.9 ms
+                   of CPU against 8.1-8.7 ms of wall at the crowd. The macOS branch is
+                   not yet built or run.
+                   WHICH THREAD IS BUSY, UNDER THE SPLIT. `pump cpu` includes
+                   cz-draw's paused spin (up to 16,000 pauses) before it parks, so it
+                   reads near 100% of a core with real idle time inside it. cz-draw's
+                   busy time is the frame minus `didle` below. In CZ_VK_FRAME_TRACE,
+                   walkUs, recordUs (walkUs minus the fence wait) and sleepUs all
+                   describe cz-pump, the WALK: they predate the split. recordUs is not
+                   Vulkan recording, and sleepUs is not the renderer waiting for the
+                   guest. Both were misread that way on 2026-12-21.
                    The wait-any wake's default follows this arm (CZ_WAITANY_WAKE below).
 [split] per frame: ops N draws N stores N irq N logdw N (N runs + N merged) | wspace N
         dempty N irqwait N ms/frame (N us each) | didle N ms/frame | waits unmet N/frame
