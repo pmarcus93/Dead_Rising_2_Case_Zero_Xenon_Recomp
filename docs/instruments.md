@@ -5152,7 +5152,8 @@ CZ_PM4_TILE_ONCE=1        draw the predicated-tiled scene ONCE, at full width, a
                           arms in one process, N swaps each: on a PAUSED scene that is the
                           picture check (same-arm blocks are the null), on the crowd route it is
                           a paired frame-time A/B. `[pm4] tile-once:` prints scenes drawn once,
-                          buffers skipped and `unexpected` (must be 0; one switches it off).
+                          buffers skipped, clear changes (a new area may have one) and
+                          `unexpected` (must be 0; one switches it off).
                           The `draws` column falls by ~43% at the crowd with it on: band by
                           route position or API draws, never by PM4 draws, across its arms.
 CZ_PM4_TILE_ONCE_POISON=1|2|3  break it on purpose: 1 = right tile cleared to depth 0 and

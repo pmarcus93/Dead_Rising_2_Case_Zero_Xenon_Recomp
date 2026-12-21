@@ -55,8 +55,28 @@ the window scissor, so they widen with it. The second run is not walked at all: 
 run and declined every scene: the driver kicks the first run buffer by buffer while it is
 still recording, so at `SELECT 80000003` exactly one buffer is there. Holding the ring for
 the rest would serialize the guest's recording with our drawing. So a scene is committed on
-the title's own rule and checked as the second run arrives; a mismatch is printed as
-`UNEXPECTED` and turns the arm off for the rest of the run.
+the title's own rule and checked as it goes; a mismatch is printed as `UNEXPECTED` and
+turns the arm off for the rest of the run. One scene has been drawn wrong by then.
+
+**What is checked.** The first version compared the second run's buffers and little else, so
+a scene of another shape could have lost part of its right half with `unexpected 0` in the
+log. A review found that; each assumption is now a rule (`TileOnce*` in `gpu/pm4.cpp`, pure
+functions whose `static_assert`s hold the case each must reject):
+
+| in the first run | accepted | otherwise |
+|---|---|---|
+| a scene draw's scissor | reaches past column 640, or ends short of it | ends at 640: the driver cut a scissor of the title's own |
+| a tile rect's scissor | reaches past column 1280 | the copy at the second origin would be clipped |
+| a draw only the second tile runs | its resolve, or its copy of a rect | geometry of the right tile alone |
+| a constant only the second tile sets | window offset and scissor, `RB_COPY_DEST_BASE` | it would have changed how the right tile draws |
+
+All 14 dumped frames pass: 21,377 scene draws at the plain tile scissor, 42 resolves, one
+rect, 127 deferred `SET_CONSTANT`s of those four registers. Each rule was also seen to fire
+in the running game, by a temporary build that handed its call one bad value.
+
+A scene whose clear VALUES change is not a mismatch: only the values its control word uses are
+compared, that one scene keeps the old ones on its right half, and the next uses the new
+ones. Four changes in quick succession do turn the arm off.
 
 ## The picture check
 
@@ -96,6 +116,11 @@ Prediction before the run: 10-12 ms.
 | packet walk | 8.50 | 5.80 | -2.70 |
 | GPU | 5.58 | 4.60 | -0.98 |
 | draws | 8,090 | 4,614 | -43% |
+
+The same laptop at 2560x1080, shadows medium, windowed, with the checks above in place
+(`crowd_bench.py tile-once`, 19 pairs of 120 frames): median 18.01 -> 13.74 ms (-4.28, lower
+in 19 of 19), p99 25.55 -> 19.72, walk 9.01 -> 5.86, GPU 5.78 -> 5.01, 0 unexpected in 5,826
+scenes.
 
 ## Owed
 

@@ -1823,12 +1823,77 @@ inline uint32_t ConsumeFillerRun(Census& cs, const Source& fetch, uint32_t pos,
 // the ring and there is no second run to look ahead at (the first build did look, and
 // declined every scene). Holding the ring until the second run arrives would serialize the
 // guest's recording with our drawing. So the scene is committed on the title's own rule and
-// CHECKED as the second run arrives, buffer by buffer. If it does not match, one frame was
-// drawn wrong: that is reported and the arm turns itself off for the rest of the run. The
-// first tiled scene of a run is always drawn the old way, because nothing has been learned.
+// CHECKED: every draw and skipped packet of the first run against the rules below, then the
+// second run buffer by buffer as it arrives. If it does not match, one frame was drawn
+// wrong: that is reported and the arm turns itself off for the rest of the run. The first
+// tiled scene of a run is always drawn the old way, because nothing has been learned.
 constexpr uint32_t kTile0Select = 0x80000003u, kTile1Select = 0x0000000Cu;
 constexpr uint32_t kTile0Br = 0x02D00280u, kBothBr = 0x02D00500u;
 constexpr uint32_t kTile1Offset = 0x00007D80u;   // PA_SC_WINDOW_OFFSET x = -640
+
+// THE RULES, as pure functions so the static_asserts can show each one rejecting the case it
+// exists for. All 14 dumped frames pass them: 21,377 scene draws at the plain tile scissor,
+// and nothing skipped but 42 resolves, one tile rect and SET_CONSTANTs of four registers.
+constexpr uint32_t ScissorX(uint32_t corner) { return corner & 0x7FFF; }
+
+// A scene draw whose scissor still ends at column 640 was cut there by the driver (a scissor
+// of the title's own, clipped to the tile), and an empty one lies wholly in the other tile.
+// Either way the second run would have drawn more. An edge short of 640 is the title's.
+constexpr bool TileOnceSceneClipped(uint32_t tl, uint32_t br)
+{
+    return ScissorX(br) == ScissorX(kTile0Br) || ScissorX(br) <= ScissorX(tl);
+}
+static_assert(!TileOnceSceneClipped(0, kBothBr) && !TileOnceSceneClipped(0, 0x20002000u));
+static_assert(TileOnceSceneClipped(0, kTile0Br));                     // left unwidened
+static_assert(TileOnceSceneClipped(0x00640064u, 0x02580280u));        // (100,100)-(1200,600)
+static_assert(TileOnceSceneClipped(0x006402BCu, 0x02580280u));        // (700,100)-(1200,600)
+static_assert(!TileOnceSceneClipped(0x00640064u, 0x025801F4u));       // (100,100)-(500,600)
+
+// A tile rect is drawn at both origins, so its scissor has to reach past the second tile.
+constexpr bool TileOnceRectClipped(uint32_t br) { return ScissorX(br) <= ScissorX(kBothBr); }
+static_assert(!TileOnceRectClipped(0x20002000u));
+static_assert(TileOnceRectClipped(kBothBr) && TileOnceRectClipped(0x02D00300u));
+
+// A draw only the second run executes is covered by the widened first run if it is that
+// tile's resolve (EDRAM mode 6) or its copy of a window-coordinate rect (viewport transform
+// off). Anything else is geometry of the right tile alone, which the first run never drew.
+constexpr bool TileOnceSkippedDrawCovered(uint32_t modeControl, uint32_t vteCntl)
+{
+    return (modeControl & 7) == 6 || !(vteCntl & 1);
+}
+static_assert(TileOnceSkippedDrawCovered(6, 0x43F) && TileOnceSkippedDrawCovered(5, 0x300));
+static_assert(!TileOnceSkippedDrawCovered(4, 0x43F));
+
+// A SET_CONSTANT only the second run executes may wait for the end of the scene if it is the
+// tile's window (offset, scissor) or its resolve destination. Any other register would have
+// changed how the right tile draws. `offsetType` is the packet's first body dword.
+constexpr bool TileOnceDeferrable(uint32_t offsetType, uint32_t count)
+{
+    const uint32_t first = 0x2000 + (offsetType & 0x7FF), last = first + count - 1;
+    return ((offsetType >> 16) & 0xFF) == 4 && count &&
+           ((first >= xenos::kPaScWindowOffset && last <= xenos::kPaScWindowScissorBr) ||
+            (first == xenos::kRbCopyDestBase && count == 1));
+}
+static_assert(TileOnceDeferrable(0x00040080u, 3) && TileOnceDeferrable(0x00040319u, 1));
+static_assert(!TileOnceDeferrable(0x00000080u, 3));                   // an ALU constant
+static_assert(!TileOnceDeferrable(0x00040080u, 4) && !TileOnceDeferrable(0x00040319u, 2));
+static_assert(!TileOnceDeferrable(0x00040200u, 1));                   // RB_DEPTHCONTROL
+
+struct TileOnceClear
+{
+    uint32_t control = 0, color = 0, depth = 0;   // RB_COPY_CONTROL and the two clear values
+    // Only what the control word clears counts: 0x100 = colour, 0x200 = depth.
+    constexpr bool Differs(const TileOnceClear& o) const
+    {
+        return ((control ^ o.control) & 0x300) || ((control & 0x100) && color != o.color) ||
+               ((control & 0x200) && depth != o.depth);
+    }
+};
+static_assert(!TileOnceClear{ 0x200, 1, 2 }.Differs({ 0x200, 9, 2 }));
+static_assert(TileOnceClear{ 0x300, 1, 2 }.Differs({ 0x300, 9, 2 }));
+static_assert(TileOnceClear{ 0x300, 1, 2 }.Differs({ 0x300, 1, 9 }));
+static_assert(TileOnceClear{ 0x300, 1, 2 }.Differs({ 0x200, 1, 2 }));
+
 struct TileOnce
 {
     bool active = false, broken = false;
@@ -1838,16 +1903,10 @@ struct TileOnce
     uint32_t next = 0;                   // the second run's position in it
     struct Deferred { uint32_t va, dwords; };
     std::vector<Deferred> deferred;      // SET_CONSTANTs only the second run executes
-    struct Clear
-    {
-        uint32_t control, color, depth;
-        bool operator!=(const Clear& o) const
-        {
-            return control != o.control || color != o.color || depth != o.depth;
-        }
-    };
     bool haveClear = false;
-    Clear clear{}, used{};               // last seen on a tile-0 resolve; issued up front
+    TileOnceClear clear, used;           // last seen on a tile-0 resolve; issued up front
+    uint64_t clearChanges = 0;
+    uint32_t clearHeat = 0;              // +20 a change, -1 a scene without one
     uint64_t engaged = 0, declined = 0, unexpected = 0;
     uint64_t skippedBuffers = 0, twiceRects = 0;
 };
@@ -1895,11 +1954,11 @@ void TileOnceReport()
 {
     const TileOnce& t = g_tileOnce;
     fprintf(stderr, "[pm4] tile-once: %llu scenes drawn once (%llu buffers skipped, %llu "
-                    "tile rects drawn at both origins), %llu drawn per tile, unexpected "
-                    "%llu\n",
+                    "tile rects drawn at both origins), %llu drawn per tile, clear changes "
+                    "%llu, unexpected %llu\n",
             (unsigned long long)t.engaged, (unsigned long long)t.skippedBuffers,
             (unsigned long long)t.twiceRects, (unsigned long long)t.declined,
-            (unsigned long long)t.unexpected);
+            (unsigned long long)t.clearChanges, (unsigned long long)t.unexpected);
 }
 
 uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_t avail,
@@ -1925,8 +1984,23 @@ void TileOnceSelect(uint8_t* base, uint32_t select)
         t.phase = 1;
         t.next = 0;
         t.inTile0 = false;
-        if (t.clear != t.used)
-            TileOnceUnexpected("tile clear unlike the last scene's", t.clear.depth);
+        // A new area may clear to other values. That costs this one scene (its right half
+        // was cleared to the old ones) and the next scene uses the new ones, so it is not a
+        // reason to stop. Four changes in quick succession are: then every guess is wrong.
+        if (t.clear.Differs(t.used))
+        {
+            if (t.clearChanges++ < 16)
+                fprintf(stderr, "[pm4] tile-once: the scene's clear changed at frame %llu "
+                                "(control %08X colour %08X depth %08X -> %08X %08X %08X); "
+                                "one scene used the old values\n",
+                        (unsigned long long)g_frames.load(std::memory_order_relaxed),
+                        t.used.control, t.used.color, t.used.depth, t.clear.control,
+                        t.clear.color, t.clear.depth);
+            if ((t.clearHeat += 20) > 60)
+                TileOnceUnexpected("tile clear that keeps changing", t.clear.depth);
+        }
+        else if (t.clearHeat)
+            --t.clearHeat;
         return;
     }
     if (t.active)
@@ -1991,16 +2065,25 @@ bool TileOnceSkipBuffer(uint8_t* base, uint32_t addr)
     return false;
 }
 
-// A packet the first run skips on predication. If the second would have run it, a
-// register write is kept for the end; the tile's own rects and resolves are what the
-// widened first run already covers.
-void TileOnceNoteSkipped(uint32_t opcode, uint32_t va, uint32_t dwords)
+// A packet the first run skips on predication. If the second would have run it, the tile's
+// window and resolve destination are kept for the end, and its own rects and resolves are
+// what the widened first run already covers. Nothing else has been seen there.
+void TileOnceNoteSkipped(uint32_t opcode, uint32_t body0, uint32_t va, uint32_t dwords)
 {
     if (!(uint32_t(g_binMask) & kTile1Select))
         return;
     if (opcode == 0x2D)
+    {
         g_tileOnce.deferred.push_back({ va, dwords });
-    else if (opcode != 0x22 && opcode != 0x36)
+        if (!TileOnceDeferrable(body0, dwords - 2))
+            TileOnceUnexpected("constant only the second tile sets", body0);
+    }
+    else if (opcode == 0x22 || opcode == 0x36)
+    {
+        if (!TileOnceSkippedDrawCovered(g_regs[0x2208], g_regs[xenos::kPaClVteCntl]))
+            TileOnceUnexpected("draw only the second tile runs", g_regs[0x2208]);
+    }
+    else
         TileOnceUnexpected("packet only the second tile runs", opcode);
 }
 
@@ -2459,7 +2542,7 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
         if (opcode == 0x22 || opcode == 0x36)
             CensusAdd(cs.drawsPredicatedOut, g_drawsPredicatedOut);
         if (TileOnceFirstRun() && depth > 0)
-            TileOnceNoteSkipped(opcode, fetch.va + pos * 4, bodyCount + 1);
+            TileOnceNoteSkipped(opcode, fetch(pos + 1), fetch.va + pos * 4, bodyCount + 1);
         if (!noPredication)
             return bodyCount + 1;
     }
@@ -2625,8 +2708,11 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
                 bothTiles = tileRect && g_tileOncePoison != 2;
                 if (resolve && br != kBothBr)
                     TileOnceUnexpected("resolve outside the tile's scissor", br);
-                if (tileRect && br == kBothBr)
+                if (tileRect && TileOnceRectClipped(br))
                     TileOnceUnexpected("tile rect clipped by the tile's scissor", br);
+                if (!resolve && !tileRect &&
+                    TileOnceSceneClipped(g_regs[xenos::kPaScWindowScissorTl], br))
+                    TileOnceUnexpected("draw clipped at the first tile's edge", br);
                 g_tileOnce.twiceRects += tileRect;   // counted under the poison too
             }
             for (int origin = 0; origin < (bothTiles ? 2 : 1); ++origin)
