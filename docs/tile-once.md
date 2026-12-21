@@ -146,8 +146,8 @@ waiting for the GPU. 0 unexpected scenes. The two runs are not an A/B of paralle
 
 * macOS: the picture check, and both rows above again on AC and an idle machine, with
   parallel recording A/B'd as well.
-* `CZ_PM4_TILE_ONCE` in `cz_defaults.env` does nothing: `pm4.cpp` reads it in a static
-  initialiser, before `main()` applies that file. It has to be in the real environment.
+* ~~`CZ_PM4_TILE_ONCE` in `cz_defaults.env` does nothing~~ Fixed 2026-12-21: it was read in a
+  static initialiser, before `main()` applies that file.
 * Interiors and cinematics, by the picture check or by eye.
 * A person playing it before it becomes the default.
 * The PM4 oracles (`measurement.md`) need the `.xtr` captures, which the machine this was

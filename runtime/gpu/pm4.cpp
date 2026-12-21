@@ -1914,7 +1914,14 @@ TileOnce g_tileOnce;
 // 0 = off, 1 = on, N >= 2 = both arms in one run: N swaps on, N swaps off. The last form is
 // the picture check — on a paused scene consecutive blocks are the same frame drawn both
 // ways, and two blocks of the same arm are the null.
-const uint32_t g_tileOncePeriod = [] {
+//
+// Set by Pm4_ReadTileOnceEnv, which main() calls once cz_defaults.env has been applied. A
+// getenv in an initialiser here runs before main() and misses that file: the log said
+// "[defaults] CZ_PM4_TILE_ONCE=1" and the scene was still drawn twice.
+uint32_t g_tileOncePeriod = 0;
+bool g_tileOnceOn = false;
+uint32_t ReadTileOncePeriod()
+{
     const char* e = getenv("CZ_PM4_TILE_ONCE");
     const uint32_t n = e ? uint32_t(strtoul(e, nullptr, 10)) : 0;
     if (n == 1)
@@ -1924,20 +1931,21 @@ const uint32_t g_tileOncePeriod = [] {
         fprintf(stderr, "[pm4] CZ_PM4_TILE_ONCE=%u — ALTERNATING: %u swaps drawn once, then "
                         "%u drawn per tile\n", n, n, n);
     return n;
-}();
-const bool g_tileOnceOn = g_tileOncePeriod != 0;
+}
 // CZ_PM4_TILE_ONCE_POISON — break it on purpose, so the picture check can be seen to fail:
 // 1 = the right tile is cleared to depth 0 and magenta (every LEQUAL draw there must fail),
 // 2 = tile rects at the left only, 3 = the right tile is not cleared at all. On the street
 // 3 is INVISIBLE: the shadow atlas's resolve has already cleared the whole stand-in that
 // frame. The clear stays because nothing promises a pass like that before every scene.
-const uint32_t g_tileOncePoison = [] {
+uint32_t g_tileOncePoison = 0;
+uint32_t ReadTileOncePoison()
+{
     const char* e = getenv("CZ_PM4_TILE_ONCE_POISON");
     const uint32_t n = e ? uint32_t(strtoul(e, nullptr, 10)) : 0;
     if (n)
         fprintf(stderr, "[pm4] CZ_PM4_TILE_ONCE_POISON=%u — the picture is WRONG on purpose\n", n);
     return n;
-}();
+}
 inline bool TileOnceFirstRun() { return g_tileOnceOn && g_tileOnce.active && g_tileOnce.phase == 0; }
 
 void TileOnceUnexpected(const char* what, uint32_t detail)
@@ -3951,4 +3959,11 @@ uint64_t Pm4_InterruptCount() { return g_interrupts.load(); }
 const char* Pm4_OpcodeName(uint32_t opcode)
 {
     return opcode < 128 ? kOpcodeNames.name[opcode] : nullptr;
+}
+
+void Pm4_ReadTileOnceEnv()
+{
+    g_tileOncePeriod = ReadTileOncePeriod();
+    g_tileOnceOn = g_tileOncePeriod != 0;
+    g_tileOncePoison = ReadTileOncePoison();
 }
