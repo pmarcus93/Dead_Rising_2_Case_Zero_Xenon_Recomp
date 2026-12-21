@@ -3610,6 +3610,113 @@ struct PipelineKeyHash
     }
 };
 
+// THE PIPELINE TABLE IS A FLAT OPEN-ADDRESSED TABLE TOO, not a std::unordered_map.
+//
+// GetPipeline is called once per DRAW (~5,500 a frame outdoors) after the one-entry
+// front cache misses. A `std::unordered_map<PipelineKey, VkPipeline>` allocates a node
+// per entry, so every probe chases a bucket pointer into a separate node and then reads
+// a 56-byte key from that node: two dependent misses before a compare. The key is
+// already a padding-free 56-byte POD, so a slot can hold the state byte first, the key
+// in the same cache line, and the VkPipeline handle after it — one line for the probe,
+// the next only on a hit. No erases: pipelines live for the process, so there are no
+// tombstones and the probe stops only at an empty slot.
+struct PipelineTable
+{
+    struct Slot
+    {
+        uint8_t state = 0;        // 0 = empty, 1 = live
+        uint8_t pad[7] = {};
+        PipelineKey key{};
+        VkPipeline pipeline = VK_NULL_HANDLE;
+    };
+    std::vector<Slot> slots;
+    uint32_t mask = 0;
+    uint32_t live = 0;
+
+    bool empty() const { return live == 0; }
+    size_t size() const { return live; }
+
+    VkPipeline* find(const PipelineKey& key)
+    {
+        if (!mask)
+            return nullptr;
+        uint32_t i = uint32_t(PipelineKeyHash{}(key)) & mask;
+        for (;;)
+        {
+            Slot& s = slots[i];
+            if (!s.state)
+                return nullptr;
+            if (s.key == key)
+                return &s.pipeline;
+            i = (i + 1) & mask;
+        }
+    }
+
+    bool count(const PipelineKey& key) const
+    {
+        if (!mask)
+            return false;
+        uint32_t i = uint32_t(PipelineKeyHash{}(key)) & mask;
+        for (;;)
+        {
+            const Slot& s = slots[i];
+            if (!s.state)
+                return false;
+            if (s.key == key)
+                return true;
+            i = (i + 1) & mask;
+        }
+    }
+
+    // Emplace semantics: an existing key keeps its first pipeline, matching the
+    // std::unordered_map this replaces (a duplicate async build is dropped).
+    void emplace(const PipelineKey& key, VkPipeline pipeline)
+    {
+        if (!mask || uint64_t(live + 1) * 10 > uint64_t(mask + 1) * 7)
+            Grow();
+        uint32_t i = uint32_t(PipelineKeyHash{}(key)) & mask;
+        for (;;)
+        {
+            Slot& s = slots[i];
+            if (!s.state)
+            {
+                s.state = 1;
+                s.key = key;
+                s.pipeline = pipeline;
+                ++live;
+                return;
+            }
+            if (s.key == key)
+                return;
+            i = (i + 1) & mask;
+        }
+    }
+
+    template <class F>
+    void ForEach(F f) const
+    {
+        for (const Slot& s : slots)
+            if (s.state)
+                f(s.key, s.pipeline);
+    }
+
+  private:
+    void Grow()
+    {
+        const uint32_t oldCap = mask ? mask + 1 : 0;
+        std::vector<Slot> old = std::move(slots);
+        uint32_t cap = oldCap ? oldCap * 2 : 256;
+        while (uint64_t(live + 1) * 10 > uint64_t(cap) * 7)
+            cap *= 2;
+        slots.assign(cap, Slot{});
+        mask = cap - 1;
+        live = 0;
+        for (const Slot& s : old)
+            if (s.state)
+                emplace(s.key, s.pipeline);
+    }
+};
+
 // ===================================================================================
 // The renderer
 // ===================================================================================
@@ -4719,12 +4826,23 @@ inline uint64_t FlatMix(uint64_t x)
 constexpr uint32_t kFlatTomb = 0x80000000u;
 constexpr uint32_t kFlatGenMask = 0x7FFFFFFFu;
 
+// THE SLOTS ARE PACKED (structure of arrays -> array of structs). The three-array form
+// it replaced touched gens[i], keys[i] and vals[i] as three separate lines for every
+// probe and a fourth for every hit, and UploadStream runs this ~40-50k times a crowd
+// frame. One Slot puts the generation, the key and the value together so an empty probe
+// reads one line and a hit reads the same line (the key-and-generation prefix) plus the
+// value beside it. The generation slot state is unchanged: its top bit still means
+// tombstone, and a probe still stops only on an older generation.
 template <class V>
 struct FlatCache
 {
-    std::vector<uint64_t> keys;
-    std::vector<uint32_t> gens;
-    std::vector<V> vals;
+    struct Slot
+    {
+        uint64_t key = 0;
+        uint32_t gen = 0;
+        V val{};
+    };
+    std::vector<Slot> slots;
     uint32_t mask = 0;
     uint32_t gen = 1;
     uint32_t live = 0;
@@ -4740,7 +4858,8 @@ struct FlatCache
     {
         if (gen >= kFlatGenMask)
         {
-            std::fill(gens.begin(), gens.end(), 0u);
+            for (Slot& s : slots)
+                s.gen = 0;
             gen = 1;
         }
         else
@@ -4766,11 +4885,12 @@ struct FlatCache
         for (;;)
         {
             ++g_flatCacheProbes;
-            const uint32_t g = gens[i];
+            const Slot& s = slots[i];
+            const uint32_t g = s.gen;
             if ((g & kFlatGenMask) != gen)
                 return nullptr;
-            if (g == gen && keys[i] == k)
-                return &vals[i];
+            if (g == gen && s.key == k)
+                return &slots[i].val;
             i = (i + 1) & mask;
         }
     }
@@ -4786,13 +4906,13 @@ struct FlatCache
         uint32_t firstTomb = UINT32_MAX;
         for (;;)
         {
-            const uint32_t g = gens[i];
+            const uint32_t g = slots[i].gen;
             if ((g & kFlatGenMask) != gen)
                 break;                                  // empty: the key is not present
-            if (g == gen && keys[i] == key)
+            if (g == gen && slots[i].key == key)
             {
-                vals[i] = v;
-                return &vals[i];
+                slots[i].val = v;
+                return &slots[i].val;
             }
             if (firstTomb == UINT32_MAX && g == (gen | kFlatTomb))
                 firstTomb = i;                          // reusable, but only once the
@@ -4803,11 +4923,12 @@ struct FlatCache
             i = firstTomb;
             --tombs;
         }
-        keys[i] = key;
-        gens[i] = gen;
-        vals[i] = v;
+        Slot& s = slots[i];
+        s.key = key;
+        s.gen = gen;
+        s.val = v;
         ++live;
-        return &vals[i];
+        return &s.val;
     }
 
     // Erase by key. Tombstones rather than backward-shift deletion: erases are rare in
@@ -4821,12 +4942,12 @@ struct FlatCache
         uint32_t i = uint32_t(FlatMix(key)) & mask;
         for (;;)
         {
-            const uint32_t g = gens[i];
+            const uint32_t g = slots[i].gen;
             if ((g & kFlatGenMask) != gen)
                 return;
-            if (g == gen && keys[i] == key)
+            if (g == gen && slots[i].key == key)
             {
-                gens[i] = gen | kFlatTomb;
+                slots[i].gen = gen | kFlatTomb;
                 --live;
                 ++tombs;
                 return;
@@ -4852,14 +4973,12 @@ struct FlatCache
         std::vector<uint64_t> ok;
         std::vector<V> ov;
         for (uint32_t i = 0; mask && i <= mask; ++i)
-            if (gens[i] == gen)
+            if (slots[i].gen == gen)
             {
-                ok.push_back(keys[i]);
-                ov.push_back(vals[i]);
+                ok.push_back(slots[i].key);
+                ov.push_back(slots[i].val);
             }
-        keys.assign(cap, 0);
-        gens.assign(cap, 0);
-        vals.assign(cap, V{});
+        slots.assign(cap, Slot{});
         mask = cap - 1;
         live = 0;
         tombs = 0;
@@ -4881,8 +5000,8 @@ struct FlatCache
     void ForEach(F f) const
     {
         for (uint32_t i = 0; i <= mask && mask; ++i)
-            if (gens[i] == gen)
-                f(keys[i], vals[i]);
+            if (slots[i].gen == gen)
+                f(slots[i].key, slots[i].val);
     }
 
   private:
@@ -4895,10 +5014,10 @@ struct FlatCache
         ok.reserve(live);
         ov.reserve(live);
         for (uint32_t i = 0; i < oldCap; ++i)
-            if (gens[i] == gen)
+            if (slots[i].gen == gen)
             {
-                ok.push_back(keys[i]);
-                ov.push_back(vals[i]);
+                ok.push_back(slots[i].key);
+                ov.push_back(slots[i].val);
             }
         // Doubling only when the LIVE population justifies it: a table whose growth was
         // triggered by tombstones is rehashed at the same size instead, which is what
@@ -4906,9 +5025,7 @@ struct FlatCache
         uint32_t cap = oldCap ? oldCap : 1024;
         while (live + 1 > (cap * 7) / 10)
             cap *= 2;
-        keys.assign(cap, 0);
-        gens.assign(cap, 0);
-        vals.assign(cap, V{});
+        slots.assign(cap, Slot{});
         mask = cap - 1;
         live = 0;
         tombs = 0;
@@ -5217,6 +5334,13 @@ struct RetiredImage
 struct DrawCapture
 {
     static constexpr uint32_t kMaxBinds = 16;   // == BoundState::kMaxTrackedBindings
+    // User-provided and empty ON PURPOSE: the capture is filled field by field after
+    // emplace_back, and `emplace_back()` with no arguments value-initialises an
+    // aggregate — a ~456-byte zero-fill per draw that would replace the copy this
+    // avoids with a cheaper copy of the same size. A user-provided default constructor
+    // leaves the POD members uninitialised, exactly like the local `DrawCapture cap;`
+    // this used to be.
+    DrawCapture() {}
     VkPipeline pipeline;
     VkViewport viewport;
     VkRect2D scissor;
@@ -6016,7 +6140,7 @@ struct Renderer
     // stream cache's is; both are filled at load time, which costs nothing at run time.
     FlatCache<ShaderMeta> shaders;
     std::map<uint64_t, ShaderMeta> shadersMap;
-    std::unordered_map<PipelineKey, VkPipeline, PipelineKeyHash> pipelines;
+    PipelineTable pipelines;
     // ...with a one-entry front cache, because consecutive draws routinely share a
     // pipeline (same shader pair, same blend/depth state) and a 48-byte compare is three
     // SIMD instructions against a hash plus a bucket probe. Its hit rate is COUNTED
@@ -9566,8 +9690,9 @@ void SavePipelineKeys()
     const uint32_t hdr[3] = { kPrewarmMagic, kPrewarmVersion,
                               uint32_t(R->pipelines.size()) };
     fwrite(hdr, sizeof hdr, 1, f);
-    for (const auto& kv : R->pipelines)
-        fwrite(&kv.first, sizeof(PipelineKey), 1, f);
+    R->pipelines.ForEach([&](const PipelineKey& key, VkPipeline) {
+        fwrite(&key, sizeof(PipelineKey), 1, f);
+    });
     fclose(f);
     static size_t lastAnnounced = 0;
     // Announce the first save and then only every 128, or a periodic save spams the log.
@@ -10871,9 +10996,9 @@ uint32_t ReclaimTextureSlot(bool isCube)
         uint64_t bestKey = 0;
         for (uint32_t i = 0; t.mask && i <= t.mask; ++i)
         {
-            if (t.gens[i] != t.gen)            // live entries only (== gen, no tomb bit)
+            if (t.slots[i].gen != t.gen)       // live entries only (== gen, no tomb bit)
                 continue;
-            TextureEntry& e = t.vals[i];
+            TextureEntry& e = t.slots[i].val;
             if ((e.layers == 6) != isCube || e.slot == 0)
                 continue;
             if (e.lastUsedFrame > safeBefore)  // still possibly referenced in flight
@@ -10888,7 +11013,7 @@ uint32_t ReclaimTextureSlot(bool isCube)
         }
         if (bestIdx == UINT32_MAX)
             return UINT32_MAX;
-        RetireImage(t.vals[bestIdx].image);
+        RetireImage(t.slots[bestIdx].val.image);
         t.Erase(bestKey);
         TexGenBump();   // a recycled slot must not be served from the memo
     }
@@ -11273,13 +11398,26 @@ inline uint64_t TexMemoKey(const uint32_t* regs, uint32_t constIdx, uint32_t sha
     return key;
 }
 
-struct TexSlotMemo
+struct TexSlotMemoEntry
 {
     uint32_t regs[6] = {};
     uint32_t dim = 0xFFFFFFFFu;
     uint64_t gen = 0;              // 0 = empty; never matches g_texGen, which starts at 1
     uint32_t slot = 0;
     TextureEntry* entry = nullptr; // non-null only when the answer came from the table
+};
+
+// TWO WAYS PER SLOT, not one: a sampler slot is reused by every material and shader
+// that binds it, so two textures alternating in the same slot (a UI pass and a world
+// pass, two materials on adjacent draws) missed a one-entry memo on every single fetch
+// and paid the snapshot lookup and texture-cache probe again. `last` names the entry
+// that answered most recently, so the common case still compares one; a hit in the
+// other entry promotes it, and a miss replaces the other one. CZ_VK_TEXMEMO_1WAY=1
+// restores the single-entry memo as the same-binary control arm.
+struct TexSlotMemo
+{
+    TexSlotMemoEntry e[2];
+    uint8_t last = 0;
 };
 TexSlotMemo g_texMemo[32];
 uint64_t g_texMemoHits = 0, g_texMemoMiss = 0, g_texMemoDisagree = 0;
@@ -11317,7 +11455,7 @@ static bool SnapshotAnyFormat()
 }
 
 uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t constIdx,
-                               uint32_t shaderDim);
+                               uint32_t shaderDim, TextureEntry** outEntry = nullptr);
 
 uint32_t UploadTexture(uint8_t* base, const uint32_t* regs, uint32_t constIdx,
                        uint32_t shaderDim)
@@ -11341,6 +11479,24 @@ uint32_t UploadTexture(uint8_t* base, const uint32_t* regs, uint32_t constIdx,
         return !off;
     }();
     static const bool verify = EnvOn("CZ_VK_TEXMEMO_VERIFY");
+    // CZ_VK_TEXMEMO_OLD_LOOKUP=1 — the pre-cache-layout control: after a memo miss,
+    // re-hash the key and look the entry up a second time just to stamp its recency.
+    // UploadTextureUncached now hands the cache-hit entry back directly, so the common
+    // miss (a plain cached texture) pays one lookup instead of two.
+    static const bool oldLookup = [] {
+        const bool o = EnvOn("CZ_VK_TEXMEMO_OLD_LOOKUP");
+        if (o)
+            fprintf(stderr, "[texmemo] CZ_VK_TEXMEMO_OLD_LOOKUP=1 — re-hashing the "
+                            "entry on every memo miss (the control arm)\n");
+        return o;
+    }();
+    static const bool oneWay = [] {
+        const bool o = EnvOn("CZ_VK_TEXMEMO_1WAY");
+        if (o)
+            fprintf(stderr, "[texmemo] CZ_VK_TEXMEMO_1WAY=1 — one memo entry per slot "
+                            "(the pre-two-way control arm)\n");
+        return o;
+    }();
     // THE VERIFIER'S POSITIVE CONTROL (part 122). The verifier had read 0 disagreements
     // over ~1 billion lookups across two parts and had never once been shown able to
     // read anything else (gotcha 30). Under this arm a memo hit compares the REAL answer
@@ -11359,44 +11515,75 @@ uint32_t UploadTexture(uint8_t* base, const uint32_t* regs, uint32_t constIdx,
     {
         TexSlotMemo& m = g_texMemo[constIdx];
         const uint32_t* r = &regs[xenos::kFetchConstantBase + constIdx * 6];
-        if (m.gen == g_texGen && m.dim == shaderDim &&
-            std::memcmp(m.regs, r, sizeof(m.regs)) == 0)
+        const uint32_t ways = oneWay ? 1u : 2u;
+        TexSlotMemoEntry* hit = nullptr;
+        for (uint32_t k = 0; k < ways; ++k)
+        {
+            // No `%`: this runs once per texture fetch, and the modulus of a runtime
+            // denominator is a division. `last` is 0/1, so the other way is its xor.
+            const uint32_t idx = oneWay ? 0u
+                                        : (k ? (uint32_t(m.last) ^ 1u)
+                                             : uint32_t(m.last));
+            TexSlotMemoEntry& e = m.e[idx];
+            if (e.gen == g_texGen && e.dim == shaderDim &&
+                std::memcmp(e.regs, r, sizeof(e.regs)) == 0)
+            {
+                hit = &e;
+                if (k)
+                    m.last = uint8_t(idx);
+                break;
+            }
+        }
+        if (hit)
         {
             ++g_texMemoHits;
-            if (m.entry)
-                m.entry->lastUsedFrame = R->frame;   // the stamp TexFind would have made
+            if (hit->entry)
+                hit->entry->lastUsedFrame = R->frame; // the stamp TexFind would have made
             if (!verify)
-                return m.slot;
+                return hit->slot;
             const uint32_t real = UploadTextureUncached(base, regs, constIdx, shaderDim);
-            if (real != m.slot + (verifyPoison ? 1u : 0u))
+            if (real != hit->slot + (verifyPoison ? 1u : 0u))
             {
                 if (g_texMemoDisagree++ < 8)
                     fprintf(stderr, "[texmemo] DISAGREEMENT slot %u dim %u: memo %u real "
-                                    "%u (gen %llu)\n", constIdx, shaderDim, m.slot, real,
+                                    "%u (gen %llu)\n", constIdx, shaderDim, hit->slot, real,
                             (unsigned long long)g_texGen);
                 return real;
             }
-            return m.slot;
+            return hit->slot;
         }
         ++g_texMemoMiss;
-        const uint32_t slot = UploadTextureUncached(base, regs, constIdx, shaderDim);
-        std::memcpy(m.regs, r, sizeof(m.regs));
-        m.dim = shaderDim;
-        m.gen = g_texGen;
-        m.slot = slot;
+        TextureEntry* hitEntry = nullptr;
+        const uint32_t slot =
+            UploadTextureUncached(base, regs, constIdx, shaderDim, &hitEntry);
+        const uint32_t dst = oneWay ? 0u : (uint32_t(m.last) ^ 1u);
+        TexSlotMemoEntry& e = m.e[dst];
+        std::memcpy(e.regs, r, sizeof(e.regs));
+        e.dim = shaderDim;
+        e.gen = g_texGen;
+        e.slot = slot;
         // Only a table answer carries a stampable entry. Snapshot and dummy answers do
-        // not live in R->textures, and the generation already invalidates them.
-        m.entry = TexFind(TexMemoKey(regs, constIdx, shaderDim));
-        if (m.entry && m.entry->slot != slot)
-            m.entry = nullptr;      // the answer did not come from the table
+        // not live in R->textures, and the generation already invalidates them. The
+        // normal cached-hit return hands its entry back, so the second hash-and-lookup
+        // only runs for the rare answers that did not come from the table (uploads,
+        // snapshots, dummies) or under the old-lookup control arm.
+        if (!oldLookup && hitEntry)
+            e.entry = hitEntry;
+        else
+            e.entry = TexFind(TexMemoKey(regs, constIdx, shaderDim));
+        if (e.entry && e.entry->slot != slot)
+            e.entry = nullptr;      // the answer did not come from the table
+        m.last = uint8_t(dst);
         return slot;
     }
     return UploadTextureUncached(base, regs, constIdx, shaderDim);
 }
 
 uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t constIdx,
-                               uint32_t shaderDim)
+                               uint32_t shaderDim, TextureEntry** outEntry)
 {
+    if (outEntry)
+        *outEntry = nullptr;
     ProfScope _p(&g_prof.textures);
     // One increment, unconditionally. The PROFILER's `textures` phase already times this
     // function, but `ProfScope` records nothing unless `CZ_VK_PROFILE` is set — and that
@@ -11987,6 +12174,8 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
         if (!refresh)
         {
             COUNT("texture: cache hit");
+            if (outEntry)
+                *outEntry = cached;
             return cached->slot;
         }
     }
@@ -14084,13 +14273,12 @@ VkPipeline GetPipeline(const PipelineKey& key, const ShaderMeta& vs, const Shade
     }
     if (g_pardrawCensus)
         ++g_pdc.pipeFinds;
-    auto it = R->pipelines.find(key);
-    if (it != R->pipelines.end())
+    if (VkPipeline* found = R->pipelines.find(key))
     {
         R->lastPipelineKey = key;
-        R->lastPipeline = it->second;
+        R->lastPipeline = *found;
         R->lastPipelineValid = true;
-        return it->second;
+        return *found;
     }
 
     // THE ASYNC PATH (part 98). A pending key touches NEITHER the pipelines map NOR the
@@ -14100,13 +14288,12 @@ VkPipeline GetPipeline(const PipelineKey& key, const ShaderMeta& vs, const Shade
     {
         if (pipelinejit::Drain())
         {
-            auto hit = R->pipelines.find(key);
-            if (hit != R->pipelines.end())
+            if (VkPipeline* hit = R->pipelines.find(key))
             {
                 R->lastPipelineKey = key;
-                R->lastPipeline = hit->second;
+                R->lastPipeline = *hit;
                 R->lastPipelineValid = true;
-                return hit->second;
+                return *hit;
             }
         }
         if (pipelinejit::pending.count(key))
@@ -27590,8 +27777,28 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
 
     // PARALLEL RECORD's capture (part 89, design (b)) — declared here because the
     // vertex and index sections below fill it too; see the block in recordState.
-    DrawCapture cap;
+    //
+    // Filled IN PLACE in `capBuf` instead of built in a local and copied in at the end.
+    // The local was ~456 bytes and `push_back(cap)` copied all of it on every draw (the
+    // plan's "DrawCapture vector push (1.5%, a copy per draw)"); emplace_back reserves
+    // the slot now and the guard pops it on the early returns below, so the draw path
+    // writes the capture once. `capStorage` is used only in the non-capturing path,
+    // where nothing ever reads it.
     const bool capturing = R->capActive;
+    DrawCapture capStorage;
+    if (capturing)
+        R->capBuf.emplace_back();
+    struct CaptureSlotGuard
+    {
+        std::vector<DrawCapture>* buf = nullptr;
+        bool committed = false;
+        ~CaptureSlotGuard()
+        {
+            if (buf && !committed)
+                buf->pop_back();
+        }
+    } capGuard{ capturing ? &R->capBuf : nullptr, false };
+    DrawCapture& cap = capturing ? R->capBuf.back() : capStorage;
 
     ProfScope _pRecord(&g_prof.record);
     {
@@ -28784,7 +28991,7 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
             cap.gateCount = draw.indexCount;
             cap.gateIndxOffset = indxOffset;
         }
-        R->capBuf.push_back(cap);
+        capGuard.committed = true;
         ++g_prCaptured;
         if (R->capBuf.size() >= R->parRecChunk)
             ParRec_Handoff();
@@ -35503,10 +35710,10 @@ void VkRenderer_DumpStats()
             // Resolve the pointer back to the shader's HASH, which is the only identity
             // this renderer keeps and the one the .spv/.meta.json files are named by.
             uint64_t hash = 0;
-            for (size_t k = 0; k < R->shaders.vals.size(); k++)
-                if (&R->shaders.vals[k] == v[i].second)
+            for (const auto& s : R->shaders.slots)
+                if (&s.val == v[i].second)
                 {
-                    hash = R->shaders.keys[k];
+                    hash = s.key;
                     break;
                 }
             fprintf(stderr, "[vk]     %016llx  %10llu draws\n",

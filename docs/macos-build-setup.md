@@ -492,3 +492,9 @@ Each entry is a change or a measurement, with its control arm and its numbers.
   control arm; **owed: an idle-machine A/B/A**, with item 2's re-run. Not run here: the PM4
   oracles and the A5 kernel-call gate (no Xenia captures on this machine). Logs:
   `log_i3{base,new}{1,2}.txt`.
+- **SHIPPED on the fork branch `perf/renderer-cpu-caches` (2026-12-21, all platforms):**
+  five `cz-draw` CPU cuts — `FlatCache` AoS layout, flat open-addressed pipeline table,
+  two-way texture-slot memo (54.1% -> 56.8% served in an 18 s headless boot), single-lookup
+  memo miss, and `DrawCapture` filled in place. `CZ_VK_TEXMEMO_1WAY=1` and
+  `CZ_VK_TEXMEMO_OLD_LOOKUP=1` are the same-binary controls; details and the preliminary
+  (loaded-machine, not-yet-admissible) campaign in `docs/perf-renderer-cpu-caches.md`.
