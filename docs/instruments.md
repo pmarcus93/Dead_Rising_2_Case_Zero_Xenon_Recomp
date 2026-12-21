@@ -5147,6 +5147,12 @@ CZ_VK_DRAW_CENSUS_EVERY=N  a draw census (CZ_VK_DRAW_CENSUS=<file>) of every N-t
 CZ_VK_DRAW_CENSUS_MINVERTS=N  keep only draws of at least N indices in the census — a roam's
                           worth of whole censuses is gigabytes of HUD quads otherwise. A
                           filtered census is blind to what it filtered (§6fa's frame 28672).
+CZ_PM4_STREAM_DUMP=path   whole frames of the executed packet stream: every packet at every depth
+                          with its body, the memory each LOAD_ALU_CONSTANT read, and the register
+                          file around each ring-level buffer. Read it with
+                          tools/pm4_tile_replay_diff.py. _DRAWS=N arms it after a frame of N draw
+                          packets (7000), _FRAMES=N frames (3), _EVERY=N swaps apart (600);
+                          ~7 MB a frame. The dumped frame is slow, the others are not.
 CZ_PM4_LOADTRACE_EVERY=N  on every N-th swap: every IM_LOAD/IM_LOAD_IMMEDIATE (stage, source
                           address, size, start, predicate, run/skip), every draw with the
                           shader bindings it will use, its window offset, EDRAM mode,

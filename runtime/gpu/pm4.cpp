@@ -1791,6 +1791,102 @@ inline uint32_t ConsumeFillerRun(Census& cs, const Source& fetch, uint32_t pos,
     return n;
 }
 
+// CZ_PM4_STREAM_DUMP=path — whole frames of the executed packet stream, every packet at
+// every depth with its body, plus the register file around each ring-level indirect
+// buffer. The question it was built for: what does the SECOND tile replay do that the
+// first did not (tools/pm4_tile_replay_diff.py reads it)? The traces above print a chosen
+// subset of opcodes, so they cannot answer "is there a fence or a wait in there".
+//   CZ_PM4_STREAM_DUMP_DRAWS=N   only after a frame of at least N draw packets (7000)
+//   CZ_PM4_STREAM_DUMP_FRAMES=N  how many frames (3)
+//   CZ_PM4_STREAM_DUMP_EVERY=N   at least N swaps between two dumped frames (600)
+// Records, little-endian dwords:
+//   'PKT0' frame  depth|skipped<<8  va  header  n  body[n]
+//   'MEM0' va n  data[n]            the memory a LOAD_ALU_CONSTANT just read
+//   'REG0' ib-addr  0|1  n  regs[n] the register file before / after a ring-level buffer
+struct StreamDump
+{
+    FILE* f = nullptr;
+    bool live = false;          // the current frame is being written
+    uint32_t minDraws = 7000, framesLeft = 3, every = 600;
+    uint32_t drawsThisFrame = 0;
+    uint64_t lastFrame = 0;
+};
+StreamDump g_streamDump;
+const bool g_streamDumpOn = [] {
+    const char* path = getenv("CZ_PM4_STREAM_DUMP");
+    if (!path || !*path)
+        return false;
+    g_streamDump.f = fopen(path, "wb");
+    if (!g_streamDump.f)
+    {
+        fprintf(stderr, "[pm4] CZ_PM4_STREAM_DUMP: cannot write %s\n", path);
+        return false;
+    }
+    setvbuf(g_streamDump.f, nullptr, _IOFBF, 8u << 20);
+    if (const char* e = getenv("CZ_PM4_STREAM_DUMP_DRAWS"))
+        g_streamDump.minDraws = uint32_t(atoi(e));
+    if (const char* e = getenv("CZ_PM4_STREAM_DUMP_FRAMES"))
+        g_streamDump.framesLeft = uint32_t(atoi(e));
+    if (const char* e = getenv("CZ_PM4_STREAM_DUMP_EVERY"))
+        g_streamDump.every = uint32_t(atoi(e));
+    return true;
+}();
+
+void StreamDumpWords(uint32_t tag, std::initializer_list<uint32_t> head)
+{
+    fwrite(&tag, 4, 1, g_streamDump.f);
+    for (uint32_t w : head)
+        fwrite(&w, 4, 1, g_streamDump.f);
+}
+
+void StreamDumpRegs(uint32_t ibAddr, uint32_t after)
+{
+    if (!g_streamDump.live)
+        return;
+    constexpr uint32_t n = 0x5000;   // every bank a packet of this title writes
+    StreamDumpWords(0x30474552u /* REG0 */, { ibAddr, after, n });
+    fwrite(g_regs, 4, n, g_streamDump.f);
+}
+
+void StreamDumpPacket(const Source& fetch, uint32_t pos, uint32_t header, uint32_t bodyCount,
+                      int depth, bool skipped)
+{
+    StreamDump& d = g_streamDump;
+    const uint32_t opcode = (header >> 30) == 3 ? (header >> 8) & 0x7F : 0;
+    const uint64_t frame = g_frames.load(std::memory_order_relaxed);
+    if (d.live)
+    {
+        StreamDumpWords(0x30544B50u /* PKT0 */,
+                        { uint32_t(frame), uint32_t(depth) | (skipped ? 0x100u : 0u),
+                          fetch.va + pos * 4, header, bodyCount });
+        for (uint32_t i = 0; i < bodyCount; i++)
+        {
+            const uint32_t w = fetch(pos + 1 + i);
+            fwrite(&w, 4, 1, d.f);
+        }
+    }
+    if ((opcode == 0x22 || opcode == 0x36) && !skipped)
+        ++d.drawsThisFrame;
+    if (opcode != 0x64)
+        return;
+    // The swap closes the frame, so arming here always yields a whole one.
+    if (d.live)
+    {
+        d.live = false;
+        fflush(d.f);
+        fprintf(stderr, "[pm4] stream dump: frame %llu written (%u draws), %u to go\n",
+                (unsigned long long)frame, d.drawsThisFrame, d.framesLeft);
+    }
+    if (d.framesLeft && d.drawsThisFrame >= d.minDraws &&
+        (!d.lastFrame || frame - d.lastFrame >= d.every))
+    {
+        --d.framesLeft;
+        d.lastFrame = frame;
+        d.live = true;
+    }
+    d.drawsThisFrame = 0;
+}
+
 // Execute one packet at `pos`. Returns the dwords consumed, or 0 when the packet
 // claims more than `avail` — which at ring level means the driver has written the
 // header but not yet the body, and the right answer is to come back next tick rather
@@ -1867,6 +1963,10 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
     const uint32_t bodyCount = ((header >> 16) & 0x3FFF) + 1;
     if (avail < bodyCount + 1)
         return 0;
+
+    if (g_streamDumpOn)
+        StreamDumpPacket(fetch, pos, header, bodyCount, depth,
+                         type == 3 && (header & 1) && (g_binMask & g_binSelect) == 0);
 
     if (type == 0) // a run of register writes
     {
@@ -2613,6 +2713,15 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
             {
                 const Source mem{ base, addr, 0 };
                 WriteRegisterRun(base, mem, 0, index, size);
+                if (g_streamDumpOn && g_streamDump.live)
+                {
+                    StreamDumpWords(0x304D454Du /* MEM0 */, { addr, size });
+                    for (uint32_t i = 0; i < size; i++)
+                    {
+                        const uint32_t w = mem(i);
+                        fwrite(&w, 4, 1, g_streamDump.f);
+                    }
+                }
             }
             break;
         }
@@ -2770,10 +2879,14 @@ uint32_t ExecutePacket(uint8_t* base, const Source& fetch, uint32_t pos, uint32_
                 }
                 if (size && (addr & 0x1FFFFFFFu) + uint64_t(size) * 4 <= 0x20000000ull)
                 {
+                    if (g_streamDumpOn && depth == 0)
+                        StreamDumpRegs(addr, 0);
                     if (g_ibVerify)
                         ExecuteLinearVerified(base, PhysToVa(addr), size, depth + 1);
                     else
                         ExecuteLinear(base, PhysToVa(addr), size, depth + 1);
+                    if (g_streamDumpOn && depth == 0)
+                        StreamDumpRegs(addr, 1);
 
                     // A stall inside the buffer has to unwind all the way to the ring
                     // cursor, or the enclosing walk would carry on past a packet the
