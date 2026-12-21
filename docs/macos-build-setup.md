@@ -171,6 +171,20 @@ an M4 Pro, not on the original M1.
 
 Each entry is a change or a measurement, with its control arm and its numbers.
 
+- **FIXED (2026-12-21): a crash in MoltenVK's `vkQueueSubmit` when the frame rate is high**
+  (fault address `0xC`, `MVKQueueFullCommandBufferSubmission`; gotcha 646). Parallel command
+  recording reset its `queued` and `claim` counters every frame, and a guard worker reading
+  them during the reset could claim the PREVIOUS frame's chunk. The new frame's own chunk then
+  counted as done without being recorded, and its null command buffer was submitted. The
+  counters now carry a frame epoch. Crowd route, uncapped, M4 Pro: the old build crashed in
+  7 of 7 runs with parallel recording on, `CZ_PM4_TILE_ONCE` on or off, within ~16 s of the
+  first press; the fixed one in 0 of 4, one of them a full benchmark; `CZ_VK_NO_PAR_RECORD=1`
+  on the old build in 0 of 2. A temporary trace in the old code named the claim: `epoch 8241:
+  worker 2 claims the chunk of 8240, then 8241 queues its own`. A long VSync session on the
+  old build did not crash. The log line `refused a stale chunk claim` marks the race being
+  met; the four fixed runs did not print it. **Not examined:** the shared-block pre-zero
+  queue (`g_pzQueued` / `g_pzClaim`) resets its counters in the same way.
+
 - **FIXED (2026-10-19, ALL arm64): the idle freeze, open item 0zk(a)** (`e9e0766`). The
   guest's kick site stores the write-pointer MIRROR, then `sync`, then CP_RB_WPTR, and the
   pump read the mirror, which is safe only under x86 TSO. On arm64 the mirror could be
