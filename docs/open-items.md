@@ -488,7 +488,12 @@ Next, in order:
 0y. ~~**THE WINDOWS SPELLING OF THREAD PLACEMENT (part 118).**~~ **DONE the same
     evening — and it is worth −38% on czwin's hybrid 12700H (plan §4d).** Still owed:
     the Windows guest thread clocks read ~0 on the [fps] line, and czamd's six-core
-    shape (deployed, `CZ_GUEST_PIN=1` forced, unmeasured). The original item: `CZ_GUEST_PIN` mode 2 — the
+    shape (deployed, `CZ_GUEST_PIN=1` forced, unmeasured). **2026-12-21, the 4P+4E
+    hybrid shape (i5-13420H): default now OFF on Windows below five performance cores.**
+    There mode 2 takes every P-core and confines the guest's workers to the E-cores:
+    crowd frames over 2x the median 0.01% unpinned vs 0.6-1.2% pinned, p99 22-23 vs
+    28-37 ms, medians equal (3 v 3 on AC). `CZ_GUEST_PIN=2` still forces it; record in
+    `instruments.md` (CZ_GUEST_PIN). The original item: `CZ_GUEST_PIN` mode 2 — the
     Main Thread, the Draw Thread, `cz-pump` and `cz-draw` each on a physical core of its
     own, sibling empty — is ON by default from eight physical cores with SMT and worth
     −0.35/−0.58/−0.52 ms/frame on those three stages (p99 12 -> 11), and it is a NO-OP on
