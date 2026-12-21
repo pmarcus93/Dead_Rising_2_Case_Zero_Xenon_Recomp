@@ -18444,7 +18444,7 @@ void PresentSwapchain()
         const int capUs = Vd_VblankPeriodUs();
         PacingGraph::LogPresent(R->frame, presentId, uint32_t(R->drawsThisFrame), cpuMs,
                                 Host_DisplayRefreshHz(),
-                                capUs > 1000 ? int(std::lround(500000.0 / capUs)) : 0,
+                                capUs > 1000 ? 500000.0 / capUs : 0.0,
                                 SpeedrunBlock_StateName());
     }
     Pace_Collect();

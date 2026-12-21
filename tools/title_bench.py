@@ -244,6 +244,14 @@ def mode_of(values):
     return max(counts.items(), key=lambda kv: (kv[1], -kv[0]))[0] if counts else 0
 
 
+def cap_value(text):
+    """The P line's cap: two decimals since refresh-aware caps (28.80 for 144 Hz / 5),
+    a whole number in older logs. Whole-valued caps come back as int, so summaries and
+    labels read "60", not "60.0"."""
+    v = float(text)
+    return int(v) if v == int(v) else v
+
+
 def parse_pacing(path):
     presents, display, resets = [], {}, set()
     with open(path, "r", errors="replace") as f:
@@ -254,7 +262,7 @@ def parse_pacing(path):
                     presents.append({
                         "t": float(p[1]), "frame": int(p[2]), "id": int(p[3]),
                         "draws": int(p[4]), "cpu_ms": float(p[5]),
-                        "hz": int(p[6]), "cap": int(p[7]), "state": p[8],
+                        "hz": int(p[6]), "cap": cap_value(p[7]), "state": p[8],
                     })
                 elif p[0] == "D" and len(p) >= 4:
                     display[int(p[2])] = float(p[3])
@@ -274,7 +282,9 @@ def cadence(holds, hz, cap):
     out = {"ratio": 0.0, "period": 0, "ok_pct": 0.0, "breaks": -1, "breaks_pct": -1.0}
     if not holds or hz <= 0 or cap <= 0 or cap >= hz:
         return out
-    ratio = Fraction(hz, cap)
+    # From the cap's text, not its float: Fraction(28.8) is a binary fraction, and
+    # 144 / 28.8 must come out exactly 5.
+    ratio = (Fraction(hz) / Fraction(str(cap))).limit_denominator(64)
     lo, hi = math.floor(ratio), math.ceil(ratio)
     out["ratio"] = round(float(ratio), 4)
     out["ok_pct"] = round(100.0 * sum(1 for h in holds if h in (lo, hi)) / len(holds), 3)
@@ -363,7 +373,7 @@ def analyze_run(run_dir):
     if hz_changes > 1:
         warnings.append(f"the refresh rate changed during the window "
                         f"({sorted({r['hz'] for r in win})} Hz)")
-    if hz > 0 and cap > 0 and cap < hz and hz % cap != 0:
+    if cad["ratio"] and abs(cad["ratio"] - round(cad["ratio"])) > 1e-3:
         warnings.append(f"cap {cap} does not divide {hz} Hz: holds alternate by design, so "
                         f"red is expected; read the CADENCE line instead")
     # A SHORT WINDOW is not a measurement. Seen on Windows (2026-12-21): any process that

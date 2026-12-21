@@ -146,13 +146,15 @@ Log& TheLog()
 }   // namespace
 
 void LogPresent(uint64_t frame, uint64_t presentId, uint32_t draws, double cpuMs,
-                int refreshHz, int capFps, const char* state)
+                int refreshHz, double capFps, const char* state)
 {
     Log& L = TheLog();
     if (!L.f)
         return;
     std::lock_guard<std::mutex> lock(L.m);
-    fprintf(L.f, "P %.3f %llu %llu %u %.3f %d %d %s\n", L.Ms(), (unsigned long long)frame,
+    // The cap with two decimals: refresh-aware caps are not whole numbers (28.8 fps is
+    // 144 Hz / 5), and a reader rounding it to 29 scores the wrong cadence.
+    fprintf(L.f, "P %.3f %llu %llu %u %.3f %d %.2f %s\n", L.Ms(), (unsigned long long)frame,
             (unsigned long long)presentId, draws, cpuMs, refreshHz, capFps,
             state && *state ? state : "?");
     L.Wrote();
