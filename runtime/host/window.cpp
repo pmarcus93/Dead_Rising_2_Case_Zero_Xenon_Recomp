@@ -172,6 +172,7 @@ bool Host_DebugOverlayRender(std::vector<uint8_t>&, uint32_t&, uint32_t&, uint32
                             uint32_t&, uint32_t&, uint32_t&) { return false; }
 const char* Host_Glyph5x7(char) { return nullptr; }
 int Host_DisplayRefreshHz() { return 0; }
+uint64_t Host_DisplayRefreshNs() { return 0; }
 bool Host_VulkanSwapchainWanted() { return false; }
 std::vector<const char*> Host_VulkanInstanceExtensions() { return {}; }
 bool Host_VulkanCreateSurface(void*, uint64_t*) { return false; }
@@ -214,6 +215,10 @@ int Host_DisplayModeList(uint32_t*, int) { return 0; }
 #include "ui_strings.h"
 #include "../cpu/native_kbm.h"
 #include "stfs_extract.h"
+#include "display_refresh.h"
+#include "refresh_caps.h"
+#include "../gpu/vd.h"
+#include <SDL_syswm.h>
 #include <filesystem>
 
 #if defined(__APPLE__)
@@ -346,6 +351,59 @@ int WindowPixelScale()
 // reads 59 or 60), which is close enough to place a guide line. Published here, on the
 // window thread, so the renderer reads an atomic and never calls SDL.
 std::atomic<int> g_displayRefreshHz{ 0 };
+// The EXACT period, for the refresh-aware frame caps (Host_DisplayRefreshNs).
+std::atomic<uint64_t> g_displayRefreshNs{ 0 };
+
+// Best source first: the presentation engine's own period (exact, and it follows the
+// swapchain's display), the OS's rational refresh, SDL's whole Hz. Published only on a
+// change above 0.1% (VK_EXT_present_timing's period is measured and wobbles in the 5th
+// digit), and each change re-snaps a settings-file cap (Vd_DisplayRefreshChanged).
+// The exact refresh of any window's display from the OS, else SDL's whole Hz: the
+// launcher's (which has no swapchain to ask) and the game window's fallback.
+uint64_t WindowRefreshNs(SDL_Window* w, int* sdlHzOut = nullptr)
+{
+    if (!w)
+        return 0;
+    SDL_SysWMinfo wm;
+    SDL_VERSION(&wm.version);
+    void* native = nullptr;
+#if defined(_WIN32)
+    if (SDL_GetWindowWMInfo(w, &wm))
+        native = wm.info.win.window;
+#endif
+    if (const uint64_t ns = DisplayRefresh_OsPeriodNs(native))
+        return ns;
+    SDL_DisplayMode mode{};
+    const int index = SDL_GetWindowDisplayIndex(w);
+    if (index >= 0 && SDL_GetDesktopDisplayMode(index, &mode) == 0 && mode.refresh_rate > 0)
+    {
+        if (sdlHzOut)
+            *sdlHzOut = mode.refresh_rate;
+        return 1'000'000'000ull / uint64_t(mode.refresh_rate);
+    }
+    return 0;
+}
+
+void PublishDisplayRefresh(int sdlHz)
+{
+    (void)sdlHz;
+    uint64_t ns = VkRenderer_PresentRefreshNs();
+    const char* src = "the presentation engine";
+    if (!ns)
+    {
+        int wholeHz = 0;
+        ns = WindowRefreshNs(g_window, &wholeHz);
+        src = wholeHz ? "SDL (whole Hz, approximate)" : "the OS";
+    }
+    const uint64_t old = g_displayRefreshNs.load(std::memory_order_relaxed);
+    const uint64_t d = ns > old ? ns - old : old - ns;
+    if (!ns || (old && d * 1000 <= old))
+        return;
+    g_displayRefreshNs.store(ns, std::memory_order_relaxed);
+    fprintf(stderr, "[refresh] display refresh %.3f Hz (%.4f ms) from %s%s\n",
+            1e9 / double(ns), double(ns) / 1e6, src, old ? " — changed" : "");
+    Vd_DisplayRefreshChanged(ns);
+}
 
 void PublishDisplaySize()
 {
@@ -358,6 +416,7 @@ void PublishDisplaySize()
         return;
     g_displayRefreshHz.store(mode.refresh_rate > 0 ? mode.refresh_rate : 0,
                              std::memory_order_relaxed);
+    PublishDisplayRefresh(mode.refresh_rate);
     // macOS REPORTS DISPLAY MODES IN POINTS, and the internal resolution is in PIXELS.
     // On a Retina laptop the desktop read 1147x745 where the screen is 2294x1490, so a
     // saved 2048x1152 was "larger than the display" and every launch was clamped to
@@ -904,10 +963,12 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
         snprintf(resName, sizeof resName, "%u X %u", resW, resH);
     // The frame cap's display name. Values come from the validated set in
     // settings.cpp, so the fallback only fires on a hand-edited file mid-run.
+    // On this screen: the saved cap's snap (a cap saved as 60 reads 48 on 144 Hz).
     char capName[16];
     snprintf(capName, sizeof capName, "%s", UiText(UiStr::Off));
     if (const int cap = Settings_FpsCap(); cap > 0)
-        snprintf(capName, sizeof capName, "%d", cap);
+        snprintf(capName, sizeof capName, "%s",
+                 RefreshCaps::MenuLabel(cap, Host_DisplayRefreshNs()).c_str());
     // The FOV row shows "OG" at 0 — the plan's language for "exactly the game's own
     // camera" — and a signed degree adjustment otherwise. Applies LIVE.
     char fovName[8] = "OG";
@@ -2206,8 +2267,18 @@ bool Host_RunLauncher()
         Settings_InternalRes(rw, rh);
         char resBuf[32];
         snprintf(resBuf, sizeof resBuf, "%ux%u", rw, rh);
+        // The launcher's display decides the cap rungs, re-read about once a second
+        // (QueryDisplayConfig is not free) so a drag to another monitor re-labels them.
+        static uint64_t launchRefreshNs = 0;
+        static int refreshAge = 0;
+        if (!launchRefreshNs || ++refreshAge >= 60)
+        {
+            launchRefreshNs = WindowRefreshNs(win);
+            refreshAge = 0;
+        }
         char fpsBuf[16];
-        snprintf(fpsBuf, sizeof fpsBuf, "%d", Settings_FpsCap());
+        snprintf(fpsBuf, sizeof fpsBuf, "%s",
+                 RefreshCaps::MenuLabel(Settings_FpsCap(), launchRefreshNs).c_str());
         char fovBuf[16];
         snprintf(fovBuf, sizeof fovBuf, "+%d", Settings_Fov());
         // Every label and value name comes from ui_strings.h in the SUBTITLES
@@ -2520,12 +2591,10 @@ bool Host_RunLauncher()
                 }
                 case 6:
                 {
-                    static const int caps[] = { 0, 30, 60, 120 };
-                    int cur = 0;
-                    for (int i = 0; i < 4; ++i)
-                        if (caps[i] == Settings_FpsCap())
-                            cur = i;
-                    Settings_SetFpsCap(caps[(cur + dir + 4) % 4]);
+                    // OFF and the caps this display's refresh divides (wrapping, as
+                    // the launcher's rows do).
+                    Settings_SetFpsCap(RefreshCaps::Step(Settings_FpsCap(), launchRefreshNs,
+                                                         dir, true));
                     break;
                 }
                 case 7:
@@ -3670,6 +3739,11 @@ const char* Host_Glyph5x7(char c)
 int Host_DisplayRefreshHz()
 {
     return g_displayRefreshHz.load(std::memory_order_relaxed);
+}
+
+uint64_t Host_DisplayRefreshNs()
+{
+    return g_displayRefreshNs.load(std::memory_order_relaxed);
 }
 
 #endif // CZ_HAVE_SDL

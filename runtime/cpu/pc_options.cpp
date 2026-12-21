@@ -57,6 +57,7 @@
 #include "../kernel/memory.h"
 #include "../host/settings.h"
 #include "../host/window.h"
+#include "../host/refresh_caps.h"
 #include "../gpu/vd.h"
 #include "../gpu/vk_renderer.h"
 #include "pc_options.h"
@@ -840,22 +841,13 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
                 }
                 case 5:
                 {
-                    // The frame cap ladder. OFF is first so the default reads as
-                    // "nothing capped", matching the part-54 500-ceiling default.
-                    static const int kCaps[] = { 0, 30, 60, 90, 120, 240, 480 };
-                    constexpr int kNumCaps = int(sizeof kCaps / sizeof *kCaps);
-                    int at = 0;
-                    for (int i = 0; i < kNumCaps; ++i)
-                        if (kCaps[i] == Settings_FpsCap())
-                            at = i;
-                    // Clamped like the resolution ladder — wrapping an ordered
-                    // list is the same first-press surprise.
-                    at += dir;
-                    if (at < 0)
-                        at = 0;
-                    if (at >= kNumCaps)
-                        at = kNumCaps - 1;
-                    const int cap = kCaps[at];
+                    // The frame cap ladder: OFF, then only the caps this screen's
+                    // refresh divides (host/refresh_caps.h; 144 Hz: 21 24 29 36 48 72
+                    // 144), so every frame is held a whole number of refreshes.
+                    // Clamped like the resolution ladder — wrapping an ordered list is
+                    // the same first-press surprise.
+                    const int cap = RefreshCaps::Step(Settings_FpsCap(),
+                                                      Host_DisplayRefreshNs(), dir, false);
                     Settings_SetFpsCap(cap);
                     Vd_SetFpsCapLive(cap);   // applies within one pump tick
                     break;

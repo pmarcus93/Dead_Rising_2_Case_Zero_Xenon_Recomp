@@ -81,12 +81,14 @@ struct State
                                  // OFF by default: they are legal notices.
 };
 
-// The frame-cap values the panel offers. A set rather than a range because the vblank
-// period only lands exactly on these (docs/archive/part60-night-plan.md item 5), and a value
-// written by hand into the file that is not one of them is clamped to OFF loudly.
+// The frame cap: 0 (OFF) or 20..500 fps. Until 2026-12-21 a set (30 60 90 120 240 480);
+// the menu now offers the screen's own divisors (host/refresh_caps.h: 144 Hz -> 144, 72,
+// 48, 36, 29, 24, 21 as saved), and any saved value is snapped to the current screen's
+// nearest divisor at runtime (gpu/vd.cpp), so the file may hold any whole number in the
+// range. Outside it is clamped to OFF loudly, as before.
 bool ValidFpsCap(long v)
 {
-    return v == 0 || v == 30 || v == 60 || v == 90 || v == 120 || v == 240 || v == 480;
+    return v == 0 || (v >= 20 && v <= 500);
 }
 
 std::mutex g_mutex;
@@ -121,7 +123,7 @@ void SaveLocked()
             "vsync=%d\n"
             "shadow_tier=%d\n"     // 0 low, 1 medium, 2 high
             "msaa=%d\n"            // 0 off, 2, 4 — next launch; CZ_VK_MSAA wins
-            "fps_cap=%d\n"         // 0 = off, else 30/60/90/120/240/480
+            "fps_cap=%d\n"         // 0 = off, else 20..500, snapped to the screen's refresh/n
             "fov=%d\n"             // field-of-view adjustment in degrees, -10..+30, 0 = OG
             "aspect=%d\n"          // 0 = 16:9, 1 = 21:9 (applies at next launch)
             "rt_shadows=%d\n"     // 0 = OG, 1 = RT LOW (needs a ray-query device)
@@ -250,8 +252,8 @@ void Settings_Load(const std::string& path)
             if (ValidFpsCap(v))
                 g_state.fpsCap = int(v);
             else
-                fprintf(stderr, "[settings] fps_cap=%ld is not one of "
-                                "0/30/60/90/120/240/480 — using OFF\n", v);
+                fprintf(stderr, "[settings] fps_cap=%ld is not 0 or 20..500 — using "
+                                "OFF\n", v);
         }
         else if (!strcmp(key, "exposure_x10"))
         {

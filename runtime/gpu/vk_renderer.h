@@ -127,6 +127,10 @@ float VkRenderer_WideFovFactor();
 // The EDRAM sample count this run is rendering with (1/2/4; 0 before init) — part
 // 108's panel row compares the persisted setting against it.
 int VkRenderer_MsaaSamples();
+// The refresh period the presentation engine reports for the swapchain's display, in
+// ns (VK_EXT_present_timing / VK_GOOGLE_display_timing, read by present pacing); 0 when
+// neither extension is up or nothing has been read yet. Any thread.
+uint64_t VkRenderer_PresentRefreshNs();
 
 // ===================================================================================
 // Phase C (the D3D pivot): the SAME renderer driven from the API line

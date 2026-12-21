@@ -8676,6 +8676,12 @@ static void PrintDriverLine(const DeviceCaps& c, const char* tag)
 // waits: the feedback is whatever has arrived, and a present with no anchor yet goes
 // out as soon as possible.
 
+// The presentation engine's refresh period, mirrored for other threads
+// (VkRenderer_PresentRefreshNs: the window thread's refresh-aware frame caps). 0 between
+// swapchains, so a move to another monitor falls back to the OS's figure until the new
+// swapchain's first read.
+std::atomic<uint64_t> g_presentRefreshNs{ 0 };
+
 // After the device exists: the backend's entry points, and the one line that says what
 // engaged. A backend whose entry points do not resolve stands down, loudly.
 void Pace_ResolveEntryPoints()
@@ -8934,6 +8940,7 @@ static bool Pace_ReadRefresh(bool force = false)
         P.cadence.Reset();
     }
     P.refreshNs = ns;
+    g_presentRefreshNs.store(ns, std::memory_order_relaxed);
     return ns != 0;
 }
 
@@ -17543,6 +17550,7 @@ void DestroySwapchainObjects()
     R->pace.sched.Reset();
     R->pace.swapchainReady = false;
     R->pace.outstanding = 0;
+    g_presentRefreshNs.store(0, std::memory_order_relaxed);
 }
 
 bool CreateSwapchain(uint32_t wantW, uint32_t wantH)
@@ -36496,6 +36504,11 @@ void VkRenderer_RequestSwapchainRebuild()
 int VkRenderer_MsaaSamples()
 {
     return R ? int(R->msaaSamples) : 0;
+}
+
+uint64_t VkRenderer_PresentRefreshNs()
+{
+    return g_presentRefreshNs.load(std::memory_order_relaxed);
 }
 
 float VkRenderer_WideFovFactor()

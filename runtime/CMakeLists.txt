@@ -402,6 +402,8 @@ add_executable(cz_runtime
     gpu/vd.cpp
     gpu/pm4.cpp
     gpu/pump_split.cpp
+    host/refresh_caps.cpp            # 2026-12-21: refresh-aware frame caps (divisors + snap)
+    host/display_refresh.cpp         # 2026-12-21: the OS's exact refresh period (Windows QueryDisplayConfig)
     gpu/present_pacing.cpp           # 2026-12-21: present pacing arithmetic (whole + fractional cadence)
     gpu/vk_renderer.cpp              # phase 5; inert unless CZ_VKDRAW=1
     gpu/shader_translator.cpp        # release D.2; --translate-shaders and D.4's seam
@@ -824,3 +826,10 @@ add_executable(present_pacing_test
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/present_pacing_test.cpp
     gpu/present_pacing.cpp)
 target_include_directories(present_pacing_test PRIVATE gpu)
+
+# THE REFRESH-AWARE CAPS' CHECK (tools/refresh_caps_test.cpp): the rung lists, the snap
+# and the menu stepping. Exit 1 = a prediction failed.
+add_executable(refresh_caps_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/refresh_caps_test.cpp
+    host/refresh_caps.cpp)
+target_include_directories(refresh_caps_test PRIVATE host)

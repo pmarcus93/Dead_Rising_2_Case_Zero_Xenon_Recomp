@@ -11,6 +11,7 @@
 #include "vd.h"
 
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -34,6 +35,7 @@
 #include "pump_stats.h"
 #include "vk_renderer.h"
 #include "../host/settings.h"
+#include "../host/refresh_caps.h"
 
 // kernel/imports.cpp — the clock sources the timestamp bundle is refreshed from.
 uint64_t KernelSystemTime();
@@ -227,6 +229,46 @@ int g_fpsCapValue = -1;
 std::atomic<int> g_vblankPeriodUs{ 0 };   // 0 = not yet initialized
 bool g_vblankPeriodLocked = false;        // an env var chose it; the menu is refused
 
+// REFRESH-AWARE CAPS (2026-12-21, host/refresh_caps.h). A cap from the settings file or
+// the menu is snapped to the screen's nearest refresh/n, so every frame is held exactly n
+// refreshes (present pacing then reports WHOLE). The saved fps is kept as the player
+// chose it and re-snapped whenever the screen's exact refresh changes
+// (Vd_DisplayRefreshChanged, from the window thread). Until the refresh is known the
+// old arithmetic applies (500000/fps). CZ_FPS_CAP / CZ_VBLANK_MS are untouched: their
+// whole-millisecond period stays the measurement arm.
+std::atomic<uint64_t> g_capRefreshNs{ 0 };
+std::atomic<int> g_capSavedFps{ 0 };
+
+int SettingsCapUs(int fps, uint64_t refreshNs)
+{
+    if (fps <= 0)
+        return 1000;   // OFF: the part-53 500-ceiling that never binds
+    if (!refreshNs)
+        return std::max(1000, 500000 / fps);
+    const int n = RefreshCaps::Snap(fps, refreshNs);
+    if (!n)
+        return std::max(1000, 500000 / fps);
+    const double cap = RefreshCaps::CapFps(refreshNs, n);
+    const int us = std::max(1000, RefreshCaps::VblankUs(refreshNs, n));
+    // Logged once per (fps, refresh) pair: the window thread re-publishes on changes only,
+    // but the start-up read and the menu can ask for the same pair twice.
+    static int lastFps = -1;
+    static uint64_t lastNs = 0;
+    if (fps != lastFps || refreshNs != lastNs)
+    {
+        lastFps = fps;
+        lastNs = refreshNs;
+        if (std::fabs(cap - fps) > 0.005 * fps)
+            fprintf(stderr, "[vd] frame cap %d fps does not divide %.3f Hz: SNAPPED to %s "
+                            "fps (refresh/%d) for this screen; the saved value stays %d\n",
+                    fps, 1e9 / double(refreshNs), RefreshCaps::Label(cap).c_str(), n, fps);
+        else
+            fprintf(stderr, "[vd] frame cap %s fps = refresh/%d on %.3f Hz\n",
+                    RefreshCaps::Label(cap).c_str(), n, 1e9 / double(refreshNs));
+    }
+    return us;
+}
+
 int VblankPeriodUs()
 {
     int us = g_vblankPeriodUs.load(std::memory_order_relaxed);
@@ -250,8 +292,10 @@ int VblankPeriodUs()
         // The panel's persisted cap. Microsecond arithmetic: the cap is two vblanks
         // (the title's own interval), so the period that caps at `fps` is 500000/fps
         // us — 90 -> 5555, 240 -> 2083, 480 -> 1041, each within 0.1% of exact where
-        // the millisecond ladder missed 90 by 11%.
-        us = std::max(1000, 500000 / fps);
+        // the millisecond ladder missed 90 by 11%. Snapped to the screen's nearest
+        // refresh/n once its exact refresh is known (SettingsCapUs).
+        g_capSavedFps.store(fps, std::memory_order_relaxed);
+        us = SettingsCapUs(fps, g_capRefreshNs.load(std::memory_order_relaxed));
     }
     else
         us = 1000;   // OFF: the part-53 500-ceiling that never binds
@@ -1135,16 +1179,45 @@ void Vd_SetFpsCapLive(int fps)
                         "pins the period for this run\n");
         return;
     }
-    const int us = fps > 0 ? std::max(1000, 500000 / fps) : 1000;
+    g_capSavedFps.store(fps, std::memory_order_relaxed);
+    const int us = SettingsCapUs(fps, g_capRefreshNs.load(std::memory_order_relaxed));
     g_vblankPeriodUs.store(us, std::memory_order_relaxed);
-    char capName[16];
+    char capName[24];
     if (fps > 0)
-        snprintf(capName, sizeof capName, "%d fps", fps);
+        snprintf(capName, sizeof capName, "%s fps",
+                 RefreshCaps::Label(500000.0 / us).c_str());
     else
         snprintf(capName, sizeof capName, "OFF");
     fprintf(stderr, "[vd] frame cap now %s — vblank period %d us (cap %d us)\n",
             capName, us, 2 * us);
     RefreshRate_SyncGuest(1000000.0f / float(us));
+}
+
+void Vd_DisplayRefreshChanged(uint64_t refreshNs)
+{
+    g_capRefreshNs.store(refreshNs, std::memory_order_relaxed);
+    if (!g_vblankPeriodUs.load(std::memory_order_relaxed))
+        return;   // not resolved yet: VblankPeriodUs will snap with this refresh
+    if (g_vblankPeriodLocked)
+        return;   // CZ_FPS_CAP / CZ_VBLANK_MS: a measurement arm never moves
+    const int fps = g_capSavedFps.load(std::memory_order_relaxed);
+    if (fps <= 0)
+        return;
+    const int us = SettingsCapUs(fps, refreshNs);
+    if (us == g_vblankPeriodUs.load(std::memory_order_relaxed))
+        return;
+    g_vblankPeriodUs.store(us, std::memory_order_relaxed);
+    fprintf(stderr, "[vd] frame cap re-snapped for the new refresh — vblank period %d us "
+                    "(cap %d us)\n", us, 2 * us);
+    RefreshRate_SyncGuest(1000000.0f / float(us));
+}
+
+double Vd_EffectiveCapFps()
+{
+    VblankPeriodUs();
+    if (g_vblankPeriodLocked || g_capSavedFps.load(std::memory_order_relaxed) <= 0)
+        return 0.0;
+    return 500000.0 / double(g_vblankPeriodUs.load(std::memory_order_relaxed));
 }
 
 PumpStats PumpStats_Read()
