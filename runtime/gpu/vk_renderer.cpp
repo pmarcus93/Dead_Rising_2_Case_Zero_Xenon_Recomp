@@ -9079,10 +9079,15 @@ void Pace_Collect()
         const double k = 100.0 / double(P.presented);
         const PresentPacing::Policy pol = PresentPacing::Classify(
             uint64_t(windowCapUs) * 2000, P.refreshNs, P.fractional);
-        fprintf(stderr, "[pace] cap %.2f fps on %.3f Hz (%s%s)%s: %llu presents, gap in "
+        char capText[32];
+        if (windowCapUs > 1000)
+            snprintf(capText, sizeof capText, "cap %.2f fps", 500000.0 / double(windowCapUs));
+        else
+            snprintf(capText, sizeof capText, "cap OFF");
+        fprintf(stderr, "[pace] %s on %.3f Hz (%s%s)%s: %llu presents, gap in "
                         "refreshes: 1:%.1f%% 2:%.1f%% 3:%.1f%% 4:%.1f%% 5:%.1f%% 6+:%.1f%% | "
                         "scheduled %llu, rebased %llu, late %llu, catch-ups %llu\n",
-                500000.0 / double(windowCapUs), P.refreshNs ? 1e9 / double(P.refreshNs) : 0.0,
+                capText, P.refreshNs ? 1e9 / double(P.refreshNs) : 0.0,
                 !P.pacing ? "pacing off"
                 : pol.mode == PresentPacing::Mode::Whole ? "whole"
                 : pol.mode == PresentPacing::Mode::Fractional ? "fractional" : "stood down",
@@ -9147,10 +9152,18 @@ PaceRequest Pace_Target()
                     unsigned(ratio), unsigned(ratio) + 1,
                     P.relative ? "relative targets" : "absolute targets");
         else
-            fprintf(stderr, "[pace] cap %.2f fps on %.3f Hz (%.4f refreshes a frame): "
+        {
+            // OFF is the 1 ms vblank (a 2 ms, 500 fps ceiling that never binds): name it,
+            // rather than print the ceiling or a 0.00 cap next to a non-zero ratio.
+            char cap[32];
+            if (frameNs > 2'000'000)
+                snprintf(cap, sizeof cap, "cap %.2f fps", 1e9 / double(frameNs));
+            else
+                snprintf(cap, sizeof cap, "cap OFF");
+            fprintf(stderr, "[pace] %s on %.3f Hz (%.4f refreshes a frame): "
                             "pacing stands down — %s\n",
-                    frameNs > 2'000'000 ? 1e9 / double(frameNs) : 0.0,
-                    1e9 / double(P.refreshNs), ratio, pol.reason);
+                    cap, 1e9 / double(P.refreshNs), ratio, pol.reason);
+        }
         P.loggedMode = pol.mode;
         P.loggedFrameNs = frameNs;
         P.loggedRefreshNs = P.refreshNs;
