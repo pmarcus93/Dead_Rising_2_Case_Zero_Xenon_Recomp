@@ -327,7 +327,8 @@ It records the power source, the power mode and the load average, and warns on b
 low-power mode, on a busy machine, or when frames over 100 ms distort the mean. The real
 mouse and keyboard are ignored during a run. It refuses to report rather than report a false null: a
 `tile-once` run whose arms did not issue different draw counts is an error, and a soak that
-missed the crowd is marked INVALID and dropped by `compare`.
+missed the crowd is marked INVALID and dropped by `compare`. `CZ_*` variables left in the
+shell reach the game, so they are printed and recorded with `--env`'s.
 
 ## Reading a performance A/B on the autonomous route (part 75's corrections)
 

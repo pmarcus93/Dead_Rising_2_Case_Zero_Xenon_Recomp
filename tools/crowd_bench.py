@@ -89,7 +89,10 @@ def user_settings_file():
 
 def command_output(*cmd):
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+        # errors="replace": tasklist answers in the console's code page and the system's
+        # language, and only the ASCII parts are looked at.
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace",
+                              timeout=10).stdout or ""
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -183,6 +186,13 @@ def run_once(args, run_dir, extra_env):
         print(f"[bench] WARNING {w}")
 
     env = dict(os.environ)
+    # A variable left over in the shell reaches the game as surely as --env does, so it is
+    # recorded and printed the same way: a forgotten CZ_PM4_TILE_ONCE=1 is the wrong baseline.
+    shown = {k: v for k, v in env.items() if k.startswith("CZ_")}
+    if shown:
+        warnings.append("set in this shell and passed to the game: " + ", ".join(sorted(shown)))
+        print(f"[bench] WARNING {warnings[-1]}")
+    shown.update(extra_env)
     env.update({
         "CZ_VKDRAW": "1", "CZ_PACING_GRAPH": "1", "CZ_BUG_REPORTS": "0",
         "CZ_DEBUG_MENU": "1", "CZ_FAKE_START_MS": "100", "CZ_FAKE_PRESS_SEQ": seq,
@@ -237,7 +247,7 @@ def run_once(args, run_dir, extra_env):
     meta = {"label": args.label, "mode": args.cmd, "exe": str(exe), "source": git_describe(),
             "host": platform.platform(), "machine": facts, "warnings": warnings,
             "block": args.block if args.cmd == "tile-once" else 0, "soak_s": args.soak,
-            "env": extra_env, "set": args.set, "when": time.strftime("%Y-%m-%d %H:%M:%S")}
+            "env": shown, "set": args.set, "when": time.strftime("%Y-%m-%d %H:%M:%S")}
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2))
     return analyze_run(run_dir)
 
@@ -371,10 +381,14 @@ def analyze_run(run_dir):
             t += rows[k]["wall"]
         s["result"] = r = score(rows[k:])
         r["frames"], r["fps"] = len(rows) - k, 1000 / r["mean"]
-        # Draw-once halves the count, so the crowd test cannot be a flat 7,000 for it.
-        if r["draws"] < MIN_DRAWS * 0.55:
-            warnings.append(f"INVALID: the soak has a median of {r['draws']:.0f} draws, so "
-                            f"the route missed the crowd (or the detail settings are low)")
+        # Draw-once issues about 57% of the draws for the same crowd, so only a run that has
+        # it on may pass with fewer. For any other run that would be a quiet street.
+        once = meta["env"].get("CZ_PM4_TILE_ONCE", "0") not in ("", "0")
+        need_draws = MIN_DRAWS * (0.55 if once else 1)
+        if r["draws"] < need_draws:
+            warnings.append(f"INVALID: the soak has a median of {r['draws']:.0f} draws "
+                            f"({need_draws:.0f} needed), so the route missed the crowd (or the "
+                            f"detail settings are low)")
             r["invalid"] = True
         lines.append(f"   soak: {r['frames']} frames, median {r['draws']:.0f} draws, "
                      f"{r['fps']:.1f} fps")
