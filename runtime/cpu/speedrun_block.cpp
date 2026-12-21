@@ -122,6 +122,9 @@ bool g_wasLoading = false;
 uint32_t g_lastCine = 0;
 bool g_decodeTrusted = true;
 uint32_t g_lastState = 0xFFFFFFFEu;   // a value no state index can take
+// The same state's name for other threads (SpeedrunBlock_StateName). Always a string
+// literal from kStateNames or "?", so the pointer stays valid for the whole run.
+std::atomic<const char*> g_stateName{ "?" };
 
 // THE EVENT RING. 64 entries is every load and cutscene of a Case Zero run with room to
 // spare (the game has 29 cinematic scripts and a handful of loads), so in practice this
@@ -363,6 +366,7 @@ void SpeedrunBlock_Publish(uint8_t* base)
         if (g_lastState != 0xFFFFFFFEu)
             AddEvent(g_frame + 1, "state -> %s", stateName);
         g_lastState = stateIndex;
+        g_stateName.store(stateName, std::memory_order_relaxed);
     }
 
     if (cine && cine != g_lastCine)
@@ -469,6 +473,11 @@ PPC_FUNC(sub_8247A828)
 {
     g_playedNameVa.store(ctx.r5.u32, std::memory_order_release);
     __imp__sub_8247A828(ctx, base);
+}
+
+const char* SpeedrunBlock_StateName()
+{
+    return g_stateName.load(std::memory_order_relaxed);
 }
 
 std::string SpeedrunBlock_EventLog()

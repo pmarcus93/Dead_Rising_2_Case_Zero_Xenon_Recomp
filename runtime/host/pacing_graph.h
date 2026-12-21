@@ -30,6 +30,25 @@ enum class Source
 // Record one frame interval in milliseconds. Any thread.
 void AddSample(double ms, Source src);
 
+// CZ_PACING_LOG=<file>: the same samples the graph is fed, one line each, so a run can be
+// judged offline with the graph's own rules (tools/title_bench.py reads it). Free when
+// the variable is unset: one null-pointer check per call. Lines, space-separated:
+//   P t_ms frame present_id draws cpu_ms refresh_hz cap_fps state
+//       a present call (render thread). cpu_ms is the interval since the previous
+//       present call, -1 on the first; present_id is 0 when present_wait is off.
+//   D t_ms present_id ms
+//       that present reaching the display (present_wait waiter): ms is the interval the
+//       graph plots.
+//   X t_ms present_id
+//       the wait for that present timed out or failed: the interval chain restarts, and
+//       the next D line's interval is measured from a later present.
+// t_ms is a steady clock in milliseconds since the log opened. State is the engine's own
+// state name (SpeedrunBlock_StateName), "?" when it is not known.
+void LogPresent(uint64_t frame, uint64_t presentId, uint32_t draws, double cpuMs,
+                int refreshHz, int capFps, const char* state);
+void LogDisplay(uint64_t presentId, double ms);
+void LogDisplayReset(uint64_t presentId);
+
 bool Visible();
 void Toggle();
 

@@ -5398,3 +5398,26 @@ CZ_VK_NO_PRESENT_WAIT=1      the control: do not enable VK_KHR_present_id/presen
 The panel is drawn on the CPU and copied into the swapchain image, so it costs one
 ~300x128 upload a frame while shown and nothing while hidden; the draw counter
 `swap: pacing graph drawn` counts frames that carried it.
+
+**`CZ_PACING_LOG=<file>` (2026-12-21) writes every sample the graph is fed**, so a run can
+be scored offline with the graph's own rules. `tools/title_bench.py` is its reader. Lines:
+
+```
+P t_ms frame present_id draws cpu_ms refresh_hz cap_fps state   a present call
+D t_ms present_id ms                                            that present on the display
+X t_ms present_id                                               its wait timed out: chain restarts
+```
+
+`state` is the engine's own state name (`SpeedrunBlock_StateName()`, "?" with the
+speedrun block off), which is how a reader finds the title screen (`FrontEnd`) without
+guessing from time or draw counts. Announced at startup (`[pacing] CZ_PACING_LOG: ...
+-> open`), flushed every 64 lines, one null check per present when unset.
+
+**The meter has to be shown able to fail on each machine (gotcha 30).** The first
+positive control, on the M4 Pro into a 75 Hz LG ultrawide, did NOT fail: a 60 fps cap
+(the graph shows CAP 63, the vblank period rounded) scored 99.84% green at a steady
+16.0 ms display interval. A fixed 75 Hz scanout cannot show a frame for 16 ms, so either
+that display was running variable refresh or MoltenVK's present_wait completion is not
+the scanout time. Not resolved. Until it is, a green line on macOS is not evidence of
+even pacing on the glass; on a new Windows or Linux machine, run the same control
+(`--env CZ_FPS_CAP=60` on a refresh 60 does not divide) and see red before trusting green.

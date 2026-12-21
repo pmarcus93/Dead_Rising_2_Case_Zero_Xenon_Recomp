@@ -88,3 +88,8 @@ std::string SpeedrunBlock_EventLog();
 // One publish per presented frame, from the PM4 swap. Cheap: a handful of guest reads
 // and a 256-byte store. A no-op if Init did not run or the feature is switched off.
 void SpeedrunBlock_Publish(uint8_t* base);
+
+// The engine state's name as of the last publish ("FrontEnd", "InGame", ...), "?" before
+// the first or with the block switched off. For host instruments (CZ_PACING_LOG tags each
+// present with it); not part of the block's contract. Any thread.
+const char* SpeedrunBlock_StateName();

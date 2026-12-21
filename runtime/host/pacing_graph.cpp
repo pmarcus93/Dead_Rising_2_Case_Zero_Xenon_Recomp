@@ -96,6 +96,88 @@ void AddSample(double ms, Source src)
     (src == Source::Display ? g_display : g_cpu).Add(ms);
 }
 
+namespace
+{
+
+// The CZ_PACING_LOG file, opened at the first call and announced either way: a log armed
+// and silently not written costs a whole benchmark run before anyone notices.
+struct Log
+{
+    FILE* f = nullptr;
+    std::mutex m;
+    std::chrono::steady_clock::time_point epoch = std::chrono::steady_clock::now();
+    unsigned sinceFlush = 0;
+
+    Log()
+    {
+        const char* path = getenv("CZ_PACING_LOG");
+        if (!path || !*path)
+            return;
+        f = fopen(path, "w");
+        fprintf(stderr, "[pacing] CZ_PACING_LOG: %s -> %s\n", path,
+                f ? "open, one line per present and per display sample"
+                  : "FAILED TO OPEN");
+    }
+    double Ms() const
+    {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                         epoch)
+            .count();
+    }
+    // Flushed every 64 lines rather than every line: a reader that kills the process
+    // loses at most the last ~64 lines, and the present path pays a write syscall about
+    // once a second at 60 fps instead of once a frame.
+    void Wrote()
+    {
+        if (++sinceFlush >= 64)
+        {
+            fflush(f);
+            sinceFlush = 0;
+        }
+    }
+};
+
+Log& TheLog()
+{
+    static Log log;
+    return log;
+}
+
+}   // namespace
+
+void LogPresent(uint64_t frame, uint64_t presentId, uint32_t draws, double cpuMs,
+                int refreshHz, int capFps, const char* state)
+{
+    Log& L = TheLog();
+    if (!L.f)
+        return;
+    std::lock_guard<std::mutex> lock(L.m);
+    fprintf(L.f, "P %.3f %llu %llu %u %.3f %d %d %s\n", L.Ms(), (unsigned long long)frame,
+            (unsigned long long)presentId, draws, cpuMs, refreshHz, capFps,
+            state && *state ? state : "?");
+    L.Wrote();
+}
+
+void LogDisplay(uint64_t presentId, double ms)
+{
+    Log& L = TheLog();
+    if (!L.f)
+        return;
+    std::lock_guard<std::mutex> lock(L.m);
+    fprintf(L.f, "D %.3f %llu %.3f\n", L.Ms(), (unsigned long long)presentId, ms);
+    L.Wrote();
+}
+
+void LogDisplayReset(uint64_t presentId)
+{
+    Log& L = TheLog();
+    if (!L.f)
+        return;
+    std::lock_guard<std::mutex> lock(L.m);
+    fprintf(L.f, "X %.3f %llu\n", L.Ms(), (unsigned long long)presentId);
+    L.Wrote();
+}
+
 bool Visible()
 {
     return g_visible.load(std::memory_order_relaxed);
