@@ -1,4 +1,4 @@
-# All-platform renderer CPU cuts: flat cache layouts, pipeline table, memo and capture
+# All-platform renderer CPU cuts: flat caches, pipeline table, memo, capture and async texture decode
 
 This is a cross-platform change (macOS, Linux, Windows), aiming at the renderer thread
 `cz-draw` — the frame's bound on every platform in the 2026-12 measurements (macOS M4 Pro
@@ -6,7 +6,8 @@ at 1920x1080: wall 7.9-8.0 ms, `cz-draw` 7.1 ms; Linux at the detail-2.0 crowd: 
 bound ~10 ms). The work came out of comparing the Unleashed Recomp renderer's performance
 techniques against this port: its headline wins (async PSO precompilation, pipeline cache,
 bindless resources, renderer-thread decoupling) are already present here; the remaining
-safe, portable transfer is reducing per-draw/per-fetch CPU locality and container cost.
+safe, portable transfers are reducing per-draw/per-fetch CPU locality and container cost,
+and moving first-sight texture decode off the frame thread.
 
 ## Changes in `runtime/gpu/vk_renderer.cpp`
 
@@ -36,6 +37,32 @@ safe, portable transfer is reducing per-draw/per-fetch CPU locality and containe
    early returns; a user-provided empty default constructor prevents `emplace_back()` from
    value-initializing the whole POD. The pump writes each capture once.
 
+5. **First-sight texture decode runs on the guard-pool workers and finalizes before submit.**
+   A new texture used to cost ~60 µs of synchronous untile/mip/guard CPU on `cz-draw` before
+   the draw could be recorded; a streaming burst carries hundreds in one frame (part 77:
+   773 uploads, 57.3 ms decode of a 100 ms burst frame). The bindless slot is only an index
+   into the descriptor array, so the image and descriptor do not have to exist when the
+   draw is RECORDED — only before the frame's command buffer is SUBMITTED.
+   - At first fetch, `UploadTextureUncached` snapshots the source bytes (`[va, va+srcBytes)`
+     and the bounded mip-chain range from `mipAddress`) into the job, allocates and returns
+     the slot immediately (recorded in `pendingSlots` so a same-frame second fetch reuses
+     it), and queues `DecodeTextureCore` onto the guard pool's workers.
+   - `DecodeTextureCore` runs the same base untile, mip chain, mip guards and source guard as
+     before, writing its counters/timings into the job instead of the renderer's global
+     ledgers. It reads only the job's snapshot, never guest memory.
+   - `FinalizePendingTextures` (called in `SubmitFrame` before `FlushTextureUploads`) waits
+     for the jobs (helping drain the queue itself, so a starved pool cannot deadlock it),
+     then runs the remaining cz-draw work in fetch order: golden store/quarantine, gravel,
+     scan diagnostics, `CreateImage`, staging memcpy, descriptor update, `TexInsert`.
+   - The upload copies themselves still use the existing batch copy path
+     (`FlushTextureUploads`, submitted on `R->queue` ahead of the frame's command buffer);
+     the picture and the ordering argument are unchanged. `CZ_VK_NO_TEX_WORKERS=1` is the
+     same-binary control arm and restores the synchronous path byte for byte.
+   - Separate Vulkan transfer queue: not enabled here. On MoltenVK there is only the
+     graphics family; on discrete GPUs where a second family exists, image/buffer sharing
+     and queue-family ownership add an untested path for the ~4 ms staging+copy-record
+     remainder after the ~57 ms decode moved. Kept as the follow-up.
+
 ## Verification so far
 
 - Builds cleanly against the current tree; `./runtime/build/cz_runtime --smoke` passes.
@@ -44,6 +71,16 @@ safe, portable transfer is reducing per-draw/per-fetch CPU locality and containe
 - Two-way memo hit rate, same binary, 18 s headless boot each arm:
   `CZ_VK_TEXMEMO_1WAY=1` **8,677,541 hits / 7,364,304 misses (54.1% served)** vs two-way
   **8,893,680 / 6,773,228 (56.8%)**, both with 0 disagreements (~8% fewer misses).
+- Async texture decode, 20 s headless boot: `[texasync] ON`, **910 async decodes queued**,
+  **1,632 pending slot reuses**, 0 decode/image failures, 913 uploads (sync control 915,
+  within run-to-run frame-count variance), same decode split (aggregate worker time) and
+  same batch flush statistics. An 18 s / 12 s headless boot gave 796 queued = 796 uploaded.
+  `CZ_VK_NO_TEX_WORKERS=1` logs `[texasync] OFF` and follows the old path.
+- Picture parity: autoroute (DebugJump to Case 0-2) async vs sync with `CZ_VK_FRAME_STATS`
+  and `CZ_VK_FRAME_STATS_SURFACE=0684B000`: 18 content-matched frames (same draws,
+  vertices, drawFingerprint, cameraFingerprint) had **18/18 identical pixelHash**; the
+  surface address reported no scene content in this era, so the presented hash is the
+  comparison. No mismatches.
 - Preliminary windowed crowd-route campaign (1920x1080, VSync/MSAA/MetalFX off, details
   2.0, `CZ_NO_AUDIO_OUT=1`, 3 runs/arm attempted): the host was loaded and two runs were
   invalid (`base1` never held the crowd, `new3` ran at 12-18 ms wall across all loads).

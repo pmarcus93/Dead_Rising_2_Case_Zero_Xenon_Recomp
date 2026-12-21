@@ -493,8 +493,12 @@ Each entry is a change or a measurement, with its control arm and its numbers.
   oracles and the A5 kernel-call gate (no Xenia captures on this machine). Logs:
   `log_i3{base,new}{1,2}.txt`.
 - **SHIPPED on the fork branch `perf/renderer-cpu-caches` (2026-12-21, all platforms):**
-  five `cz-draw` CPU cuts — `FlatCache` AoS layout, flat open-addressed pipeline table,
+  `cz-draw` CPU cuts — `FlatCache` AoS layout, flat open-addressed pipeline table,
   two-way texture-slot memo (54.1% -> 56.8% served in an 18 s headless boot), single-lookup
-  memo miss, and `DrawCapture` filled in place. `CZ_VK_TEXMEMO_1WAY=1` and
-  `CZ_VK_TEXMEMO_OLD_LOOKUP=1` are the same-binary controls; details and the preliminary
-  (loaded-machine, not-yet-admissible) campaign in `docs/perf-renderer-cpu-caches.md`.
+  memo miss, `DrawCapture` filled in place, and first-sight texture decode moved onto the
+  guard-pool workers from a per-job source snapshot and finalized before frame submit
+  (`[texasync]`, control `CZ_VK_NO_TEX_WORKERS=1`; 20 s boot: 910 queued, 1,632 slot reuses,
+  18/18 matched-frame pixel hashes identical). `CZ_VK_TEXMEMO_1WAY=1` and
+  `CZ_VK_TEXMEMO_OLD_LOOKUP=1` are the other same-binary controls; details and the
+  preliminary (loaded-machine, not-yet-admissible) campaign in
+  `docs/perf-renderer-cpu-caches.md`.

@@ -3821,6 +3821,12 @@ CZ_VK_TEXMEMO_1WAY=1  the control arm for the two-way memo (`docs/perf-renderer-
 CZ_VK_TEXMEMO_OLD_LOOKUP=1  the control arm for the single-lookup memo miss: after a miss,
                   re-hash the key and `TexFind` the entry again just to stamp its recency
                   instead of taking the pointer `UploadTextureUncached` already has.
+CZ_VK_NO_TEX_WORKERS=1  **the control arm for async texture decode.** First-sight texture
+                  decode normally runs on the guard pool's workers from a snapshot of the
+                  source bytes and finalizes before frame submit; this keeps the synchronous
+                  decode on `cz-draw` (the pre-change path byte for byte). Prints
+                  `[texasync] ON|OFF` once. Also forced off by `CZ_VK_NO_SUBMIT` and the mip
+                  guard verifier arms, which write shared diagnostic globals.
 ```
 
 ```

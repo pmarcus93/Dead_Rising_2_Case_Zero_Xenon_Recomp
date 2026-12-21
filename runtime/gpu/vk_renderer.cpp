@@ -2658,6 +2658,9 @@ void ParRec_WorkerDrain(uint32_t workerIdx);
 // ...and the same two hooks for the part-111 shared-block pre-zero (item B1).
 bool Prezero_Pending();
 void Prezero_WorkerDrain();
+// ...and the texture decode jobs (async texture upload, defined with the texture code).
+bool TexDecode_Pending();
+bool TexDecode_WorkerDrain(unsigned workerIdx);
 
 void GuardWorker(unsigned workerIdx)
 {
@@ -2670,7 +2673,7 @@ void GuardWorker(unsigned workerIdx)
             std::unique_lock<std::mutex> lk(gp.mx);
             gp.wake.wait(lk, [&] {
                 return gp.generation != seen || ParRec_PendingChunks() ||
-                       Prezero_Pending();
+                       Prezero_Pending() || TexDecode_Pending();
             });
             seen = gp.generation;
         }
@@ -2678,6 +2681,10 @@ void GuardWorker(unsigned workerIdx)
         // Record chunks FIRST: a chunk blocks THIS frame's submit where a guard job
         // is a prediction for the next frame — the priorities are not symmetric.
         ParRec_WorkerDrain(workerIdx);
+        // Texture decode is also for THIS frame's submit (draws sampled the slots); it
+        // comes before the pre-zero and the next-frame guard prediction.
+        if (TexDecode_Pending())
+            TexDecode_WorkerDrain(workerIdx);
         // ...then the pre-zero, which is for THIS frame and which the pump will start
         // asking for at its first draw. A guard job is a prediction for the NEXT frame,
         // so it is the lowest priority of the three.
@@ -2699,6 +2706,8 @@ void GuardWorker(unsigned workerIdx)
             // dispatch of hashes.
             if (ParRec_PendingChunks())
                 ParRec_WorkerDrain(workerIdx);
+            if (TexDecode_Pending())
+                TexDecode_WorkerDrain(workerIdx);
             if (Prezero_Pending())
                 Prezero_WorkerDrain();
         }
@@ -11454,6 +11463,1441 @@ static bool SnapshotAnyFormat()
     return on;
 }
 
+// ===================================================================================
+// ASYNC TEXTURE DECODE — texture first-sight decode off cz-draw (see the block
+// comment at TexUploadWork). CZ_VK_NO_TEX_WORKERS=1 is the synchronous control arm.
+// ===================================================================================
+struct TexUploadWork
+{
+    xenos::TextureFetch t{};
+    uint64_t key = 0;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    uint32_t bytesPerUnit = 0, blockDim = 1;
+    uint32_t unitW = 0, unitH = 0, pitchUnits = 0, srcRows = 0, srcPitchUnits = 0;
+    uint64_t faceBytes = 0, faceSrcStride = 0, srcBytes = 0;
+    uint32_t layers = 1, va = 0, shaderDim = 1;
+    uint64_t faceDstBytes = 0;
+    uint8_t* base = nullptr;
+    const uint8_t* srcBase = nullptr;
+    const uint8_t* mipBase = nullptr;
+    uint64_t mipLimit = 0;
+    std::vector<uint8_t> baseCopy;
+    std::vector<uint8_t> mipCopy;
+    std::vector<uint8_t> pixels;
+    std::vector<VkBufferImageCopy> copies;
+    uint32_t levelCount = 1;
+    bool decodeFailed = false;
+    uint64_t guard = 0;
+    uint64_t decAllocNs = 0, decBaseNs = 0, decMipNs = 0, decMipChkNs = 0,
+             decGuardNs = 0, decCoreNs = 0;
+    uint64_t decBaseUnits = 0;
+    size_t mgEmptyWas = 0;
+    uint64_t mgChecked = 0, mgDisagree = 0;
+    std::vector<const char*> counts;
+    bool hasSkipped = false;
+    uint64_t skippedUnits = 0;
+    bool mipRejected = false;
+    uint32_t mipRejLevel = 0;
+    double mipRejCur = 0.0, mipRejPrev = 0.0;
+    uint64_t mipRejChainOff = 0;
+    bool preallocated = false;
+    uint32_t slot = 0;
+    bool slotFromCounter = false;
+    void addCount(const char* lit) { counts.push_back(lit); }
+};
+
+struct TexDecodeJob
+{
+    TexUploadWork w;
+};
+
+struct TexDecodeState
+{
+    std::mutex queueMx;
+    std::deque<TexDecodeJob*> queue;
+    std::mutex doneMx;
+    std::condition_variable doneCv;
+    std::vector<std::unique_ptr<TexDecodeJob>> frameJobs;
+    std::unordered_map<uint64_t, uint32_t> pendingSlots;
+    std::atomic<size_t> jobsTotal{ 0 };
+    std::atomic<size_t> jobsDone{ 0 };
+};
+TexDecodeState& TD()
+{
+    static TexDecodeState* s = new TexDecodeState();
+    return *s;
+}
+
+bool TexDecode_Pending()
+{
+    TexDecodeState& s = TD();
+    std::lock_guard<std::mutex> lk(s.queueMx);
+    return !s.queue.empty();
+}
+
+// 0 = off (the control arm), or the environment forbids an async decode whose verifier
+// writes shared globals. The pool must exist and have started its workers.
+bool TexAsyncUsable()
+{
+    static const bool on = [] {
+        if (EnvOn("CZ_VK_NO_TEX_WORKERS"))
+            return false;
+        if (EnvOn("CZ_VK_NO_SUBMIT"))
+            return false;
+        if (EnvOn("CZ_VK_VERIFY_MIP_GUARD") || EnvOn("CZ_VK_VERIFY_MIP_GUARD_POISON"))
+            return false;
+        return true;
+    }();
+    static bool logged = false;
+    if (!logged)
+    {
+        logged = true;
+        if (!on)
+            fprintf(stderr, "[texasync] OFF (CZ_VK_NO_TEX_WORKERS or a sync-only arm) — "
+                            "texture decode stays on cz-draw\n");
+        else
+            fprintf(stderr, "[texasync] ON — first-sight texture decode runs on the "
+                            "guard-pool workers and finalizes before frame submit "
+                            "(CZ_VK_NO_TEX_WORKERS=1 is the control)\n");
+    }
+    return on && g_gp && g_gp->started && GuardPoolWorkers() > 0;
+}
+
+// Upper bound on the byte span the mip chain reader can touch, from mipAddress. The core
+// checks every level against mipLimit before reading, exactly as the synchronous path
+// checked GuestRangeOk per level; copying the whole bound keeps the worker away from
+// guest memory that the guest thread might be rewriting.
+uint64_t MipSourceUpperBound(const xenos::TextureFetch& t, uint32_t blockDim,
+                             uint32_t bytesPerUnit)
+{
+    uint64_t total = 0;
+    for (uint32_t level = 1; level <= t.mipMax && level < 16; ++level)
+    {
+        const uint32_t lw = std::max(1u, t.width >> level);
+        const uint32_t lh = std::max(1u, t.height >> level);
+        const uint32_t luW = (lw + blockDim - 1) / blockDim;
+        const uint32_t luH = (lh + blockDim - 1) / blockDim;
+        const uint32_t lPitch = t.tiled ? ((luW + 31) & ~31u) : luW;
+        const uint32_t lRows = t.tiled ? ((luH + 31) & ~31u) : luH;
+        total += uint64_t(lPitch) * lRows * bytesPerUnit;
+    }
+    return total;
+}
+
+uint32_t AllocateTextureSlot(bool isCube, bool& slotFromCounter)
+{
+    uint32_t& nextSlot = isCube ? R->nextCubeSlot : R->nextTextureSlot;
+    std::vector<uint32_t>& freeSlots = isCube ? R->freeCubeSlots : R->freeTextureSlots;
+    slotFromCounter = false;
+    if (nextSlot < g_maxDescriptors)
+    {
+        slotFromCounter = true;
+        return nextSlot++;
+    }
+    if (!freeSlots.empty())
+    {
+        const uint32_t slot = freeSlots.back();
+        freeSlots.pop_back();
+        Count(isCube ? "texture: CUBE slot reused from the failed-build free list"
+                     : "texture: slot reused from the failed-build free list");
+        return slot;
+    }
+    const uint32_t slot = g_texLruOff ? UINT32_MAX : ReclaimTextureSlot(isCube);
+    if (slot == UINT32_MAX)
+    {
+        Count(isCube ? "texture: CUBE bindless heap full" : "texture: bindless heap full");
+        return UINT32_MAX;
+    }
+    Count(isCube ? "texture: CUBE slot recycled (LRU)" : "texture: slot recycled (LRU)");
+    return slot;
+}
+
+void ReleaseTextureSlot(bool isCube, uint32_t slot, bool slotFromCounter)
+{
+    if (slotFromCounter)
+    {
+        uint32_t& nextSlot = isCube ? R->nextCubeSlot : R->nextTextureSlot;
+        --nextSlot;
+    }
+    else
+        (isCube ? R->freeCubeSlots : R->freeTextureSlots).push_back(slot);
+}
+
+void BindDummyTextureSlot(bool isCube, uint32_t shaderDim, uint32_t slot)
+{
+    VkImageView view = isCube ? R->dummyCube.view
+                      : shaderDim == 0 ? R->dummy1D.view
+                      : shaderDim == 2 ? R->dummy3D.view
+                                       : R->dummy2D.view;
+    VkDescriptorImageInfo ii{};
+    ii.imageView = view;
+    ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet w{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+    w.dstSet = R->sets[isCube ? 2 : 0];
+    w.dstBinding = 0;
+    w.dstArrayElement = slot;
+    w.descriptorCount = 1;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    w.pImageInfo = &ii;
+    vkUpdateDescriptorSets(R->device, 1, &w, 0, nullptr);
+}
+
+void DecodeTextureCore(TexUploadWork& w)
+{
+    const xenos::TextureFetch& t = w.t;
+    auto& pixels = w.pixels;
+    auto& copies = w.copies;
+    uint32_t& levelCount = w.levelCount;
+    const uint32_t bytesPerUnit = w.bytesPerUnit;
+    const uint32_t blockDim = w.blockDim;
+    const uint32_t unitW = w.unitW, unitH = w.unitH;
+    const uint32_t pitchUnits = w.pitchUnits, srcRows = w.srcRows;
+    const uint32_t srcPitchUnits = w.srcPitchUnits;
+    const uint64_t faceBytes = w.faceBytes;
+    const uint64_t faceSrcStride = w.faceSrcStride;
+    const uint64_t srcBytes = w.srcBytes;
+    const uint32_t layers = w.layers;
+    (void)srcRows;
+    (void)srcPitchUnits;
+    // The decode proper: everything from the target allocation through the base untile,
+    // the mip chain and the source guard. All counters/timings go into the work item (the
+    // worker is not allowed to write the renderer's global ledgers); the caller flushes
+    // them on cz-draw in FinishDecodedTexture.
+
+    // Untile (or copy) into a tightly packed staging image, swapping endianness as the
+    // fetch constant asks. The destination is `unitW` wide because that is what the
+    // Vulkan image is; the source is read at its own pitch.
+    const uint64_t faceDstBytes = uint64_t(unitW) * unitH * bytesPerUnit;
+    const uint64_t dstBytes = faceDstBytes * layers;
+    // TIMED SEPARATELY (part 77). `std::vector<uint8_t> pixels(n)` value-initialises, i.e.
+    // it allocates AND writes zero over the whole destination, which is then completely
+    // overwritten by the untile below on every unit that is not skipped. On a 512x512 DXT1
+    // that is 128 KB of stores nobody reads. Whether that matters is a measurement, not an
+    // argument — hence the clock rather than a rewrite.
+    const uint64_t decAllocT0 = CycNow();
+    pixels.assign(size_t(dstBytes), uint8_t(0));
+    w.decAllocNs += CycNow() - decAllocT0;
+
+    // A SMALL PACKED TEXTURE'S BASE IS NOT AT THE TILE ORIGIN (part 59, the R6
+    // gas-sign trace). When packed_mips is set and the shorter dimension is <= 16,
+    // level 0 itself sits at a packed offset inside the shared tile — see
+    // PackedLevelOffset above for the rule, its provenance and its verification.
+    // CZ_VK_NO_PACKED_SMALL=1 is the same-binary control arm for the whole feature
+    // (this offset AND the mipAddr=0 chain below).
+    static const bool noPackedSmall = EnvOn("CZ_VK_NO_PACKED_SMALL");
+    uint32_t base0X = 0, base0Y = 0;
+    const bool smallPacked =
+        !noPackedSmall && t.packedMips && t.tiled && layers == 1 &&
+        PackedLevelOffset(t.width, t.height, blockDim, 0, base0X, base0Y);
+    if (smallPacked)
+        w.addCount("texture: small-packed BASE read at its tile offset");
+
+    // The whole untile below is written for one face. Six faces is that loop six times
+    // over, with both cursors advanced by their own stride — so the loop was lifted out
+    // rather than the body being duplicated, and a 2D texture takes exactly the path it
+    // always did with `face` fixed at 0.
+    const uint64_t decBaseT0 = CycNow();
+    w.decBaseUnits += uint64_t(unitW) * unitH * layers;
+    for (uint32_t face = 0; face < layers; face++)
+    {
+    const uint8_t* src = w.srcBase + face * faceSrcStride;
+    uint8_t* dstFace = pixels.data() + face * faceDstBytes;
+
+    if (t.tiled)
+    {
+        uint32_t log2bpu = 0;
+        while ((1u << log2bpu) < bytesPerUnit)
+            ++log2bpu;
+        if ((1u << log2bpu) != bytesPerUnit)
+        {
+            // The swizzle is defined in terms of a power-of-two unit size. A format
+            // that is not one cannot be untiled by this routine, and pretending
+            // otherwise would scramble it silently.
+            w.addCount("texture: tiled with a non-power-of-two unit, skipped");
+            w.decodeFailed = true;
+            return;
+        }
+        // THE OUT-OF-FOOTPRINT SKIP IS COUNTED, because a skipped unit is not a
+        // no-op: `pixels` is zero-initialised, so the unit stays ZERO, and an all-zero
+        // DXT1 block decodes to OPAQUE BLACK. The symptom is therefore black rectangles
+        // scattered through an otherwise correct texture — the tiled swizzle interleaves,
+        // so the units that fall outside are not a truncated bottom edge but a pattern
+        // of blocks — and the operator sees it as "the Still Creek sign has smears on
+        // it" while every counter in the renderer reads healthy. It was a bare
+        // `continue` for the whole of phase 5 (gotcha 171: a counter behind an early
+        // return counts the times the early return did not happen).
+        uint64_t skipped = 0;
+        for (uint32_t y = 0; y < unitH; y++)
+            for (uint32_t x = 0; x < unitW; x++)
+            {
+                // base0X/base0Y shift a small-packed texture's level 0 to its packed
+                // position inside the shared tile; both are 0 on the ordinary path.
+                const uint32_t unit =
+                    Tiled2DOffset(base0X + x, base0Y + y, srcPitchUnits, log2bpu);
+                const uint64_t off = uint64_t(unit) * bytesPerUnit;
+                // Bounded by ONE FACE, not by the whole source: `src` already points at
+                // this face, so a unit past `faceBytes` would be read out of the next
+                // face and produce a cube whose seams are each other's pixels.
+                if (off + bytesPerUnit > faceBytes)
+                {
+                    ++skipped;
+                    continue;
+                }
+                CopySwapped(&dstFace[(uint64_t(y) * unitW + x) * bytesPerUnit], src + off,
+                            bytesPerUnit, t.endian);
+            }
+        w.addCount("texture: untiled");
+        if (skipped)
+        {
+            w.addCount("texture: units left BLACK — tiled offset outside the footprint");
+            w.hasSkipped = true;
+            w.skippedUnits = skipped;
+        }
+    }
+    else
+    {
+        for (uint32_t y = 0; y < unitH; y++)
+            CopySwapped(&dstFace[uint64_t(y) * unitW * bytesPerUnit],
+                        src + uint64_t(y) * srcPitchUnits * bytesPerUnit,
+                        uint64_t(unitW) * bytesPerUnit, t.endian);
+        w.addCount("texture: linear");
+    }
+    } // for each cube face
+    w.decBaseNs += CycNow() - decBaseT0;
+
+    // THE MIP CHAIN, levels 1..n — the input this renderer declared and then discarded
+    // for the whole of phase 5 (part 39).
+    //
+    // A Xenos fetch constant names TWO addresses. `t.address` holds level 0 and nothing
+    // else; `t.mipAddress` holds levels 1..t.mipMax. Uploading a one-level image and
+    // leaving the sampler's mipmapMode at LINEAR is not "no mipmapping is needed here",
+    // it is "there is no level below 0 to select", so every minified surface in the game
+    // has been sampling full-resolution texels at whatever rate the rasteriser happened
+    // to land on. Item 00i — buildings that read as flat panels until you walk up to
+    // them, which the R4 hardware traces show fully textured at every distance — is the
+    // symptom that sent us looking, and the fetch constants say hardware has a chain
+    // here on the majority of its fetches.
+    //
+    // WHERE EACH LEVEL LIVES, and every clause of this was checked against hardware's
+    // own bytes rather than reasoned about (docs/phase5-notes.md 6bq):
+    //   * level 1 starts at `mipAddress` exactly;
+    //   * each subsequent level starts at the accumulated TILED FOOTPRINT of the levels
+    //     before it — its own pitch rounded up to 32 units by its own rows rounded up to
+    //     32, which for a level smaller than one tile is a whole tile;
+    //   * a level's pitch is derived from ITS OWN width, not from the base level's
+    //     `pitchBlocks`, which describes level 0 only.
+    // Decoded out of the R4 trace, level 1 of a 256x64 sign and levels 1..2 of a 512x512
+    // wall are clean half- and quarter-size copies of their base — same mean colour,
+    // steadily fewer distinct colours, which is what a mip chain looks like and what a
+    // wrong offset does not.
+    //
+    // WHERE IT STOPS, and it stops LOUDLY. `packedMips` says the tail of the chain —
+    // the levels of texel extent <= 16 — shares one tile at sub-tile offsets. From
+    // part 39 to part 41 those were declined wholesale; part 41 DERIVED the square
+    // DXT offsets from hardware's own bytes (the block comment at the tail check in
+    // the loop below carries the census), so square DXT1/DXT5 tail levels down to
+    // 4x4 texels are taken now. Everything the census could not derive — non-square
+    // tails, other formats, sub-block levels — is still DECLINED AND COUNTED rather
+    // than guessed at, because a guessed low mip is a wrong colour on a distant
+    // surface, which is indistinguishable from the defect being fixed (gotcha 5).
+    //
+    // CZ_VK_NO_MIPS=1 uploads level 0 alone — the pre-part-39 renderer, same binary.
+    static const bool noMips = EnvOn("CZ_VK_NO_MIPS");
+    copies.clear();
+    {
+        VkBufferImageCopy c0{};
+        c0.bufferOffset = 0;
+        c0.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, layers };
+        c0.imageExtent = { t.width, t.height, 1 };
+        copies.push_back(c0);
+    }
+    levelCount = 1;
+    if (!noMips && layers == 1 && t.mipAddress && t.mipMax >= 1)
+    {
+        uint64_t chainOff = 0;      // byte offset of the level being read, from mipAddress
+        // THE PREVIOUS LEVEL'S ENDPOINT LUMA, CARRIED (part 77). The divergence guard below
+        // used to call `endpointLuma` on BOTH levels every iteration — so level 0, which is
+        // the biggest buffer in the chain (128 KB for a 512x512 DXT1), was walked again for
+        // every level, and every interior level was walked twice. The value it computes for
+        // `cur` at level L is bit-for-bit the value it would compute for `prev` at L+1: the
+        // range is the same (`prevAt = copies.back().bufferOffset` is exactly this level's
+        // `at`, and `at - prevAt` is exactly this level's `lDstBytes`), the summation order
+        // is the same, and it is the same function. So carrying it is not an approximation.
+        //
+        // Measured before the change: the two mip guards together were 55.1 ms of a 494.3 ms
+        // decode — MORE than the base-level untile (51.3 ms) — and they appear in no plan.
+        double prevLuma = -2.0;     // -2 = not computed yet; -1 is endpointLuma's own "empty"
+        for (uint32_t level = 1; level <= t.mipMax && level < 16; level++)
+        {
+            const uint32_t lw = std::max(1u, t.width >> level);
+            const uint32_t lh = std::max(1u, t.height >> level);
+            const uint32_t luW = (lw + blockDim - 1) / blockDim;
+            const uint32_t luH = (lh + blockDim - 1) / blockDim;
+            const uint32_t lPitch = t.tiled ? ((luW + 31) & ~31u) : luW;
+            const uint32_t lRows = t.tiled ? ((luH + 31) & ~31u) : luH;
+            const uint64_t lFootprint = uint64_t(lPitch) * lRows * bytesPerUnit;
+            // THE PACKED TAIL (part 41, item 2). Levels of texel extent <= 16 share
+            // ONE tile at the accumulated offset, each at a block offset inside it.
+            // The offsets were BRUTE-FORCED against hardware's own bytes, not taken
+            // from a remembered table (tools/packed_mip_derive.py over all eight R4
+            // traces): a square level of width W blocks sits at block (W, 0) — the
+            // 16-texel level at (4,0), 8 at (2,0), 4 at (1,0) — with 7,466 of 7,515
+            // informative votes agreeing across DXT1 and DXT5. What the census could
+            // NOT derive is declined and counted exactly as the whole tail was
+            // before: non-square tail levels (9 votes, inconsistent), formats other
+            // than DXT1/DXT5 (never sampled by the scorer), and sub-block levels
+            // (below 4 texels the offset cannot be block-aligned at all).
+            // CZ_VK_NO_MIP_TAIL=1 is the tail-only same-binary arm: isTail never
+            // fires, so the walk reads the tail tile at (0,0) and advances past it,
+            // which is byte-for-byte the part-39/40 behaviour (the chain then ends
+            // on the mostly-empty or divergence check below). CZ_VK_NO_MIPS=1
+            // remains the whole-feature arm.
+            static const bool noTail = EnvOn("CZ_VK_NO_MIP_TAIL");
+            const bool isTail = !noTail && t.tiled && std::max(lw, lh) <= 16u;
+            uint32_t tailBlockX = 0;
+            if (isTail)
+            {
+                if (t.format != xenos::kFmt_DXT1 && t.format != xenos::kFmt_DXT4_5)
+                {
+                    w.addCount("mip: packed tail UNDERIVED for this format — chain ends");
+                    break;
+                }
+                if (lw != lh)
+                {
+                    w.addCount("mip: packed tail NON-SQUARE — underived, chain ends");
+                    break;
+                }
+                if (lw < 4)
+                {
+                    w.addCount("mip: sub-block tail level — chain ends");
+                    break;
+                }
+                tailBlockX = luW;
+            }
+            if (!w.mipBase || uint64_t(uint32_t(chainOff)) + lFootprint > w.mipLimit)
+            {
+                w.addCount("mip: level source outside the physical arena");
+                break;
+            }
+            // Append this level's untiled pixels to the same staging image the base
+            // level went into; the copy regions below name where each one starts.
+            const uint64_t lDstBytes = uint64_t(luW) * luH * bytesPerUnit;
+            const size_t at = pixels.size();
+            const uint64_t decMipT0 = CycNow();
+            pixels.resize(at + size_t(lDstBytes));
+            const uint8_t* lsrc = w.mipBase + chainOff;
+            uint8_t* ldst = pixels.data() + at;
+            if (t.tiled)
+            {
+                uint32_t log2bpu = 0;
+                while ((1u << log2bpu) < bytesPerUnit)
+                    ++log2bpu;
+                for (uint32_t y = 0; y < luH; y++)
+                    for (uint32_t x = 0; x < luW; x++)
+                    {
+                        // tailBlockX shifts a packed-tail level to its derived
+                        // position inside the shared tile; 0 for unpacked levels.
+                        const uint64_t off =
+                            uint64_t(Tiled2DOffset(tailBlockX + x, y, lPitch,
+                                                   log2bpu)) * bytesPerUnit;
+                        if (off + bytesPerUnit > lFootprint)
+                            continue;
+                        CopySwapped(&ldst[(uint64_t(y) * luW + x) * bytesPerUnit],
+                                    lsrc + off, bytesPerUnit, t.endian);
+                    }
+            }
+            else
+            {
+                for (uint32_t y = 0; y < luH; y++)
+                    CopySwapped(&ldst[uint64_t(y) * luW * bytesPerUnit],
+                                lsrc + uint64_t(y) * lPitch * bytesPerUnit,
+                                uint64_t(luW) * bytesPerUnit, t.endian);
+            }
+            w.decMipNs += CycNow() - decMipT0;
+            const uint64_t decMipChkT0 = CycNow();
+            // IS THERE ACTUALLY A LEVEL HERE? Count the blocks that came back non-empty.
+            //
+            // This replaces the extent rule the first implementation stopped on — "break
+            // at the first level narrower than a macro tile" — which threw away levels
+            // that are demonstrably present, and they are the ones distant geometry needs
+            // most. Read out of hardware's own chains, a 512x512 DXT1's levels 1..4 sit at
+            // the ACCUMULATED FULL-TILE offsets this loop already computes, and each tile
+            // contains exactly that level's block count — 4096, 1024, 256, 64 — with the
+            // luma holding (83.7, 82.2, 80.1, 76.0, 71.0) and distinct blocks falling
+            // monotonically. Two independent textures agree clause for clause. Level 5 is
+            // where the genuinely packed tail starts, and there the count stops matching:
+            // one chain reads 27 blocks where 16 are expected, another 533.
+            //
+            // So the terminator is THE DATA, not the extent. A level whose tile comes back
+            // mostly empty is padding or somebody else's, and it ends the chain. That is
+            // self-limiting per texture, which a fixed extent threshold cannot be — the
+            // packed tail begins at a different level depending on how the guest laid the
+            // texture out, so this asks each chain where its own tail starts.
+            //
+            // It runs BEFORE the divergence guard below deliberately: a mostly-empty tile
+            // also reads as "diverges from the level above", and calling that a rule
+            // violation would hide an ordinary end-of-chain behind an alarm.
+            {
+                static const bool mgVerifyEmpty = EnvOn("CZ_VK_VERIFY_MIP_GUARD");
+                static const bool mgPoisonEmpty = EnvOn("CZ_VK_VERIFY_MIP_GUARD_POISON");
+                size_t nonEmpty = 0;
+                // WORD-AT-A-TIME for the 8- and 16-byte units, which is DXT1 and DXT5 and
+                // therefore almost every texture in this title. Same predicate — a unit is
+                // empty iff every byte in it is zero — expressed as one or two unaligned
+                // 64-bit loads instead of a byte loop with a branch per byte. The general
+                // byte path stays for every other unit size, so nothing is assumed about
+                // the format set.
+                if (mgVerifyEmpty)
+                {
+                    size_t was = 0;
+                    for (size_t o = 0; o + bytesPerUnit <= size_t(lDstBytes);
+                         o += bytesPerUnit)
+                    {
+                        bool zero = true;
+                        for (uint32_t k = 0; k < bytesPerUnit; k++)
+                            if (ldst[o + k]) { zero = false; break; }
+                        if (!zero)
+                            ++was;
+                    }
+                    w.mgEmptyWas = was;
+                }
+                if (bytesPerUnit == 8 || bytesPerUnit == 16)
+                {
+                    const uint32_t words = bytesPerUnit / 8;
+                    for (size_t o = 0; o + bytesPerUnit <= size_t(lDstBytes);
+                         o += bytesPerUnit)
+                    {
+                        uint64_t acc = 0, w;
+                        for (uint32_t k = 0; k < words; k++)
+                        {
+                            memcpy(&w, ldst + o + k * 8, 8);
+                            acc |= w;
+                        }
+                        if (acc)
+                            ++nonEmpty;
+                    }
+                }
+                else
+                {
+                    for (size_t o = 0; o + bytesPerUnit <= size_t(lDstBytes);
+                         o += bytesPerUnit)
+                    {
+                        bool zero = true;
+                        for (uint32_t k = 0; k < bytesPerUnit; k++)
+                            if (ldst[o + k]) { zero = false; break; }
+                        if (!zero)
+                            ++nonEmpty;
+                    }
+                }
+                if (mgVerifyEmpty)
+                {
+                    ++w.mgChecked;
+                    const size_t got = mgPoisonEmpty ? nonEmpty + 1 : nonEmpty;
+                    if (got != w.mgEmptyWas)
+                        ++w.mgDisagree;
+                }
+                if (nonEmpty * 2 < size_t(luW) * luH)
+                {
+                    w.addCount("mip: PACKED TAIL REACHED — level mostly empty, chain ends here");
+                    pixels.resize(at);
+                    w.decMipChkNs += CycNow() - decMipChkT0;
+                    break;
+                }
+            }
+
+            // IS THIS LEVEL PLAUSIBLY THE SAME PICTURE, one octave down?
+            //
+            // The offset rule above was verified by hand against exactly TWO of
+            // hardware's chains. That is enough to believe it and not enough to ship it
+            // silently: a wrong offset serves a neighbouring texture's bytes as a mip
+            // level, and the symptom — a distant surface in the wrong colour — is
+            // indistinguishable from the defect this whole change is aimed at, so it
+            // would be invisible in exactly the measurement meant to judge it.
+            //
+            // The check is the same INVARIANT the layout was confirmed with (§6bq): a
+            // correct level holds the same average as the level above it, with fewer
+            // distinct colours. For DXT1/DXT5 the two RGB565 colour ENDPOINTS of each
+            // block are that average cheaply — the 2-bit indices are near-uniform noise
+            // and would swamp a plain byte mean, which is why this reads endpoints and
+            // not bytes. It REJECTS (see below); it began life as a counter, and the
+            // first thing it counted was a real defect.
+            if (t.format == xenos::kFmt_DXT1 || t.format == xenos::kFmt_DXT4_5)
+            {
+                const uint32_t blockBytes = (t.format == xenos::kFmt_DXT1) ? 8u : 16u;
+                const uint32_t endpointAt = (t.format == xenos::kFmt_DXT1) ? 0u : 8u;
+                auto endpointLuma = [&](const uint8_t* p, size_t bytes) {
+                    double sum = 0;
+                    size_t n = 0;
+                    for (size_t off = 0; off + blockBytes <= bytes; off += blockBytes)
+                        for (uint32_t e = 0; e < 2; e++)
+                        {
+                            const uint32_t c565 = p[off + endpointAt + e * 2] |
+                                                  (p[off + endpointAt + e * 2 + 1] << 8);
+                            sum += ((c565 >> 11) & 31) * (255.0 / 31) * 0.299 +
+                                   ((c565 >> 5) & 63) * (255.0 / 63) * 0.587 +
+                                   (c565 & 31) * (255.0 / 31) * 0.114;
+                            ++n;
+                        }
+                    return n ? sum / double(n) : -1.0;
+                };
+                static const bool mgVerify = EnvOn("CZ_VK_VERIFY_MIP_GUARD");
+                static const bool mgPoison = EnvOn("CZ_VK_VERIFY_MIP_GUARD_POISON");
+                if (prevLuma == -2.0)
+                {
+                    const size_t prevAt = copies.back().bufferOffset;
+                    prevLuma = endpointLuma(pixels.data() + prevAt, at - prevAt);
+                }
+                if (mgVerify)
+                {
+                    // The pre-part-77 computation, in full: walk the previous level again.
+                    const size_t prevAt = copies.back().bufferOffset;
+                    const double was = endpointLuma(pixels.data() + prevAt, at - prevAt);
+                    ++w.mgChecked;
+                    const double got = mgPoison ? prevLuma + 1.0 : prevLuma;
+                    if (got != was)
+                        ++w.mgDisagree;
+                }
+                const double prev = prevLuma;
+                const double cur = endpointLuma(ldst, size_t(lDstBytes));
+                prevLuma = cur;   // this level IS the next level's `prev`
+                if (prev >= 0 && cur >= 0 && std::fabs(prev - cur) > 32.0)
+                {
+                    // AND IT REJECTS, because the guard found real failures the moment
+                    // it ran: eight textures on the outdoor route whose level 1 reads
+                    // about a THIRD of its base's luma, every one of them a surface
+                    // whose level 1 is narrower than a tile. A consistent factor rather
+                    // than noise says we are reading a sparse scatter of a tightly
+                    // packed level at the wrong pitch — i.e. the accumulation rule does
+                    // not describe these shapes, exactly as `packedMips` warns. Binding
+                    // them anyway would paint distant small-textured surfaces too dark,
+                    // which is the defect class this change exists to fix.
+                    //
+                    // Dropping the level and stopping the chain is the conservative
+                    // answer: this texture keeps the levels that passed, and the ones
+                    // below are declined like any other packed tail.
+                    w.addCount("mip: level REJECTED — diverges from the level above");
+                    w.mipRejected = true;
+                    w.mipRejLevel = level;
+                    w.mipRejCur = cur;
+                    w.mipRejPrev = prev;
+                    w.mipRejChainOff = chainOff;
+                    pixels.resize(at);
+                    w.decMipChkNs += CycNow() - decMipChkT0;
+                    break;
+                }
+            }
+            w.decMipChkNs += CycNow() - decMipChkT0;
+            VkBufferImageCopy c{};
+            c.bufferOffset = at;
+            c.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1 };
+            c.imageExtent = { lw, lh, 1 };
+            copies.push_back(c);
+            levelCount = level + 1;
+            // The engagement evidence: a tail level that passed both guards and is
+            // in the upload. Without this the whole change is invisible in a log
+            // (gotcha 151 — and 308's alpha-test counter sat at zero for two parts
+            // because nobody could read a counter that did not exist).
+            if (isTail)
+                w.addCount("mip: packed tail level TAKEN");
+            // Tail levels SHARE their tile, so the walk must not advance past it —
+            // advancing per level was exactly what made the pre-part-41 read land on
+            // empty blocks and end every chain at "PACKED TAIL REACHED".
+            if (!isTail)
+                chainOff += lFootprint;
+        }
+        w.addCount(levelCount > 1 ? "mip: chain uploaded" : "mip: chain declared but no level taken");
+    }
+    else if (!noMips && layers == 1 && smallPacked && !t.mipAddress && t.mipMax >= 1)
+    {
+        // THE SMALL-PACKED CHAIN (part 59, the R6 gas-sign trace). A texture whose
+        // shorter dimension is <= 16 carries its WHOLE chain — base and mips — inside
+        // the one tile at `t.address`, with `mipAddr = 0`, so the `t.mipAddress` gate
+        // above skipped these chains entirely for the whole of phase 5. Every level is
+        // read from the base tile at PackedLevelOffset's position. 79 distinct
+        // textures in one R6 street frame are in this class; the sign's letters and
+        // disc far-LOD sheets are the worked examples (phase5-notes §6co).
+        //
+        // The mostly-empty and divergence guards of the unpacked walk are not
+        // repeated here: the layout is not an accumulation model that can drift —
+        // it was verified per-class against hardware bytes (69/70 informative chains
+        // consistent, see PackedLevelOffset), and a small-packed level never shares
+        // a tile with another texture's data the way an accumulated offset can.
+        uint32_t log2bpu = 0;
+        while ((1u << log2bpu) < bytesPerUnit)
+            ++log2bpu;
+        for (uint32_t level = 1; level <= t.mipMax && level < 16; level++)
+        {
+            const uint32_t lw = std::max(1u, t.width >> level);
+            const uint32_t lh = std::max(1u, t.height >> level);
+            if (lw < blockDim || lh < blockDim)
+            {
+                // Below one block the offset cannot be block-aligned; same decline
+                // as the unpacked tail's.
+                w.addCount("mip: small-packed sub-block level — chain ends");
+                break;
+            }
+            uint32_t px = 0, py = 0;
+            if (!PackedLevelOffset(t.width, t.height, blockDim, level, px, py))
+            {
+                w.addCount("mip: small-packed level claims UNPACKED — chain ends");
+                break;
+            }
+            const uint32_t luW = (lw + blockDim - 1) / blockDim;
+            const uint32_t luH = (lh + blockDim - 1) / blockDim;
+            const uint64_t lDstBytes = uint64_t(luW) * luH * bytesPerUnit;
+            const size_t at = pixels.size();
+            const uint64_t decMipT0 = CycNow();
+            pixels.resize(at + size_t(lDstBytes));
+            uint8_t* ldst = pixels.data() + at;
+            const uint8_t* lsrc = w.srcBase;        // the SAME tile level 0 came from
+            for (uint32_t y = 0; y < luH; y++)
+                for (uint32_t x = 0; x < luW; x++)
+                {
+                    const uint64_t off =
+                        uint64_t(Tiled2DOffset(px + x, py + y, srcPitchUnits,
+                                               log2bpu)) * bytesPerUnit;
+                    if (off + bytesPerUnit > faceBytes)
+                        continue;
+                    CopySwapped(&ldst[(uint64_t(y) * luW + x) * bytesPerUnit],
+                                lsrc + off, bytesPerUnit, t.endian);
+                }
+            w.decMipNs += CycNow() - decMipT0;
+            VkBufferImageCopy c{};
+            c.bufferOffset = at;
+            c.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1 };
+            c.imageExtent = { lw, lh, 1 };
+            copies.push_back(c);
+            levelCount = level + 1;
+            w.addCount("mip: small-packed level TAKEN");
+        }
+    }
+    else if (!noMips && layers == 6 && t.mipMax >= 1)
+    {
+        // A cube map's chain is six chains, and the face stride for the mip levels is a
+        // second model on top of the one the base level already assumes. Not attempted,
+        // and counted so the omission is a number rather than a silence.
+        w.addCount("mip: CUBE chain not uploaded");
+    }
+
+
+    // The source content guard, computed from the SAME bytes the decode read (guest
+    // memory on the synchronous path, the snapshot copy on the worker path). The old
+    // position was after golden/gravel and re-read guest memory; this is the same value
+    // for an unchanged buffer and closes the gap where the guest could rewrite it between
+    // decode and hash.
+    {
+        const uint64_t gT0 = CycNow();
+        w.guard = TextureGuard(w.srcBase, size_t(w.srcBytes), nullptr);
+        w.decGuardNs += CycNow() - gT0;
+    }
+    w.faceDstBytes = faceDstBytes;
+    w.decCoreNs = w.decAllocNs + w.decBaseNs + w.decMipNs + w.decMipChkNs +
+                  w.decGuardNs;
+}
+
+void FlushDecodeWork(TexUploadWork& w)
+{
+    // Flush the worker-side ledgers onto cz-draw (the only thread allowed to mutate
+    // g_stats / the global timing counters).
+    g_texDecAllocNs += w.decAllocNs;
+    g_texDecBaseNs += w.decBaseNs;
+    g_texDecMipNs += w.decMipNs;
+    g_texDecMipChkNs += w.decMipChkNs;
+    g_texDecGuardNs += w.decGuardNs;
+    g_texDecBaseUnits += w.decBaseUnits;
+    g_mgChecked += w.mgChecked;
+    g_mgDisagree += w.mgDisagree;
+    for (const char* lit : w.counts)
+        Count(lit);
+    if (w.hasSkipped)
+    {
+        static int left = 20;
+        if (TakeOne(left))
+            fprintf(stderr,
+                    "[vk] untile %08X %ux%u fmt=%u bpu=%u pitchUnits=%u "
+                    "srcRows=%u srcBytes=%llu: %llu of %llu units (%.1f%%) fell "
+                    "OUTSIDE the footprint and are left black\n",
+                    w.t.address, w.t.width, w.t.height, w.t.format, w.bytesPerUnit,
+                    w.srcPitchUnits, w.srcRows, (unsigned long long)w.srcBytes,
+                    (unsigned long long)w.skippedUnits,
+                    (unsigned long long)(uint64_t(w.unitW) * w.unitH),
+                    100.0 * double(w.skippedUnits) /
+                        double(uint64_t(w.unitW) * w.unitH));
+    }
+    if (w.mipRejected)
+    {
+        static int left = 8;
+        if (TakeOne(left))
+            fprintf(stderr,
+                    "[vk] mip %08X %ux%u fmt=%u level %u: endpoint luma "
+                    "%.1f vs %.1f one level up — this level is probably not "
+                    "this texture, dropping it and the rest of the chain. "
+                    "chain=%08X off=%llu\n",
+                    w.t.address, w.t.width, w.t.height, w.t.format, w.mipRejLevel,
+                    w.mipRejCur, w.mipRejPrev, w.t.mipAddress,
+                    (unsigned long long)w.mipRejChainOff);
+    }
+}
+
+uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
+                              TextureEntry* cached)
+{
+    const uint64_t finishT0 = CycNow();
+    FlushDecodeWork(w);
+    const xenos::TextureFetch& t = w.t;
+    auto& pixels = w.pixels;
+    auto& copies = w.copies;
+    uint32_t& levelCount = w.levelCount;
+    const uint64_t key = w.key;
+    const VkFormat format = w.format;
+    const uint32_t bytesPerUnit = w.bytesPerUnit;
+    const uint32_t blockDim = w.blockDim;
+    const uint32_t unitW = w.unitW, unitH = w.unitH;
+    const uint32_t pitchUnits = w.pitchUnits, srcRows = w.srcRows;
+    const uint32_t srcPitchUnits = w.srcPitchUnits;
+    const uint64_t faceBytes = w.faceBytes;
+    const uint64_t faceDstBytes = w.faceDstBytes;
+    const uint64_t faceSrcStride = w.faceSrcStride;
+    (void)faceSrcStride;
+    const uint64_t srcBytes = w.srcBytes;
+    const uint32_t layers = w.layers;
+    const uint32_t va = w.va;
+    static const bool noSwizzle = EnvOn("CZ_VK_NO_TEX_SWIZZLE");
+    if (g_texCensus)
+    {
+        TexSource& s = g_texSources.FindOrInsert(t.address & 0x1FFFFFFF);
+        s.width = t.width;
+        s.height = t.height;
+        s.format = t.format;
+        s.uploads++;
+        s.src = base + va;   // the whole source, i.e. all six faces for a cube map
+        s.srcBytes = srcBytes;
+        bool allZero = true;
+        for (uint8_t b : pixels)
+            if (b)
+            {
+                allZero = false;
+                break;
+            }
+        if (allZero)
+            s.zeroUploads++;
+    }
+
+    // CZ_VK_MIP_TINT=1 — replace every uploaded chain level's blocks with a solid
+    // colour code (L1 red, L2 green, L3 blue, L4 yellow, L5 magenta, L6 cyan, deeper
+    // white), level 0 untouched. The picture then names the mip level every surface
+    // samples, which no amount of reasoning about gradients can (part 44: data
+    // verified correct at every level, all bias fields zero on both platforms, and
+    // the flat-at-range class still there — the next fact needed is WHICH level the
+    // flat wall actually reads). Diagnostic arm only; DXT1/DXT5 formats only, others
+    // left untinted and counted.
+    static const bool mipTint = EnvOn("CZ_VK_MIP_TINT");
+    if (mipTint && (t.format == xenos::kFmt_DXT1 || t.format == xenos::kFmt_DXT4_5))
+    {
+        static const uint16_t kC565[7] = { 0xF800, 0x07E0, 0x001F, 0xFFE0,
+                                           0xF81F, 0x07FF, 0xFFFF };
+        for (size_t ci = 1; ci < copies.size(); ci++)
+        {
+            const VkBufferImageCopy& c = copies[ci];
+            if (c.imageSubresource.mipLevel == 0)
+                continue;
+            const uint16_t col =
+                kC565[std::min<uint32_t>(c.imageSubresource.mipLevel - 1, 6)];
+            const uint32_t luW2 = (c.imageExtent.width + blockDim - 1) / blockDim;
+            const uint32_t luH2 = (c.imageExtent.height + blockDim - 1) / blockDim;
+            const uint64_t bytes = uint64_t(luW2) * luH2 * bytesPerUnit;
+            if (c.bufferOffset + bytes > pixels.size())
+                continue;
+            uint8_t* p = pixels.data() + c.bufferOffset;
+            for (uint64_t o = 0; o + bytesPerUnit <= bytes; o += bytesPerUnit)
+            {
+                uint8_t* b = p + o;
+                if (bytesPerUnit == 16)
+                {
+                    b[0] = b[1] = 0xFF;                  // solid alpha
+                    memset(b + 2, 0, 6);
+                    b += 8;
+                }
+                b[0] = uint8_t(col & 0xFF);
+                b[1] = uint8_t(col >> 8);
+                b[2] = uint8_t(col & 0xFF);
+                b[3] = uint8_t(col >> 8);
+                memset(b + 4, 0, 4);                     // indices -> colour 0
+            }
+        }
+        Count("texture: mip levels TINTED (CZ_VK_MIP_TINT)");
+    }
+
+    // CZ_VK_TEX_DUMP=<dir> plus CZ_VK_TEX_DUMP_ADDR=<hex[,hex]> — write the UNTILED
+    // bytes of those textures out, once per upload: a greyscale PGM for an 8-bit
+    // texture, and a raw .bin of the block payload for everything else.
+    //
+    // It is the only way to separate "our untiling scrambled this texture" from "the
+    // texture is fine and the draw samples it wrong", and those are different
+    // subsystems. A font atlas is the ideal subject: a human can tell a sheet of
+    // glyphs from a sheet of noise instantly, which no aggregate over it can.
+    //
+    // THE .bin PATH IS PART 40's, AND THE GAP IT CLOSES IS WHY IT IS WORTH A COMMENT.
+    // For its whole life this instrument was gated on `bytesPerUnit == 1`, i.e. it could
+    // only ever dump an 8-bit texture — and this title is DXT almost everywhere (of the
+    // 23-frame outdoor census, every foliage, building and character texture is fmt 18 or
+    // 20). So the one instrument whose stated purpose is "did our untiling scramble this"
+    // was blind to the formats that carry the picture, and part 39 answered a tree
+    // question by INFERENCE from a screenshot because of it. The block payload is
+    // untiled and endian-swapped by the loop above exactly as the sampler will see it,
+    // which is what makes the dump decodable offline by tools/tex_decode.py with neither
+    // --tiled nor --swap16 — those two are for raw guest memory, and this is not that.
+    static const char* texDumpDir = Env("CZ_VK_TEX_DUMP");
+    static const char* texDumpAddr = Env("CZ_VK_TEX_DUMP_ADDR");
+    // Formatted here rather than at the top of the function: this is the one call site
+    // that needs it and it is behind the instrument's own gate, so a run without
+    // CZ_VK_TEX_DUMP does not format a string per fetch.
+    char dumpAddrHex[16] = {};
+    if (texDumpDir && texDumpAddr)
+        snprintf(dumpAddrHex, sizeof dumpAddrHex, "%08X", t.address);
+    if (texDumpDir && (!texDumpAddr || strstr(texDumpAddr, dumpAddrHex)))
+    {
+        // ONE FILE PER FACE for a cube map, named by face index. A cube written as one
+        // tall strip would be unreadable exactly where it matters — the question a dump
+        // of a cube answers is "is face 3 the same sky as face 2, or is it face 2 shifted
+        // by the slice stride", and that needs six pictures side by side.
+        //
+        // The name carries the TEXEL extent and the format for a .bin, because that is
+        // what a decoder needs and neither is recoverable from the byte count alone: a
+        // 16 KB DXT5 payload is 256x64 or 128x128 or 512x16, and guessing wrong produces
+        // a plausible picture of the wrong thing (gotcha 302's failure mode exactly).
+        // The PGM keeps the UNIT extent it always had, since that is its own geometry.
+        for (uint32_t face = 0; face < layers; face++)
+        {
+            char path[512];
+            const char* faceSuffix = (layers == 6) ? "_face" : "";
+            char faceNum[16] = {};
+            if (layers == 6)
+                snprintf(faceNum, sizeof faceNum, "%u", face);
+            if (bytesPerUnit == 1)
+                snprintf(path, sizeof path, "%s/tex_%08X_%ux%u%s%s.pgm", texDumpDir,
+                         t.address, unitW, unitH, faceSuffix, faceNum);
+            else
+                snprintf(path, sizeof path, "%s/tex_%08X_%ux%u_fmt%u%s%s.bin", texDumpDir,
+                         t.address, t.width, t.height, t.format, faceSuffix, faceNum);
+            // LEVEL 0 ONLY, and bounded. `pixels` grew a mip chain in part 39, so the
+            // face stride no longer spans the buffer and an unbounded write here would
+            // spill the chain into the file — a dump that decodes as a texture with
+            // garbage past the first level, which is exactly the kind of artifact this
+            // instrument exists to rule out rather than create.
+            const uint64_t at = uint64_t(face) * faceDstBytes;
+            const uint64_t n = (at + faceDstBytes <= pixels.size())
+                                   ? faceDstBytes
+                                   : (at < pixels.size() ? pixels.size() - at : 0);
+            if (FILE* f = n ? fopen(path, "wb") : nullptr)
+            {
+                if (bytesPerUnit == 1)
+                    fprintf(f, "P5\n%u %u\n255\n", unitW, unitH);
+                fwrite(pixels.data() + at, 1, size_t(n), f);
+                fclose(f);
+            }
+        }
+        Count("texture: dumped for CZ_VK_TEX_DUMP");
+        // Part 44: ALSO write each uploaded chain level, one file per level, named
+        // with its own texel extent. The flat-at-range hunt needs to see the bytes
+        // the SAMPLER sees at each level — the guest chain was verified correct for
+        // every texture checked, so the remaining data suspect is this staging
+        // buffer, and only a dump of it can clear (or convict) the upload.
+        for (size_t ci = 1; ci < copies.size(); ci++)
+        {
+            const VkBufferImageCopy& c = copies[ci];
+            if (c.imageSubresource.baseArrayLayer != 0 || c.imageSubresource.mipLevel == 0)
+                continue;
+            const uint32_t lw = c.imageExtent.width, lh = c.imageExtent.height;
+            const uint32_t luW2 = (lw + blockDim - 1) / blockDim;
+            const uint32_t luH2 = (lh + blockDim - 1) / blockDim;
+            const uint64_t bytes = uint64_t(luW2) * luH2 * bytesPerUnit;
+            if (c.bufferOffset + bytes > pixels.size())
+                continue;
+            char path[512];
+            snprintf(path, sizeof path, "%s/tex_%08X_L%u_%ux%u_fmt%u.bin", texDumpDir,
+                     t.address, c.imageSubresource.mipLevel, lw, lh, t.format);
+            if (FILE* f = fopen(path, "wb"))
+            {
+                fwrite(pixels.data() + c.bufferOffset, 1, size_t(bytes), f);
+                fclose(f);
+            }
+        }
+    }
+
+    // GOLDEN TEXTURE STORE (part 94): pixels is now the decoded source for this upload.
+    // Remember the first non-zero decode of each signature, and serve it in place of any
+    // later all-zero decode of the same signature. `goldenRecovered` tells the two upload
+    // paths below whether this image ends up black (so its entry can be re-checked on a
+    // later hit). Only ever swaps an all-zero (black) upload, and only for small textures.
+    bool uploadAllZero = !pixels.empty();
+    for (uint8_t b : pixels) if (b) { uploadAllZero = false; break; }
+    bool goldenRecovered = false;
+    const uint64_t decGoldenT0 = CycNow();
+    if (!g_noGolden)
+    {
+        const uint64_t sig = GoldenSig(t.address, t.width, t.height, t.format);
+        if (!uploadAllZero)
+        {
+            if (pixels.size() <= kGoldenTexCap)
+            {
+                auto& slot2 = g_goldenTex[sig];
+                if (slot2.empty()) { slot2 = pixels; ++g_goldenStored; GoldenPersist(sig, pixels); }
+            }
+        }
+        else
+        {
+            auto it = g_goldenTex.find(sig);
+            if (it != g_goldenTex.end() && it->second.size() == pixels.size())
+            {
+                pixels = it->second;          // serve the last good bytes instead of black
+                uploadAllZero = false;
+                goldenRecovered = true;
+                ++g_goldenServed;
+            }
+        }
+    }
+    g_texDecGoldenNs += CycNow() - decGoldenT0;
+
+    // TARGETED GRAVEL for the gas-station rooftop pit (part 94). One signature only: the
+    // 32x32 DXT1 detail map (default 0E522000) that loses the streaming race every session
+    // and decodes to opaque black. Its real bytes cannot be sourced reliably, so for THIS
+    // one texture synthesise a soft warm gravel of the exact same block layout. Isotropic
+    //
+    // PART 96 RETIREMENT: this whole block is DEAD. Part 96 proved d7182b is NOT the deck
+    // floor at all — it is a recycled surface that our depth wrongly draws OVER the real
+    // gravel floor (ps_f20be397), which is present and byte-identical to hardware. The draw
+    // that would sample this injected texture is now SKIPPED at DoDraw (search "part 96"),
+    // so this injection never reaches the screen. Kept, not deleted, because the golden
+    // store and signature detection around it are still exercised; it is inert.
+    //
+    // PART 95 CORRECTION (phase5-notes §6eo): the 32x32 is this texture's THUMBNAIL LOD
+    // level. Hardware PROMOTES it to a full-res gravel (~10x finer, 150-240 pebbles across
+    // the deck vs 32 features a 32x32 at UV 0..1 can show); our runtime never promotes it,
+    // so it is stuck at the thumbnail. This block (and the golden store) can therefore fix
+    // the COLOUR but never the smoothness — a 32x32 mapped once across a ~32 m deck is
+    // inherently smooth. The real fix is LOD promotion or injecting the full-res texture as
+    // a LARGER image; both need the rooftop (not reachable headlessly) to identify and
+    // verify. Do not read the deck being smooth as this code failing — it is capped.
+    // 2D value noise — a per-block base plus per-texel indices from a 2D hash of the texel's
+    // absolute position — so it never streaks, and the endpoints are forced apart (c0>c1) so
+    // every block is 4-colour OPAQUE, never the punch-through mode that would poke holes.
+    // The warm tone comes from the shader's own material colour (a grey texture renders as
+    // the tan the surrounding concrete uses). CZ_VK_GRAVEL_ADDR overrides the address (0
+    // disables); CZ_VK_GRAVEL_LEVEL sets the base grey. Only ever replaces an all-zero
+    // (black) upload of that one texture, so nothing else in the game is touched.
+    if (uploadAllZero && !goldenRecovered &&
+        t.format == xenos::kFmt_DXT1 && t.width == 32 && t.height == 32)
+    {
+        static const uint32_t gravelAddr = []{ const char* e = getenv("CZ_VK_GRAVEL_ADDR");
+            return e ? uint32_t(strtoul(e, nullptr, 16)) : 0x0E522000u; }();
+        static const int gravelBase = []{ const char* e = getenv("CZ_VK_GRAVEL_LEVEL");
+            return e ? int(strtol(e, nullptr, 0)) : 160; }();
+        (void)gravelBase;
+        if (gravelAddr && (t.address & 0x1FFFFFFFu) == (gravelAddr & 0x1FFFFFFFu))
+        {
+            // The REAL gravel, extracted from Xenia's texture-cache dump of the authentic
+            // asset (pit_gravel_tex.h): the 32x32 base plus its 16/8/4 mip levels, all real
+            // BC1, copied verbatim per level so both the near detail and the distance shading
+            // are correct (uniform mips would band). Levels are matched by block count; any
+            // extra/mismatched level falls back to the base's first block.
+            for (const VkBufferImageCopy& c : copies)
+            {
+                const uint32_t bw = (c.imageExtent.width + blockDim - 1) / blockDim;
+                const uint32_t bh = (c.imageExtent.height + blockDim - 1) / blockDim;
+                const uint32_t L = c.imageSubresource.mipLevel;
+                const bool haveLevel = (L < 4 && bw * bh == kPitGravelLevelBlocks[L]);
+                for (uint32_t by = 0; by < bh; ++by)
+                for (uint32_t bx = 0; bx < bw; ++bx)
+                {
+                    const uint64_t off = c.bufferOffset + uint64_t(by * bw + bx) * bytesPerUnit;
+                    if (off + 8 > pixels.size()) continue;
+                    const uint8_t* srcBlk = haveLevel
+                        ? kPitGravelDXT1 + kPitGravelLevelOff[L] + (by * bw + bx) * 8
+                        : kPitGravelDXT1;   // fallback: base block 0 (a gravel block)
+                    std::memcpy(pixels.data() + off, srcBlk, 8);
+                }
+            }
+            uploadAllZero = false;
+            Count("texture: pit gravel from REAL asset (pit_gravel_tex.h)");
+        }
+    }
+
+    // The refresh arm: same image, same slot, new pixels. No allocation, so it can run
+    // every fetch without exhausting the bindless heap.
+    if (refresh && cached)
+    {
+        cached->wasZero = uploadAllZero;   // may clear a previously-black entry
+        (void)goldenRecovered;
+        // Re-stamp the guard from the bytes we have just read, or a revalidating run
+        // re-uploads this texture on every single fetch for the rest of the run —
+        // which would read as "the fix is ruinously slow" when what is slow is the
+        // instrument never being satisfied.
+        cached->va = va;
+        cached->srcBytes = srcBytes;
+        cached->guard = w.guard;
+        // Re-stamped: this IS a validation, freshly computed. Without it a refresh under
+        // CZ_VK_TEX_REFRESH_ALL — which bypasses the guard block entirely — would leave
+        // guardFrame at an older frame and cost the next fetch a redundant hash.
+        cached->guardFrame = R->frame + 1;
+        ++g_texGuardStats.reuploaded;
+        if (pixels.size() <= StagingUsableBytes())
+        {
+            Image& img = cached->image;
+            // A REFRESH WRITES EVERY LEVEL THE IMAGE HAS, not just the base. The cached
+            // image was built with whatever level count its first upload could locate,
+            // and a re-upload that refilled level 0 alone would leave the levels below
+            // it holding the bytes the recycled address used to carry — which is
+            // precisely the stale-texture class part 38 closed, reintroduced one mip
+            // down where nothing close up would ever show it.
+            std::vector<VkBufferImageCopy> use(
+                copies.begin(),
+                copies.begin() + std::min<size_t>(copies.size(), img.levels));
+            const uint64_t at = StagingReserve(pixels.size());
+            memcpy(R->staging.mapped + at, pixels.data(), pixels.size());
+            if (g_texNoBatch)
+            {
+                RunImmediate([&](VkCommandBuffer cb) {
+                    Barrier(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                            VK_IMAGE_ASPECT_COLOR_BIT);
+                    for (VkBufferImageCopy& c : use)
+                        c.bufferOffset += at;
+                    vkCmdCopyBufferToImage(cb, R->staging.buffer, img.image,
+                                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                           uint32_t(use.size()), use.data());
+                    Barrier(cb, img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                            VK_IMAGE_ASPECT_COLOR_BIT);
+                });
+                g_stagingCursor = g_texSlots[g_texSlot].base;
+            }
+            else
+            {
+                TexUploadJob j;
+                j.image = img.image;
+                j.format = img.format;
+                j.levels = img.levels;
+                j.layers = img.layers;
+                j.oldLayout = img.layout;
+                j.copies = use;
+                for (VkBufferImageCopy& c : j.copies)
+                    c.bufferOffset += at;
+                g_texBatch.push_back(std::move(j));
+                // The post-flush truth, written now because the cache entry may MOVE
+                // before the flush runs (FlatCache::Insert rehashes).
+                img.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            }
+            Count("texture: refreshed in place (CZ_VK_TEX_REFRESH)");
+        }
+        return cached->slot;
+    }
+
+    const bool isCube = layers == 6;
+
+    // Stage through the upload buffer. Sized once at init; a texture larger than it
+    // is counted and dropped rather than silently truncated. Checked BEFORE a slot is
+    // chosen (issue #21): `pixels` is final here, and refusing now means this path can
+    // never hold a slot or an image it then has to give back.
+    if (pixels.size() > StagingUsableBytes())
+    {
+        Count(isCube ? "texture: CUBE larger than the staging buffer"
+                     : "texture: larger than the staging buffer");
+        if (w.preallocated)
+        {
+            BindDummyTextureSlot(isCube, w.shaderDim, w.slot);
+            return w.slot;
+        }
+        return 0;
+    }
+
+    // Set 2 has its own array of TextureCube views and therefore its own slot space; the
+    // allocation (counter, failed-build free list, or LRU reclaim) is shared with the
+    // async fetch-time reservation in AllocateTextureSlot.
+    uint32_t useSlot;
+    bool slotFromCounter = false;
+    if (w.preallocated)
+    {
+        useSlot = w.slot;
+        slotFromCounter = w.slotFromCounter;
+    }
+    else
+    {
+        useSlot = AllocateTextureSlot(isCube, slotFromCounter);
+        if (useSlot == UINT32_MAX)
+            return 0;
+    }
+
+    TextureEntry entry;
+    entry.key = key;
+    entry.slot = useSlot;
+    entry.lastUsedFrame = R->frame;
+    entry.layers = layers;
+    // Frozen-black flag for the golden store (part 94): true only if this fresh upload is
+    // all-zero AND no stored bytes recovered it, so a later hit knows to re-check.
+    entry.wasZero = uploadAllZero;
+    // The content this image is about to be built from, alongside the descriptor it is
+    // keyed on. See TextureEntry for why the cache needs both.
+    entry.va = va;
+    entry.srcBytes = srcBytes;
+    entry.guard = w.guard;
+    // ...and that guard IS this frame's validation. A texture uploaded during a frame is
+    // fetched again by later draws of the same frame, and without this stamp the very
+    // first of those re-hashes bytes that were read a few microseconds ago. Same `frame +
+    // 1` convention as the check.
+    entry.guardFrame = R->frame + 1;
+    // A COUNTER, NOT A REPAIR. An upload whose every texel is zero is this runtime
+    // saying out loud that it had nothing to give, and one of those (0364B000, a 16x16
+    // DXT1) is drawn over the save-slot thumbnails on the new-game screen as three
+    // opaque black boxes. The obvious repair — treat it as provisional and re-upload
+    // until the guest fills it — was built and MEASURED, and it fires zero times:
+    // none of this boot's 58 all-black uploads ever becomes non-zero at its own texels.
+    // See docs/phase5-notes.md 6aa; the counter stays because it is what named the
+    // texture.
+    {
+        const uint64_t decScanT0 = CycNow();
+        bool allZero = true;
+        for (uint8_t b : pixels)
+            if (b)
+            {
+                allZero = false;
+                break;
+            }
+        // AND UNIFORM, WHICH IS NOT THE SAME QUESTION AND HAD NO COUNTER.
+        //
+        // Part 26 chased a flat (180,180,180) ground for a session with a counter that
+        // could only see BLACK uploads. A texture that decodes to one constant colour —
+        // white, grey, anything — is exactly as broken as one that decodes to zero, and it
+        // produces precisely the symptom being chased: a large surface lit correctly,
+        // shadowed correctly, and carrying no detail at all. Uniformity is tested on the
+        // payload as uploaded, which works for the compressed formats too: a DXT1 image
+        // whose every 8-byte block is identical IS a single-colour image.
+        bool uniform = !pixels.empty();
+        for (size_t i = 8; uniform && i < pixels.size(); i++)
+            if (pixels[i] != pixels[i % 8])
+                uniform = false;
+        g_texDecScanNs += CycNow() - decScanT0;
+        if (uniform && !allZero)
+        {
+            Count("texture: uploaded a SINGLE REPEATED BLOCK — one flat colour");
+            static int left = 12;
+            if (TakeOne(left))
+                fprintf(stderr,
+                        "[vk] texture %08X %ux%u fmt=%u uploaded UNIFORM: every block is "
+                        "%02X%02X%02X%02X%02X%02X%02X%02X — this surface can only render "
+                        "one flat colour\n",
+                        t.address, t.width, t.height, t.format, pixels[0], pixels[1],
+                        pixels[2], pixels[3], pixels[4], pixels[5], pixels[6], pixels[7]);
+        }
+        if (allZero)
+        {
+            Count("texture: uploaded entirely BLACK (the guest has not written it)");
+            // A BLACK CUBE MAP IS ITS OWN CASE, and it gets its own line with its address.
+            // The aggregate above sits at ~250 in a long run, so a cube joining it moves a
+            // number nobody would notice — and a black cube map is a whole surface class
+            // losing its reflection, not one 16x16 icon. `01330000` (4x4) is one:
+            // `uploaded BLACK, guest memory is NON-ZERO NOW`, i.e. the texture arrived
+            // after our single upload and the fetch-constant cache froze it black.
+            if (layers == 6)
+                fprintf(stderr,
+                        "[vk] cube %08X %ux%u fmt=%u uploaded ENTIRELY BLACK — every "
+                        "reflection sampling it is dead\n",
+                        t.address, t.width, t.height, t.format);
+        }
+    }
+    // Six array layers plus CUBE_COMPATIBLE, viewed as a VK_IMAGE_VIEW_TYPE_CUBE, which
+    // is what set 2's `TextureCube[]` binding requires — a 2D-array view in that heap is
+    // a validation error, not a wrong picture. Vulkan's layer order is +X,-X,+Y,-Y,+Z,-Z
+    // and so is D3D's, so the guest's face order carries across untouched.
+    const uint64_t decImageT0 = CycNow();
+    // POOLED (part 77): the last argument. A guest texture's image is never destroyed
+    // while the process runs — see the ImgBlock comment — and one `vkAllocateMemory` per
+    // texture was 350.6 ms of this route's 496.1 ms decode.
+    if (!CreateImage(entry.image, t.width, t.height, format,
+                     VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                     VK_IMAGE_ASPECT_COLOR_BIT,
+                     isCube ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D, layers, 1,
+                     noSwizzle ? VkComponentMapping{} : XenosSwizzle(t.swizzle),
+                     levelCount, /*poolMemory=*/true))
+    {
+        Count("texture: image creation failed");
+        if (w.preallocated)
+        {
+            // The draw already recorded this slot number before the decode ran. There is
+            // no taking it back; bind the 1x1 dummy of the right view type into it so the
+            // draw samples defined white rather than an unwritten descriptor.
+            BindDummyTextureSlot(isCube, w.shaderDim, useSlot);
+            return useSlot;
+        }
+        // Give the slot back the way it came. Only a slot taken from the counter can be
+        // returned by decrementing it; a recycled one goes to the free list (issue #21).
+        ReleaseTextureSlot(isCube, useSlot, slotFromCounter);
+        return 0;
+    }
+    NameImage(entry.image, "texture %08X %ux%u fmt=%u %s slot %u", t.address, t.width,
+              t.height, t.format, isCube ? "CUBE" : "2D", entry.slot);
+    g_texDecImageNs += CycNow() - decImageT0;
+
+    ++R->guestTexturesThisPass;
+    // OPEN ITEM 0w's real measurement. The staging memcpy and the RunImmediate below are
+    // the cost; the clock spans both because RunImmediate submits and waits on a fence and
+    // a count of uploads cannot see a stall there at all.
+    ++g_texRealUploads;
+    g_texUploadBytes += pixels.size();
+    if (pixels.size() > g_texUploadMaxBytes)
+        g_texUploadMaxBytes = pixels.size();
+    const uint64_t texT0 = CycNow();
+    g_texDecodeNs += w.decCoreNs + (texT0 - finishT0);
+    // The reserve may FLUSH, and that flush is staging-and-submit work, so it belongs
+    // inside this clock and not inside the decode's.
+    const uint64_t at = StagingReserve(pixels.size());
+    memcpy(R->staging.mapped + at, pixels.data(), pixels.size());
+    // One region per mip level, and the base level's region names all six faces of a cube:
+    // the staging buffer holds them tightly packed and in order, which is exactly what a
+    // multi-layer copy expects. The offsets are relative to `pixels`, so the arena's own
+    // offset is added to each.
+    for (VkBufferImageCopy& c : copies)
+        c.bufferOffset += at;
+
+    if (g_texNoBatch)
+    {
+        RunImmediate([&](VkCommandBuffer cb) {
+            Barrier(cb, entry.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_ASPECT_COLOR_BIT);
+            vkCmdCopyBufferToImage(cb, R->staging.buffer, entry.image.image,
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                   uint32_t(copies.size()), copies.data());
+            Barrier(cb, entry.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_IMAGE_ASPECT_COLOR_BIT);
+        });
+        g_stagingCursor = g_texSlots[g_texSlot].base;
+    }
+    else
+    {
+        TexUploadJob j;
+        j.image = entry.image.image;
+        j.format = entry.image.format;
+        j.levels = entry.image.levels;
+        j.layers = entry.image.layers;
+        j.oldLayout = entry.image.layout;
+        j.copies = copies;
+        g_texBatch.push_back(std::move(j));
+        // See the TexUploadJob comment: the entry is about to be COPIED into the cache and
+        // the cache can move it, so the layout it will be in after the flush is written
+        // here rather than by a Barrier at flush time.
+        entry.image.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+
+    g_texUploadNs += CycNow() - texT0;
+
+    VkDescriptorImageInfo ii{};
+    ii.imageView = entry.image.view;
+    ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet wr{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+    wr.dstSet = R->sets[isCube ? 2 : 0];
+    wr.dstBinding = 0;
+    wr.dstArrayElement = entry.slot;
+    wr.descriptorCount = 1;
+    wr.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    wr.pImageInfo = &ii;
+    {
+        PDC_SCOPE(descWriteNs);
+        if (g_pardrawCensus)
+            ++g_pdc.descWrites;
+        vkUpdateDescriptorSets(R->device, 1, &wr, 0, nullptr);
+    }
+
+    const uint32_t slot = entry.slot;
+    TexInsert(key, std::move(entry));
+    if (isCube)
+    {
+        Count("texture: CUBE MAP uploaded (six faces)");
+        static int left = 8;
+        if (TakeOne(left))
+            fprintf(stderr,
+                    "[vk] cube %08X %ux%u fmt=%u tiled=%u pitchBlk=%u faceBytes=%llu "
+                    "-> set 2 slot %u\n",
+                    t.address, t.width, t.height, t.format, t.tiled ? 1u : 0u,
+                    t.pitchBlocks, (unsigned long long)faceBytes, slot);
+    }
+    else
+        Count("texture: uploaded");
+    return slot;
+}
+
+bool TexDecode_WorkerDrain(unsigned)
+{
+    TexDecodeJob* job = nullptr;
+    TexDecodeState& s = TD();
+    {
+        std::lock_guard<std::mutex> lk(s.queueMx);
+        if (s.queue.empty())
+            return false;
+        job = s.queue.front();
+        s.queue.pop_front();
+    }
+    DecodeTextureCore(job->w);
+    {
+        std::lock_guard<std::mutex> lk(s.doneMx);
+        s.jobsDone.fetch_add(1, std::memory_order_acq_rel);
+        s.doneCv.notify_all();
+    }
+    return true;
+}
+
+void TexDecode_Enqueue(TexDecodeJob* job)
+{
+    TexDecodeState& s = TD();
+    s.jobsTotal.fetch_add(1, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lk(s.queueMx);
+        s.queue.push_back(job);
+    }
+    if (g_gp)
+    {
+        { std::lock_guard<std::mutex> lk(g_gp->mx); }
+        g_gp->wake.notify_all();
+    }
+}
+
+void TexDecode_WaitAll()
+{
+    TexDecodeState& s = TD();
+    for (;;)
+    {
+        if (TexDecode_WorkerDrain(0))
+            continue;
+        std::unique_lock<std::mutex> lk(s.doneMx);
+        if (s.jobsDone.load(std::memory_order_acquire) >= s.jobsTotal.load())
+            return;
+        s.doneCv.wait_for(lk, std::chrono::milliseconds(1));
+    }
+}
+
+void FinalizePendingTextures()
+{
+    TexDecodeState& s = TD();
+    if (s.frameJobs.empty())
+        return;
+    TexDecode_WaitAll();
+    for (auto& jp : s.frameJobs)
+    {
+        TexUploadWork& w = jp->w;
+        if (w.decodeFailed)
+        {
+            FlushDecodeWork(w);
+            BindDummyTextureSlot(w.layers == 6, w.shaderDim, w.slot);
+            Count("texture: async decode failed — slot bound to dummy");
+        }
+        else
+            FinishDecodedTexture(w, w.base, false, nullptr);
+        s.pendingSlots.erase(w.key);
+    }
+    s.frameJobs.clear();
+    s.pendingSlots.clear();
+    std::lock_guard<std::mutex> lk(s.doneMx);
+    s.jobsDone.store(0);
+    s.jobsTotal.store(0);
+}
+
 uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t constIdx,
                                uint32_t shaderDim, TextureEntry** outEntry = nullptr);
 
@@ -12180,6 +13624,20 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
         }
     }
 
+    // A texture already queued for async decode in this frame: hand back its reserved
+    // slot. (The cache lookup above missed because the real TextureEntry is inserted at
+    // frame finalize, not at fetch time.)
+    if (!refresh)
+    {
+        TexDecodeState& s = TD();
+        auto it = s.pendingSlots.find(key);
+        if (it != s.pendingSlots.end())
+        {
+            COUNT("texture: async decode pending — slot reused");
+            return it->second;
+        }
+    }
+
     uint32_t bytesPerUnit = 0, blockDim = 1;
     const VkFormat format = XenosTextureFormat(t.format, bytesPerUnit, blockDim);
     if (format == VK_FORMAT_UNDEFINED)
@@ -12265,1113 +13723,93 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
         return 0;
     }
 
-    // THE DECODE'S OWN CLOCK, and the gap it closes is not small. The upload clock below
-    // starts at the staging memcpy, so everything from here to there — the allocation, the
-    // UNTILING of every mip level, the endian swap, the image creation — was outside it.
-    // On the route's texture-burst frames the measured upload was 55 ms of a 285 ms CPU
-    // recording time, leaving ~230 ms unattributed INSIDE our own upload path, and untiling
-    // is what happens in that gap.
-    const uint64_t texDecodeT0 = CycNow();
+    auto fillWork = [&](TexUploadWork& w) {
+        w.t = t;
+        w.key = key;
+        w.format = format;
+        w.bytesPerUnit = bytesPerUnit;
+        w.blockDim = blockDim;
+        w.unitW = unitW;
+        w.unitH = unitH;
+        w.pitchUnits = pitchUnits;
+        w.srcRows = srcRows;
+        w.srcPitchUnits = srcPitchUnits;
+        w.faceBytes = faceBytes;
+        w.faceSrcStride = faceSrcStride;
+        w.srcBytes = srcBytes;
+        w.layers = layers;
+        w.va = va;
+        w.shaderDim = shaderDim;
+        w.base = base;
+    };
 
-    // Untile (or copy) into a tightly packed staging image, swapping endianness as the
-    // fetch constant asks. The destination is `unitW` wide because that is what the
-    // Vulkan image is; the source is read at its own pitch.
-    const uint64_t faceDstBytes = uint64_t(unitW) * unitH * bytesPerUnit;
-    const uint64_t dstBytes = faceDstBytes * layers;
-    // TIMED SEPARATELY (part 77). `std::vector<uint8_t> pixels(n)` value-initialises, i.e.
-    // it allocates AND writes zero over the whole destination, which is then completely
-    // overwritten by the untile below on every unit that is not skipped. On a 512x512 DXT1
-    // that is 128 KB of stores nobody reads. Whether that matters is a measurement, not an
-    // argument — hence the clock rather than a rewrite.
-    const uint64_t decAllocT0 = CycNow();
-    std::vector<uint8_t> pixels(dstBytes);
-    g_texDecAllocNs += CycNow() - decAllocT0;
-
-    // A SMALL PACKED TEXTURE'S BASE IS NOT AT THE TILE ORIGIN (part 59, the R6
-    // gas-sign trace). When packed_mips is set and the shorter dimension is <= 16,
-    // level 0 itself sits at a packed offset inside the shared tile — see
-    // PackedLevelOffset above for the rule, its provenance and its verification.
-    // CZ_VK_NO_PACKED_SMALL=1 is the same-binary control arm for the whole feature
-    // (this offset AND the mipAddr=0 chain below).
-    static const bool noPackedSmall = EnvOn("CZ_VK_NO_PACKED_SMALL");
-    uint32_t base0X = 0, base0Y = 0;
-    const bool smallPacked =
-        !noPackedSmall && t.packedMips && t.tiled && layers == 1 &&
-        PackedLevelOffset(t.width, t.height, blockDim, 0, base0X, base0Y);
-    if (smallPacked)
-        Count("texture: small-packed BASE read at its tile offset");
-
-    // The whole untile below is written for one face. Six faces is that loop six times
-    // over, with both cursors advanced by their own stride — so the loop was lifted out
-    // rather than the body being duplicated, and a 2D texture takes exactly the path it
-    // always did with `face` fixed at 0.
-    const uint64_t decBaseT0 = CycNow();
-    g_texDecBaseUnits += uint64_t(unitW) * unitH * layers;
-    for (uint32_t face = 0; face < layers; face++)
+    // The first-sight texture path: snapshot the source and hand the decode to the
+    // guard pool's workers while cz-draw keeps recording; the slot is reserved now and
+    // the image/descriptor/copy are finalized before this frame's submit. A base image
+    // larger than one staging segment (the 32 MB decline the synchronous path already
+    // has) stays on the synchronous path so it returns the dummy exactly as before.
+    const uint64_t baseDstBytes = uint64_t(unitW) * unitH * bytesPerUnit * layers;
+    if (!refresh && baseDstBytes <= StagingUsableBytes() && TexAsyncUsable())
     {
-    const uint8_t* src = base + va + face * faceSrcStride;
-    uint8_t* dstFace = pixels.data() + face * faceDstBytes;
+        auto job = std::make_unique<TexDecodeJob>();
+        TexUploadWork& w = job->w;
+        fillWork(w);
 
-    if (t.tiled)
-    {
-        uint32_t log2bpu = 0;
-        while ((1u << log2bpu) < bytesPerUnit)
-            ++log2bpu;
-        if ((1u << log2bpu) != bytesPerUnit)
+        // Snapshot exactly the source bytes the synchronous decoder would read now.
+        w.baseCopy.assign(base + va, base + va + size_t(srcBytes));
+        w.srcBase = w.baseCopy.data();
+        if (layers == 1 && t.mipAddress && t.mipMax >= 1)
         {
-            // The swizzle is defined in terms of a power-of-two unit size. A format
-            // that is not one cannot be untiled by this routine, and pretending
-            // otherwise would scramble it silently.
-            Count("texture: tiled with a non-power-of-two unit, skipped");
-            return 0;
-        }
-        // THE OUT-OF-FOOTPRINT SKIP IS COUNTED, because a skipped unit is not a
-        // no-op: `pixels` is zero-initialised, so the unit stays ZERO, and an all-zero
-        // DXT1 block decodes to OPAQUE BLACK. The symptom is therefore black rectangles
-        // scattered through an otherwise correct texture — the tiled swizzle interleaves,
-        // so the units that fall outside are not a truncated bottom edge but a pattern
-        // of blocks — and the operator sees it as "the Still Creek sign has smears on
-        // it" while every counter in the renderer reads healthy. It was a bare
-        // `continue` for the whole of phase 5 (gotcha 171: a counter behind an early
-        // return counts the times the early return did not happen).
-        uint64_t skipped = 0;
-        for (uint32_t y = 0; y < unitH; y++)
-            for (uint32_t x = 0; x < unitW; x++)
+            const uint32_t mipVa = PhysToVa(t.mipAddress);
+            if (mipVa >= kPhysArenaBase && mipVa < kPhysArenaEnd)
             {
-                // base0X/base0Y shift a small-packed texture's level 0 to its packed
-                // position inside the shared tile; both are 0 on the ordinary path.
-                const uint32_t unit =
-                    Tiled2DOffset(base0X + x, base0Y + y, srcPitchUnits, log2bpu);
-                const uint64_t off = uint64_t(unit) * bytesPerUnit;
-                // Bounded by ONE FACE, not by the whole source: `src` already points at
-                // this face, so a unit past `faceBytes` would be read out of the next
-                // face and produce a cube whose seams are each other's pixels.
-                if (off + bytesPerUnit > faceBytes)
+                const uint64_t upper = MipSourceUpperBound(t, blockDim, bytesPerUnit);
+                w.mipLimit = std::min<uint64_t>(upper, uint64_t(kPhysArenaEnd) - mipVa);
+                if (w.mipLimit)
                 {
-                    ++skipped;
-                    continue;
+                    w.mipCopy.assign(base + mipVa, base + mipVa + size_t(w.mipLimit));
+                    w.mipBase = w.mipCopy.data();
                 }
-                CopySwapped(&dstFace[(uint64_t(y) * unitW + x) * bytesPerUnit], src + off,
-                            bytesPerUnit, t.endian);
             }
-        Count("texture: untiled");
-        if (skipped)
-        {
-            Count("texture: units left BLACK — tiled offset outside the footprint");
-            static int left = 20;
-            if (TakeOne(left))
-                fprintf(stderr,
-                        "[vk] untile %08X %ux%u fmt=%u bpu=%u pitchUnits=%u "
-                        "srcRows=%u srcBytes=%llu: %llu of %llu units (%.1f%%) fell "
-                        "OUTSIDE the footprint and are left black\n",
-                        t.address, t.width, t.height, t.format, bytesPerUnit,
-                        srcPitchUnits, srcRows, (unsigned long long)srcBytes,
-                        (unsigned long long)skipped,
-                        (unsigned long long)(uint64_t(unitW) * unitH),
-                        100.0 * double(skipped) / double(uint64_t(unitW) * unitH));
         }
-    }
-    else
-    {
-        for (uint32_t y = 0; y < unitH; y++)
-            CopySwapped(&dstFace[uint64_t(y) * unitW * bytesPerUnit],
-                        src + uint64_t(y) * srcPitchUnits * bytesPerUnit,
-                        uint64_t(unitW) * bytesPerUnit, t.endian);
-        Count("texture: linear");
-    }
-    } // for each cube face
-    g_texDecBaseNs += CycNow() - decBaseT0;
 
-    // THE MIP CHAIN, levels 1..n — the input this renderer declared and then discarded
-    // for the whole of phase 5 (part 39).
-    //
-    // A Xenos fetch constant names TWO addresses. `t.address` holds level 0 and nothing
-    // else; `t.mipAddress` holds levels 1..t.mipMax. Uploading a one-level image and
-    // leaving the sampler's mipmapMode at LINEAR is not "no mipmapping is needed here",
-    // it is "there is no level below 0 to select", so every minified surface in the game
-    // has been sampling full-resolution texels at whatever rate the rasteriser happened
-    // to land on. Item 00i — buildings that read as flat panels until you walk up to
-    // them, which the R4 hardware traces show fully textured at every distance — is the
-    // symptom that sent us looking, and the fetch constants say hardware has a chain
-    // here on the majority of its fetches.
-    //
-    // WHERE EACH LEVEL LIVES, and every clause of this was checked against hardware's
-    // own bytes rather than reasoned about (docs/phase5-notes.md 6bq):
-    //   * level 1 starts at `mipAddress` exactly;
-    //   * each subsequent level starts at the accumulated TILED FOOTPRINT of the levels
-    //     before it — its own pitch rounded up to 32 units by its own rows rounded up to
-    //     32, which for a level smaller than one tile is a whole tile;
-    //   * a level's pitch is derived from ITS OWN width, not from the base level's
-    //     `pitchBlocks`, which describes level 0 only.
-    // Decoded out of the R4 trace, level 1 of a 256x64 sign and levels 1..2 of a 512x512
-    // wall are clean half- and quarter-size copies of their base — same mean colour,
-    // steadily fewer distinct colours, which is what a mip chain looks like and what a
-    // wrong offset does not.
-    //
-    // WHERE IT STOPS, and it stops LOUDLY. `packedMips` says the tail of the chain —
-    // the levels of texel extent <= 16 — shares one tile at sub-tile offsets. From
-    // part 39 to part 41 those were declined wholesale; part 41 DERIVED the square
-    // DXT offsets from hardware's own bytes (the block comment at the tail check in
-    // the loop below carries the census), so square DXT1/DXT5 tail levels down to
-    // 4x4 texels are taken now. Everything the census could not derive — non-square
-    // tails, other formats, sub-block levels — is still DECLINED AND COUNTED rather
-    // than guessed at, because a guessed low mip is a wrong colour on a distant
-    // surface, which is indistinguishable from the defect being fixed (gotcha 5).
-    //
-    // CZ_VK_NO_MIPS=1 uploads level 0 alone — the pre-part-39 renderer, same binary.
-    static const bool noMips = EnvOn("CZ_VK_NO_MIPS");
-    std::vector<VkBufferImageCopy> copies;
-    {
-        VkBufferImageCopy c0{};
-        c0.bufferOffset = 0;
-        c0.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, layers };
-        c0.imageExtent = { t.width, t.height, 1 };
-        copies.push_back(c0);
+        bool slotFromCounter = false;
+        const uint32_t slot = AllocateTextureSlot(layers == 6, slotFromCounter);
+        if (slot == UINT32_MAX)
+            return 0;
+        w.preallocated = true;
+        w.slot = slot;
+        w.slotFromCounter = slotFromCounter;
+        TexDecodeState& s = TD();
+        s.pendingSlots.emplace(key, slot);
+        s.frameJobs.emplace_back(std::move(job));
+        TexDecode_Enqueue(s.frameJobs.back().get());
+        COUNT("texture: async decode queued");
+        return slot;
     }
-    uint32_t levelCount = 1;
-    if (!noMips && layers == 1 && t.mipAddress && t.mipMax >= 1)
+
+    TexUploadWork w;
+    fillWork(w);
+    w.srcBase = base + va;
+    if (layers == 1 && t.mipAddress && t.mipMax >= 1)
     {
         const uint32_t mipVa = PhysToVa(t.mipAddress);
-        uint64_t chainOff = 0;      // byte offset of the level being read, from mipAddress
-        // THE PREVIOUS LEVEL'S ENDPOINT LUMA, CARRIED (part 77). The divergence guard below
-        // used to call `endpointLuma` on BOTH levels every iteration — so level 0, which is
-        // the biggest buffer in the chain (128 KB for a 512x512 DXT1), was walked again for
-        // every level, and every interior level was walked twice. The value it computes for
-        // `cur` at level L is bit-for-bit the value it would compute for `prev` at L+1: the
-        // range is the same (`prevAt = copies.back().bufferOffset` is exactly this level's
-        // `at`, and `at - prevAt` is exactly this level's `lDstBytes`), the summation order
-        // is the same, and it is the same function. So carrying it is not an approximation.
-        //
-        // Measured before the change: the two mip guards together were 55.1 ms of a 494.3 ms
-        // decode — MORE than the base-level untile (51.3 ms) — and they appear in no plan.
-        double prevLuma = -2.0;     // -2 = not computed yet; -1 is endpointLuma's own "empty"
-        for (uint32_t level = 1; level <= t.mipMax && level < 16; level++)
+        if (mipVa >= kPhysArenaBase && mipVa < kPhysArenaEnd)
         {
-            const uint32_t lw = std::max(1u, t.width >> level);
-            const uint32_t lh = std::max(1u, t.height >> level);
-            const uint32_t luW = (lw + blockDim - 1) / blockDim;
-            const uint32_t luH = (lh + blockDim - 1) / blockDim;
-            const uint32_t lPitch = t.tiled ? ((luW + 31) & ~31u) : luW;
-            const uint32_t lRows = t.tiled ? ((luH + 31) & ~31u) : luH;
-            const uint64_t lFootprint = uint64_t(lPitch) * lRows * bytesPerUnit;
-            // THE PACKED TAIL (part 41, item 2). Levels of texel extent <= 16 share
-            // ONE tile at the accumulated offset, each at a block offset inside it.
-            // The offsets were BRUTE-FORCED against hardware's own bytes, not taken
-            // from a remembered table (tools/packed_mip_derive.py over all eight R4
-            // traces): a square level of width W blocks sits at block (W, 0) — the
-            // 16-texel level at (4,0), 8 at (2,0), 4 at (1,0) — with 7,466 of 7,515
-            // informative votes agreeing across DXT1 and DXT5. What the census could
-            // NOT derive is declined and counted exactly as the whole tail was
-            // before: non-square tail levels (9 votes, inconsistent), formats other
-            // than DXT1/DXT5 (never sampled by the scorer), and sub-block levels
-            // (below 4 texels the offset cannot be block-aligned at all).
-            // CZ_VK_NO_MIP_TAIL=1 is the tail-only same-binary arm: isTail never
-            // fires, so the walk reads the tail tile at (0,0) and advances past it,
-            // which is byte-for-byte the part-39/40 behaviour (the chain then ends
-            // on the mostly-empty or divergence check below). CZ_VK_NO_MIPS=1
-            // remains the whole-feature arm.
-            static const bool noTail = EnvOn("CZ_VK_NO_MIP_TAIL");
-            const bool isTail = !noTail && t.tiled && std::max(lw, lh) <= 16u;
-            uint32_t tailBlockX = 0;
-            if (isTail)
-            {
-                if (t.format != xenos::kFmt_DXT1 && t.format != xenos::kFmt_DXT4_5)
-                {
-                    Count("mip: packed tail UNDERIVED for this format — chain ends");
-                    break;
-                }
-                if (lw != lh)
-                {
-                    Count("mip: packed tail NON-SQUARE — underived, chain ends");
-                    break;
-                }
-                if (lw < 4)
-                {
-                    Count("mip: sub-block tail level — chain ends");
-                    break;
-                }
-                tailBlockX = luW;
-            }
-            if (!GuestRangeOk(mipVa + uint32_t(chainOff), lFootprint))
-            {
-                Count("mip: level source outside the physical arena");
-                break;
-            }
-            // Append this level's untiled pixels to the same staging image the base
-            // level went into; the copy regions below name where each one starts.
-            const uint64_t lDstBytes = uint64_t(luW) * luH * bytesPerUnit;
-            const size_t at = pixels.size();
-            const uint64_t decMipT0 = CycNow();
-            pixels.resize(at + size_t(lDstBytes));
-            const uint8_t* lsrc = base + mipVa + chainOff;
-            uint8_t* ldst = pixels.data() + at;
-            if (t.tiled)
-            {
-                uint32_t log2bpu = 0;
-                while ((1u << log2bpu) < bytesPerUnit)
-                    ++log2bpu;
-                for (uint32_t y = 0; y < luH; y++)
-                    for (uint32_t x = 0; x < luW; x++)
-                    {
-                        // tailBlockX shifts a packed-tail level to its derived
-                        // position inside the shared tile; 0 for unpacked levels.
-                        const uint64_t off =
-                            uint64_t(Tiled2DOffset(tailBlockX + x, y, lPitch,
-                                                   log2bpu)) * bytesPerUnit;
-                        if (off + bytesPerUnit > lFootprint)
-                            continue;
-                        CopySwapped(&ldst[(uint64_t(y) * luW + x) * bytesPerUnit],
-                                    lsrc + off, bytesPerUnit, t.endian);
-                    }
-            }
-            else
-            {
-                for (uint32_t y = 0; y < luH; y++)
-                    CopySwapped(&ldst[uint64_t(y) * luW * bytesPerUnit],
-                                lsrc + uint64_t(y) * lPitch * bytesPerUnit,
-                                uint64_t(luW) * bytesPerUnit, t.endian);
-            }
-            g_texDecMipNs += CycNow() - decMipT0;
-            const uint64_t decMipChkT0 = CycNow();
-            // IS THERE ACTUALLY A LEVEL HERE? Count the blocks that came back non-empty.
-            //
-            // This replaces the extent rule the first implementation stopped on — "break
-            // at the first level narrower than a macro tile" — which threw away levels
-            // that are demonstrably present, and they are the ones distant geometry needs
-            // most. Read out of hardware's own chains, a 512x512 DXT1's levels 1..4 sit at
-            // the ACCUMULATED FULL-TILE offsets this loop already computes, and each tile
-            // contains exactly that level's block count — 4096, 1024, 256, 64 — with the
-            // luma holding (83.7, 82.2, 80.1, 76.0, 71.0) and distinct blocks falling
-            // monotonically. Two independent textures agree clause for clause. Level 5 is
-            // where the genuinely packed tail starts, and there the count stops matching:
-            // one chain reads 27 blocks where 16 are expected, another 533.
-            //
-            // So the terminator is THE DATA, not the extent. A level whose tile comes back
-            // mostly empty is padding or somebody else's, and it ends the chain. That is
-            // self-limiting per texture, which a fixed extent threshold cannot be — the
-            // packed tail begins at a different level depending on how the guest laid the
-            // texture out, so this asks each chain where its own tail starts.
-            //
-            // It runs BEFORE the divergence guard below deliberately: a mostly-empty tile
-            // also reads as "diverges from the level above", and calling that a rule
-            // violation would hide an ordinary end-of-chain behind an alarm.
-            {
-                static const bool mgVerifyEmpty = EnvOn("CZ_VK_VERIFY_MIP_GUARD");
-                static const bool mgPoisonEmpty = EnvOn("CZ_VK_VERIFY_MIP_GUARD_POISON");
-                size_t nonEmpty = 0;
-                // WORD-AT-A-TIME for the 8- and 16-byte units, which is DXT1 and DXT5 and
-                // therefore almost every texture in this title. Same predicate — a unit is
-                // empty iff every byte in it is zero — expressed as one or two unaligned
-                // 64-bit loads instead of a byte loop with a branch per byte. The general
-                // byte path stays for every other unit size, so nothing is assumed about
-                // the format set.
-                if (mgVerifyEmpty)
-                {
-                    size_t was = 0;
-                    for (size_t o = 0; o + bytesPerUnit <= size_t(lDstBytes);
-                         o += bytesPerUnit)
-                    {
-                        bool zero = true;
-                        for (uint32_t k = 0; k < bytesPerUnit; k++)
-                            if (ldst[o + k]) { zero = false; break; }
-                        if (!zero)
-                            ++was;
-                    }
-                    g_mgEmptyWas = was;
-                }
-                if (bytesPerUnit == 8 || bytesPerUnit == 16)
-                {
-                    const uint32_t words = bytesPerUnit / 8;
-                    for (size_t o = 0; o + bytesPerUnit <= size_t(lDstBytes);
-                         o += bytesPerUnit)
-                    {
-                        uint64_t acc = 0, w;
-                        for (uint32_t k = 0; k < words; k++)
-                        {
-                            memcpy(&w, ldst + o + k * 8, 8);
-                            acc |= w;
-                        }
-                        if (acc)
-                            ++nonEmpty;
-                    }
-                }
-                else
-                {
-                    for (size_t o = 0; o + bytesPerUnit <= size_t(lDstBytes);
-                         o += bytesPerUnit)
-                    {
-                        bool zero = true;
-                        for (uint32_t k = 0; k < bytesPerUnit; k++)
-                            if (ldst[o + k]) { zero = false; break; }
-                        if (!zero)
-                            ++nonEmpty;
-                    }
-                }
-                if (mgVerifyEmpty)
-                {
-                    ++g_mgChecked;
-                    const size_t got = mgPoisonEmpty ? nonEmpty + 1 : nonEmpty;
-                    if (got != g_mgEmptyWas)
-                        ++g_mgDisagree;
-                }
-                if (nonEmpty * 2 < size_t(luW) * luH)
-                {
-                    Count("mip: PACKED TAIL REACHED — level mostly empty, chain ends here");
-                    pixels.resize(at);
-                    g_texDecMipChkNs += CycNow() - decMipChkT0;
-                    break;
-                }
-            }
-
-            // IS THIS LEVEL PLAUSIBLY THE SAME PICTURE, one octave down?
-            //
-            // The offset rule above was verified by hand against exactly TWO of
-            // hardware's chains. That is enough to believe it and not enough to ship it
-            // silently: a wrong offset serves a neighbouring texture's bytes as a mip
-            // level, and the symptom — a distant surface in the wrong colour — is
-            // indistinguishable from the defect this whole change is aimed at, so it
-            // would be invisible in exactly the measurement meant to judge it.
-            //
-            // The check is the same INVARIANT the layout was confirmed with (§6bq): a
-            // correct level holds the same average as the level above it, with fewer
-            // distinct colours. For DXT1/DXT5 the two RGB565 colour ENDPOINTS of each
-            // block are that average cheaply — the 2-bit indices are near-uniform noise
-            // and would swamp a plain byte mean, which is why this reads endpoints and
-            // not bytes. It REJECTS (see below); it began life as a counter, and the
-            // first thing it counted was a real defect.
-            if (t.format == xenos::kFmt_DXT1 || t.format == xenos::kFmt_DXT4_5)
-            {
-                const uint32_t blockBytes = (t.format == xenos::kFmt_DXT1) ? 8u : 16u;
-                const uint32_t endpointAt = (t.format == xenos::kFmt_DXT1) ? 0u : 8u;
-                auto endpointLuma = [&](const uint8_t* p, size_t bytes) {
-                    double sum = 0;
-                    size_t n = 0;
-                    for (size_t off = 0; off + blockBytes <= bytes; off += blockBytes)
-                        for (uint32_t e = 0; e < 2; e++)
-                        {
-                            const uint32_t c565 = p[off + endpointAt + e * 2] |
-                                                  (p[off + endpointAt + e * 2 + 1] << 8);
-                            sum += ((c565 >> 11) & 31) * (255.0 / 31) * 0.299 +
-                                   ((c565 >> 5) & 63) * (255.0 / 63) * 0.587 +
-                                   (c565 & 31) * (255.0 / 31) * 0.114;
-                            ++n;
-                        }
-                    return n ? sum / double(n) : -1.0;
-                };
-                static const bool mgVerify = EnvOn("CZ_VK_VERIFY_MIP_GUARD");
-                static const bool mgPoison = EnvOn("CZ_VK_VERIFY_MIP_GUARD_POISON");
-                if (prevLuma == -2.0)
-                {
-                    const size_t prevAt = copies.back().bufferOffset;
-                    prevLuma = endpointLuma(pixels.data() + prevAt, at - prevAt);
-                }
-                if (mgVerify)
-                {
-                    // The pre-part-77 computation, in full: walk the previous level again.
-                    const size_t prevAt = copies.back().bufferOffset;
-                    const double was = endpointLuma(pixels.data() + prevAt, at - prevAt);
-                    ++g_mgChecked;
-                    const double got = mgPoison ? prevLuma + 1.0 : prevLuma;
-                    if (got != was)
-                        ++g_mgDisagree;
-                }
-                const double prev = prevLuma;
-                const double cur = endpointLuma(ldst, size_t(lDstBytes));
-                prevLuma = cur;   // this level IS the next level's `prev`
-                if (prev >= 0 && cur >= 0 && std::fabs(prev - cur) > 32.0)
-                {
-                    // AND IT REJECTS, because the guard found real failures the moment
-                    // it ran: eight textures on the outdoor route whose level 1 reads
-                    // about a THIRD of its base's luma, every one of them a surface
-                    // whose level 1 is narrower than a tile. A consistent factor rather
-                    // than noise says we are reading a sparse scatter of a tightly
-                    // packed level at the wrong pitch — i.e. the accumulation rule does
-                    // not describe these shapes, exactly as `packedMips` warns. Binding
-                    // them anyway would paint distant small-textured surfaces too dark,
-                    // which is the defect class this change exists to fix.
-                    //
-                    // Dropping the level and stopping the chain is the conservative
-                    // answer: this texture keeps the levels that passed, and the ones
-                    // below are declined like any other packed tail.
-                    Count("mip: level REJECTED — diverges from the level above");
-                    static int left = 8;
-                    if (TakeOne(left))
-                        fprintf(stderr,
-                                "[vk] mip %08X %ux%u fmt=%u level %u: endpoint luma "
-                                "%.1f vs %.1f one level up — this level is probably not "
-                                "this texture, dropping it and the rest of the chain. "
-                                "chain=%08X off=%llu\n",
-                                t.address, t.width, t.height, t.format, level, cur, prev,
-                                t.mipAddress, (unsigned long long)chainOff);
-                    pixels.resize(at);
-                    g_texDecMipChkNs += CycNow() - decMipChkT0;
-                    break;
-                }
-            }
-            g_texDecMipChkNs += CycNow() - decMipChkT0;
-            VkBufferImageCopy c{};
-            c.bufferOffset = at;
-            c.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1 };
-            c.imageExtent = { lw, lh, 1 };
-            copies.push_back(c);
-            levelCount = level + 1;
-            // The engagement evidence: a tail level that passed both guards and is
-            // in the upload. Without this the whole change is invisible in a log
-            // (gotcha 151 — and 308's alpha-test counter sat at zero for two parts
-            // because nobody could read a counter that did not exist).
-            if (isTail)
-                Count("mip: packed tail level TAKEN");
-            // Tail levels SHARE their tile, so the walk must not advance past it —
-            // advancing per level was exactly what made the pre-part-41 read land on
-            // empty blocks and end every chain at "PACKED TAIL REACHED".
-            if (!isTail)
-                chainOff += lFootprint;
-        }
-        Count(levelCount > 1 ? "mip: chain uploaded" : "mip: chain declared but no level taken");
-    }
-    else if (!noMips && layers == 1 && smallPacked && !t.mipAddress && t.mipMax >= 1)
-    {
-        // THE SMALL-PACKED CHAIN (part 59, the R6 gas-sign trace). A texture whose
-        // shorter dimension is <= 16 carries its WHOLE chain — base and mips — inside
-        // the one tile at `t.address`, with `mipAddr = 0`, so the `t.mipAddress` gate
-        // above skipped these chains entirely for the whole of phase 5. Every level is
-        // read from the base tile at PackedLevelOffset's position. 79 distinct
-        // textures in one R6 street frame are in this class; the sign's letters and
-        // disc far-LOD sheets are the worked examples (phase5-notes §6co).
-        //
-        // The mostly-empty and divergence guards of the unpacked walk are not
-        // repeated here: the layout is not an accumulation model that can drift —
-        // it was verified per-class against hardware bytes (69/70 informative chains
-        // consistent, see PackedLevelOffset), and a small-packed level never shares
-        // a tile with another texture's data the way an accumulated offset can.
-        uint32_t log2bpu = 0;
-        while ((1u << log2bpu) < bytesPerUnit)
-            ++log2bpu;
-        for (uint32_t level = 1; level <= t.mipMax && level < 16; level++)
-        {
-            const uint32_t lw = std::max(1u, t.width >> level);
-            const uint32_t lh = std::max(1u, t.height >> level);
-            if (lw < blockDim || lh < blockDim)
-            {
-                // Below one block the offset cannot be block-aligned; same decline
-                // as the unpacked tail's.
-                Count("mip: small-packed sub-block level — chain ends");
-                break;
-            }
-            uint32_t px = 0, py = 0;
-            if (!PackedLevelOffset(t.width, t.height, blockDim, level, px, py))
-            {
-                Count("mip: small-packed level claims UNPACKED — chain ends");
-                break;
-            }
-            const uint32_t luW = (lw + blockDim - 1) / blockDim;
-            const uint32_t luH = (lh + blockDim - 1) / blockDim;
-            const uint64_t lDstBytes = uint64_t(luW) * luH * bytesPerUnit;
-            const size_t at = pixels.size();
-            const uint64_t decMipT0 = CycNow();
-            pixels.resize(at + size_t(lDstBytes));
-            uint8_t* ldst = pixels.data() + at;
-            const uint8_t* lsrc = base + va;        // the SAME tile level 0 came from
-            for (uint32_t y = 0; y < luH; y++)
-                for (uint32_t x = 0; x < luW; x++)
-                {
-                    const uint64_t off =
-                        uint64_t(Tiled2DOffset(px + x, py + y, srcPitchUnits,
-                                               log2bpu)) * bytesPerUnit;
-                    if (off + bytesPerUnit > faceBytes)
-                        continue;
-                    CopySwapped(&ldst[(uint64_t(y) * luW + x) * bytesPerUnit],
-                                lsrc + off, bytesPerUnit, t.endian);
-                }
-            g_texDecMipNs += CycNow() - decMipT0;
-            VkBufferImageCopy c{};
-            c.bufferOffset = at;
-            c.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1 };
-            c.imageExtent = { lw, lh, 1 };
-            copies.push_back(c);
-            levelCount = level + 1;
-            Count("mip: small-packed level TAKEN");
+            w.mipBase = base + mipVa;
+            w.mipLimit = uint64_t(kPhysArenaEnd) - mipVa;
         }
     }
-    else if (!noMips && layers == 6 && t.mipMax >= 1)
+    DecodeTextureCore(w);
+    if (w.decodeFailed)
     {
-        // A cube map's chain is six chains, and the face stride for the mip levels is a
-        // second model on top of the one the base level already assumes. Not attempted,
-        // and counted so the omission is a number rather than a silence.
-        Count("mip: CUBE chain not uploaded");
-    }
-
-    if (g_texCensus)
-    {
-        TexSource& s = g_texSources.FindOrInsert(t.address & 0x1FFFFFFF);
-        s.width = t.width;
-        s.height = t.height;
-        s.format = t.format;
-        s.uploads++;
-        s.src = base + va;   // the whole source, i.e. all six faces for a cube map
-        s.srcBytes = srcBytes;
-        bool allZero = true;
-        for (uint8_t b : pixels)
-            if (b)
-            {
-                allZero = false;
-                break;
-            }
-        if (allZero)
-            s.zeroUploads++;
-    }
-
-    // CZ_VK_MIP_TINT=1 — replace every uploaded chain level's blocks with a solid
-    // colour code (L1 red, L2 green, L3 blue, L4 yellow, L5 magenta, L6 cyan, deeper
-    // white), level 0 untouched. The picture then names the mip level every surface
-    // samples, which no amount of reasoning about gradients can (part 44: data
-    // verified correct at every level, all bias fields zero on both platforms, and
-    // the flat-at-range class still there — the next fact needed is WHICH level the
-    // flat wall actually reads). Diagnostic arm only; DXT1/DXT5 formats only, others
-    // left untinted and counted.
-    static const bool mipTint = EnvOn("CZ_VK_MIP_TINT");
-    if (mipTint && (t.format == xenos::kFmt_DXT1 || t.format == xenos::kFmt_DXT4_5))
-    {
-        static const uint16_t kC565[7] = { 0xF800, 0x07E0, 0x001F, 0xFFE0,
-                                           0xF81F, 0x07FF, 0xFFFF };
-        for (size_t ci = 1; ci < copies.size(); ci++)
-        {
-            const VkBufferImageCopy& c = copies[ci];
-            if (c.imageSubresource.mipLevel == 0)
-                continue;
-            const uint16_t col =
-                kC565[std::min<uint32_t>(c.imageSubresource.mipLevel - 1, 6)];
-            const uint32_t luW2 = (c.imageExtent.width + blockDim - 1) / blockDim;
-            const uint32_t luH2 = (c.imageExtent.height + blockDim - 1) / blockDim;
-            const uint64_t bytes = uint64_t(luW2) * luH2 * bytesPerUnit;
-            if (c.bufferOffset + bytes > pixels.size())
-                continue;
-            uint8_t* p = pixels.data() + c.bufferOffset;
-            for (uint64_t o = 0; o + bytesPerUnit <= bytes; o += bytesPerUnit)
-            {
-                uint8_t* b = p + o;
-                if (bytesPerUnit == 16)
-                {
-                    b[0] = b[1] = 0xFF;                  // solid alpha
-                    memset(b + 2, 0, 6);
-                    b += 8;
-                }
-                b[0] = uint8_t(col & 0xFF);
-                b[1] = uint8_t(col >> 8);
-                b[2] = uint8_t(col & 0xFF);
-                b[3] = uint8_t(col >> 8);
-                memset(b + 4, 0, 4);                     // indices -> colour 0
-            }
-        }
-        Count("texture: mip levels TINTED (CZ_VK_MIP_TINT)");
-    }
-
-    // CZ_VK_TEX_DUMP=<dir> plus CZ_VK_TEX_DUMP_ADDR=<hex[,hex]> — write the UNTILED
-    // bytes of those textures out, once per upload: a greyscale PGM for an 8-bit
-    // texture, and a raw .bin of the block payload for everything else.
-    //
-    // It is the only way to separate "our untiling scrambled this texture" from "the
-    // texture is fine and the draw samples it wrong", and those are different
-    // subsystems. A font atlas is the ideal subject: a human can tell a sheet of
-    // glyphs from a sheet of noise instantly, which no aggregate over it can.
-    //
-    // THE .bin PATH IS PART 40's, AND THE GAP IT CLOSES IS WHY IT IS WORTH A COMMENT.
-    // For its whole life this instrument was gated on `bytesPerUnit == 1`, i.e. it could
-    // only ever dump an 8-bit texture — and this title is DXT almost everywhere (of the
-    // 23-frame outdoor census, every foliage, building and character texture is fmt 18 or
-    // 20). So the one instrument whose stated purpose is "did our untiling scramble this"
-    // was blind to the formats that carry the picture, and part 39 answered a tree
-    // question by INFERENCE from a screenshot because of it. The block payload is
-    // untiled and endian-swapped by the loop above exactly as the sampler will see it,
-    // which is what makes the dump decodable offline by tools/tex_decode.py with neither
-    // --tiled nor --swap16 — those two are for raw guest memory, and this is not that.
-    static const char* texDumpDir = Env("CZ_VK_TEX_DUMP");
-    static const char* texDumpAddr = Env("CZ_VK_TEX_DUMP_ADDR");
-    // Formatted here rather than at the top of the function: this is the one call site
-    // that needs it and it is behind the instrument's own gate, so a run without
-    // CZ_VK_TEX_DUMP does not format a string per fetch.
-    char dumpAddrHex[16] = {};
-    if (texDumpDir && texDumpAddr)
-        snprintf(dumpAddrHex, sizeof dumpAddrHex, "%08X", t.address);
-    if (texDumpDir && (!texDumpAddr || strstr(texDumpAddr, dumpAddrHex)))
-    {
-        // ONE FILE PER FACE for a cube map, named by face index. A cube written as one
-        // tall strip would be unreadable exactly where it matters — the question a dump
-        // of a cube answers is "is face 3 the same sky as face 2, or is it face 2 shifted
-        // by the slice stride", and that needs six pictures side by side.
-        //
-        // The name carries the TEXEL extent and the format for a .bin, because that is
-        // what a decoder needs and neither is recoverable from the byte count alone: a
-        // 16 KB DXT5 payload is 256x64 or 128x128 or 512x16, and guessing wrong produces
-        // a plausible picture of the wrong thing (gotcha 302's failure mode exactly).
-        // The PGM keeps the UNIT extent it always had, since that is its own geometry.
-        for (uint32_t face = 0; face < layers; face++)
-        {
-            char path[512];
-            const char* faceSuffix = (layers == 6) ? "_face" : "";
-            char faceNum[16] = {};
-            if (layers == 6)
-                snprintf(faceNum, sizeof faceNum, "%u", face);
-            if (bytesPerUnit == 1)
-                snprintf(path, sizeof path, "%s/tex_%08X_%ux%u%s%s.pgm", texDumpDir,
-                         t.address, unitW, unitH, faceSuffix, faceNum);
-            else
-                snprintf(path, sizeof path, "%s/tex_%08X_%ux%u_fmt%u%s%s.bin", texDumpDir,
-                         t.address, t.width, t.height, t.format, faceSuffix, faceNum);
-            // LEVEL 0 ONLY, and bounded. `pixels` grew a mip chain in part 39, so the
-            // face stride no longer spans the buffer and an unbounded write here would
-            // spill the chain into the file — a dump that decodes as a texture with
-            // garbage past the first level, which is exactly the kind of artifact this
-            // instrument exists to rule out rather than create.
-            const uint64_t at = uint64_t(face) * faceDstBytes;
-            const uint64_t n = (at + faceDstBytes <= pixels.size())
-                                   ? faceDstBytes
-                                   : (at < pixels.size() ? pixels.size() - at : 0);
-            if (FILE* f = n ? fopen(path, "wb") : nullptr)
-            {
-                if (bytesPerUnit == 1)
-                    fprintf(f, "P5\n%u %u\n255\n", unitW, unitH);
-                fwrite(pixels.data() + at, 1, size_t(n), f);
-                fclose(f);
-            }
-        }
-        Count("texture: dumped for CZ_VK_TEX_DUMP");
-        // Part 44: ALSO write each uploaded chain level, one file per level, named
-        // with its own texel extent. The flat-at-range hunt needs to see the bytes
-        // the SAMPLER sees at each level — the guest chain was verified correct for
-        // every texture checked, so the remaining data suspect is this staging
-        // buffer, and only a dump of it can clear (or convict) the upload.
-        for (size_t ci = 1; ci < copies.size(); ci++)
-        {
-            const VkBufferImageCopy& c = copies[ci];
-            if (c.imageSubresource.baseArrayLayer != 0 || c.imageSubresource.mipLevel == 0)
-                continue;
-            const uint32_t lw = c.imageExtent.width, lh = c.imageExtent.height;
-            const uint32_t luW2 = (lw + blockDim - 1) / blockDim;
-            const uint32_t luH2 = (lh + blockDim - 1) / blockDim;
-            const uint64_t bytes = uint64_t(luW2) * luH2 * bytesPerUnit;
-            if (c.bufferOffset + bytes > pixels.size())
-                continue;
-            char path[512];
-            snprintf(path, sizeof path, "%s/tex_%08X_L%u_%ux%u_fmt%u.bin", texDumpDir,
-                     t.address, c.imageSubresource.mipLevel, lw, lh, t.format);
-            if (FILE* f = fopen(path, "wb"))
-            {
-                fwrite(pixels.data() + c.bufferOffset, 1, size_t(bytes), f);
-                fclose(f);
-            }
-        }
-    }
-
-    // GOLDEN TEXTURE STORE (part 94): pixels is now the decoded source for this upload.
-    // Remember the first non-zero decode of each signature, and serve it in place of any
-    // later all-zero decode of the same signature. `goldenRecovered` tells the two upload
-    // paths below whether this image ends up black (so its entry can be re-checked on a
-    // later hit). Only ever swaps an all-zero (black) upload, and only for small textures.
-    bool uploadAllZero = !pixels.empty();
-    for (uint8_t b : pixels) if (b) { uploadAllZero = false; break; }
-    bool goldenRecovered = false;
-    const uint64_t decGoldenT0 = CycNow();
-    if (!g_noGolden)
-    {
-        const uint64_t sig = GoldenSig(t.address, t.width, t.height, t.format);
-        if (!uploadAllZero)
-        {
-            if (pixels.size() <= kGoldenTexCap)
-            {
-                auto& slot2 = g_goldenTex[sig];
-                if (slot2.empty()) { slot2 = pixels; ++g_goldenStored; GoldenPersist(sig, pixels); }
-            }
-        }
-        else
-        {
-            auto it = g_goldenTex.find(sig);
-            if (it != g_goldenTex.end() && it->second.size() == pixels.size())
-            {
-                pixels = it->second;          // serve the last good bytes instead of black
-                uploadAllZero = false;
-                goldenRecovered = true;
-                ++g_goldenServed;
-            }
-        }
-    }
-    g_texDecGoldenNs += CycNow() - decGoldenT0;
-
-    // TARGETED GRAVEL for the gas-station rooftop pit (part 94). One signature only: the
-    // 32x32 DXT1 detail map (default 0E522000) that loses the streaming race every session
-    // and decodes to opaque black. Its real bytes cannot be sourced reliably, so for THIS
-    // one texture synthesise a soft warm gravel of the exact same block layout. Isotropic
-    //
-    // PART 96 RETIREMENT: this whole block is DEAD. Part 96 proved d7182b is NOT the deck
-    // floor at all — it is a recycled surface that our depth wrongly draws OVER the real
-    // gravel floor (ps_f20be397), which is present and byte-identical to hardware. The draw
-    // that would sample this injected texture is now SKIPPED at DoDraw (search "part 96"),
-    // so this injection never reaches the screen. Kept, not deleted, because the golden
-    // store and signature detection around it are still exercised; it is inert.
-    //
-    // PART 95 CORRECTION (phase5-notes §6eo): the 32x32 is this texture's THUMBNAIL LOD
-    // level. Hardware PROMOTES it to a full-res gravel (~10x finer, 150-240 pebbles across
-    // the deck vs 32 features a 32x32 at UV 0..1 can show); our runtime never promotes it,
-    // so it is stuck at the thumbnail. This block (and the golden store) can therefore fix
-    // the COLOUR but never the smoothness — a 32x32 mapped once across a ~32 m deck is
-    // inherently smooth. The real fix is LOD promotion or injecting the full-res texture as
-    // a LARGER image; both need the rooftop (not reachable headlessly) to identify and
-    // verify. Do not read the deck being smooth as this code failing — it is capped.
-    // 2D value noise — a per-block base plus per-texel indices from a 2D hash of the texel's
-    // absolute position — so it never streaks, and the endpoints are forced apart (c0>c1) so
-    // every block is 4-colour OPAQUE, never the punch-through mode that would poke holes.
-    // The warm tone comes from the shader's own material colour (a grey texture renders as
-    // the tan the surrounding concrete uses). CZ_VK_GRAVEL_ADDR overrides the address (0
-    // disables); CZ_VK_GRAVEL_LEVEL sets the base grey. Only ever replaces an all-zero
-    // (black) upload of that one texture, so nothing else in the game is touched.
-    if (uploadAllZero && !goldenRecovered &&
-        t.format == xenos::kFmt_DXT1 && t.width == 32 && t.height == 32)
-    {
-        static const uint32_t gravelAddr = []{ const char* e = getenv("CZ_VK_GRAVEL_ADDR");
-            return e ? uint32_t(strtoul(e, nullptr, 16)) : 0x0E522000u; }();
-        static const int gravelBase = []{ const char* e = getenv("CZ_VK_GRAVEL_LEVEL");
-            return e ? int(strtol(e, nullptr, 0)) : 160; }();
-        (void)gravelBase;
-        if (gravelAddr && (t.address & 0x1FFFFFFFu) == (gravelAddr & 0x1FFFFFFFu))
-        {
-            // The REAL gravel, extracted from Xenia's texture-cache dump of the authentic
-            // asset (pit_gravel_tex.h): the 32x32 base plus its 16/8/4 mip levels, all real
-            // BC1, copied verbatim per level so both the near detail and the distance shading
-            // are correct (uniform mips would band). Levels are matched by block count; any
-            // extra/mismatched level falls back to the base's first block.
-            for (const VkBufferImageCopy& c : copies)
-            {
-                const uint32_t bw = (c.imageExtent.width + blockDim - 1) / blockDim;
-                const uint32_t bh = (c.imageExtent.height + blockDim - 1) / blockDim;
-                const uint32_t L = c.imageSubresource.mipLevel;
-                const bool haveLevel = (L < 4 && bw * bh == kPitGravelLevelBlocks[L]);
-                for (uint32_t by = 0; by < bh; ++by)
-                for (uint32_t bx = 0; bx < bw; ++bx)
-                {
-                    const uint64_t off = c.bufferOffset + uint64_t(by * bw + bx) * bytesPerUnit;
-                    if (off + 8 > pixels.size()) continue;
-                    const uint8_t* srcBlk = haveLevel
-                        ? kPitGravelDXT1 + kPitGravelLevelOff[L] + (by * bw + bx) * 8
-                        : kPitGravelDXT1;   // fallback: base block 0 (a gravel block)
-                    std::memcpy(pixels.data() + off, srcBlk, 8);
-                }
-            }
-            uploadAllZero = false;
-            Count("texture: pit gravel from REAL asset (pit_gravel_tex.h)");
-        }
-    }
-
-    // The refresh arm: same image, same slot, new pixels. No allocation, so it can run
-    // every fetch without exhausting the bindless heap.
-    if (refresh && cached)
-    {
-        cached->wasZero = uploadAllZero;   // may clear a previously-black entry
-        (void)goldenRecovered;
-        // Re-stamp the guard from the bytes we have just read, or a revalidating run
-        // re-uploads this texture on every single fetch for the rest of the run —
-        // which would read as "the fix is ruinously slow" when what is slow is the
-        // instrument never being satisfied.
-        cached->va = va;
-        cached->srcBytes = srcBytes;
-        const uint64_t decGuardT0 = CycNow();
-        cached->guard = TextureGuard(base + va, size_t(srcBytes), nullptr);
-        g_texDecGuardNs += CycNow() - decGuardT0;
-        // Re-stamped: this IS a validation, freshly computed. Without it a refresh under
-        // CZ_VK_TEX_REFRESH_ALL — which bypasses the guard block entirely — would leave
-        // guardFrame at an older frame and cost the next fetch a redundant hash.
-        cached->guardFrame = R->frame + 1;
-        ++g_texGuardStats.reuploaded;
-        if (pixels.size() <= StagingUsableBytes())
-        {
-            Image& img = cached->image;
-            // A REFRESH WRITES EVERY LEVEL THE IMAGE HAS, not just the base. The cached
-            // image was built with whatever level count its first upload could locate,
-            // and a re-upload that refilled level 0 alone would leave the levels below
-            // it holding the bytes the recycled address used to carry — which is
-            // precisely the stale-texture class part 38 closed, reintroduced one mip
-            // down where nothing close up would ever show it.
-            std::vector<VkBufferImageCopy> use(
-                copies.begin(),
-                copies.begin() + std::min<size_t>(copies.size(), img.levels));
-            const uint64_t at = StagingReserve(pixels.size());
-            memcpy(R->staging.mapped + at, pixels.data(), pixels.size());
-            if (g_texNoBatch)
-            {
-                RunImmediate([&](VkCommandBuffer cb) {
-                    Barrier(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                            VK_IMAGE_ASPECT_COLOR_BIT);
-                    for (VkBufferImageCopy& c : use)
-                        c.bufferOffset += at;
-                    vkCmdCopyBufferToImage(cb, R->staging.buffer, img.image,
-                                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                           uint32_t(use.size()), use.data());
-                    Barrier(cb, img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                            VK_IMAGE_ASPECT_COLOR_BIT);
-                });
-                g_stagingCursor = g_texSlots[g_texSlot].base;
-            }
-            else
-            {
-                TexUploadJob j;
-                j.image = img.image;
-                j.format = img.format;
-                j.levels = img.levels;
-                j.layers = img.layers;
-                j.oldLayout = img.layout;
-                j.copies = use;
-                for (VkBufferImageCopy& c : j.copies)
-                    c.bufferOffset += at;
-                g_texBatch.push_back(std::move(j));
-                // The post-flush truth, written now because the cache entry may MOVE
-                // before the flush runs (FlatCache::Insert rehashes).
-                img.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            }
-            Count("texture: refreshed in place (CZ_VK_TEX_REFRESH)");
-        }
-        return cached->slot;
-    }
-
-    const bool isCube = layers == 6;
-
-    // Stage through the upload buffer. Sized once at init; a texture larger than it
-    // is counted and dropped rather than silently truncated. Checked BEFORE a slot is
-    // chosen (issue #21): `pixels` is final here, and refusing now means this path can
-    // never hold a slot or an image it then has to give back.
-    if (pixels.size() > StagingUsableBytes())
-    {
-        Count(isCube ? "texture: CUBE larger than the staging buffer"
-                     : "texture: larger than the staging buffer");
+        FlushDecodeWork(w);
         return 0;
     }
-
-    // Set 2 has its own array of TextureCube views and therefore its own slot space; the
-    // two counters are never interchangeable, because a slot number is only meaningful
-    // against the heap it was allocated from.
-    uint32_t& nextSlot = isCube ? R->nextCubeSlot : R->nextTextureSlot;
-    std::vector<uint32_t>& freeSlots = isCube ? R->freeCubeSlots : R->freeTextureSlots;
-    uint32_t useSlot;
-    bool slotFromCounter = false;
-    if (nextSlot < g_maxDescriptors)
-    {
-        useSlot = nextSlot++;
-        slotFromCounter = true;
-    }
-    else if (!freeSlots.empty())
-    {
-        // A slot an earlier reclaim freed and a failed build handed back. It was already
-        // outside every in-flight frame when it was reclaimed, and nothing has bound it
-        // since, so it is as safe to reuse as a fresh reclaim.
-        useSlot = freeSlots.back();
-        freeSlots.pop_back();
-        Count(isCube ? "texture: CUBE slot reused from the failed-build free list"
-                     : "texture: slot reused from the failed-build free list");
-    }
-    else
-    {
-        // Heap full: recycle the least-recently-used slot instead of serving white.
-        useSlot = g_texLruOff ? UINT32_MAX : ReclaimTextureSlot(isCube);
-        if (useSlot == UINT32_MAX)
-        {
-            Count(isCube ? "texture: CUBE bindless heap full"
-                         : "texture: bindless heap full");
-            return 0;
-        }
-        Count(isCube ? "texture: CUBE slot recycled (LRU)"
-                     : "texture: slot recycled (LRU)");
-    }
-
-    TextureEntry entry;
-    entry.key = key;
-    entry.slot = useSlot;
-    entry.lastUsedFrame = R->frame;
-    entry.layers = layers;
-    // Frozen-black flag for the golden store (part 94): true only if this fresh upload is
-    // all-zero AND no stored bytes recovered it, so a later hit knows to re-check.
-    entry.wasZero = uploadAllZero;
-    // The content this image is about to be built from, alongside the descriptor it is
-    // keyed on. See TextureEntry for why the cache needs both.
-    entry.va = va;
-    entry.srcBytes = srcBytes;
-    const uint64_t decGuardT0 = CycNow();
-    entry.guard = TextureGuard(base + va, size_t(srcBytes), nullptr);
-    g_texDecGuardNs += CycNow() - decGuardT0;
-    // ...and that guard IS this frame's validation. A texture uploaded during a frame is
-    // fetched again by later draws of the same frame, and without this stamp the very
-    // first of those re-hashes bytes that were read a few microseconds ago. Same `frame +
-    // 1` convention as the check.
-    entry.guardFrame = R->frame + 1;
-    // A COUNTER, NOT A REPAIR. An upload whose every texel is zero is this runtime
-    // saying out loud that it had nothing to give, and one of those (0364B000, a 16x16
-    // DXT1) is drawn over the save-slot thumbnails on the new-game screen as three
-    // opaque black boxes. The obvious repair — treat it as provisional and re-upload
-    // until the guest fills it — was built and MEASURED, and it fires zero times:
-    // none of this boot's 58 all-black uploads ever becomes non-zero at its own texels.
-    // See docs/phase5-notes.md 6aa; the counter stays because it is what named the
-    // texture.
-    {
-        const uint64_t decScanT0 = CycNow();
-        bool allZero = true;
-        for (uint8_t b : pixels)
-            if (b)
-            {
-                allZero = false;
-                break;
-            }
-        // AND UNIFORM, WHICH IS NOT THE SAME QUESTION AND HAD NO COUNTER.
-        //
-        // Part 26 chased a flat (180,180,180) ground for a session with a counter that
-        // could only see BLACK uploads. A texture that decodes to one constant colour —
-        // white, grey, anything — is exactly as broken as one that decodes to zero, and it
-        // produces precisely the symptom being chased: a large surface lit correctly,
-        // shadowed correctly, and carrying no detail at all. Uniformity is tested on the
-        // payload as uploaded, which works for the compressed formats too: a DXT1 image
-        // whose every 8-byte block is identical IS a single-colour image.
-        bool uniform = !pixels.empty();
-        for (size_t i = 8; uniform && i < pixels.size(); i++)
-            if (pixels[i] != pixels[i % 8])
-                uniform = false;
-        g_texDecScanNs += CycNow() - decScanT0;
-        if (uniform && !allZero)
-        {
-            Count("texture: uploaded a SINGLE REPEATED BLOCK — one flat colour");
-            static int left = 12;
-            if (TakeOne(left))
-                fprintf(stderr,
-                        "[vk] texture %08X %ux%u fmt=%u uploaded UNIFORM: every block is "
-                        "%02X%02X%02X%02X%02X%02X%02X%02X — this surface can only render "
-                        "one flat colour\n",
-                        t.address, t.width, t.height, t.format, pixels[0], pixels[1],
-                        pixels[2], pixels[3], pixels[4], pixels[5], pixels[6], pixels[7]);
-        }
-        if (allZero)
-        {
-            Count("texture: uploaded entirely BLACK (the guest has not written it)");
-            // A BLACK CUBE MAP IS ITS OWN CASE, and it gets its own line with its address.
-            // The aggregate above sits at ~250 in a long run, so a cube joining it moves a
-            // number nobody would notice — and a black cube map is a whole surface class
-            // losing its reflection, not one 16x16 icon. `01330000` (4x4) is one:
-            // `uploaded BLACK, guest memory is NON-ZERO NOW`, i.e. the texture arrived
-            // after our single upload and the fetch-constant cache froze it black.
-            if (layers == 6)
-                fprintf(stderr,
-                        "[vk] cube %08X %ux%u fmt=%u uploaded ENTIRELY BLACK — every "
-                        "reflection sampling it is dead\n",
-                        t.address, t.width, t.height, t.format);
-        }
-    }
-    // Six array layers plus CUBE_COMPATIBLE, viewed as a VK_IMAGE_VIEW_TYPE_CUBE, which
-    // is what set 2's `TextureCube[]` binding requires — a 2D-array view in that heap is
-    // a validation error, not a wrong picture. Vulkan's layer order is +X,-X,+Y,-Y,+Z,-Z
-    // and so is D3D's, so the guest's face order carries across untouched.
-    const uint64_t decImageT0 = CycNow();
-    // POOLED (part 77): the last argument. A guest texture's image is never destroyed
-    // while the process runs — see the ImgBlock comment — and one `vkAllocateMemory` per
-    // texture was 350.6 ms of this route's 496.1 ms decode.
-    if (!CreateImage(entry.image, t.width, t.height, format,
-                     VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                     VK_IMAGE_ASPECT_COLOR_BIT,
-                     isCube ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D, layers, 1,
-                     noSwizzle ? VkComponentMapping{} : XenosSwizzle(t.swizzle),
-                     levelCount, /*poolMemory=*/true))
-    {
-        Count("texture: image creation failed");
-        // Give the slot back the way it came. Only a slot taken from the counter can be
-        // returned by decrementing it; a recycled one goes to the free list (issue #21).
-        if (slotFromCounter)
-            --nextSlot;
-        else
-            freeSlots.push_back(useSlot);
-        return 0;
-    }
-    NameImage(entry.image, "texture %08X %ux%u fmt=%u %s slot %u", t.address, t.width,
-              t.height, t.format, isCube ? "CUBE" : "2D", entry.slot);
-    g_texDecImageNs += CycNow() - decImageT0;
-
-    ++R->guestTexturesThisPass;
-    // OPEN ITEM 0w's real measurement. The staging memcpy and the RunImmediate below are
-    // the cost; the clock spans both because RunImmediate submits and waits on a fence and
-    // a count of uploads cannot see a stall there at all.
-    ++g_texRealUploads;
-    g_texUploadBytes += pixels.size();
-    if (pixels.size() > g_texUploadMaxBytes)
-        g_texUploadMaxBytes = pixels.size();
-    const uint64_t texT0 = CycNow();
-    g_texDecodeNs += texT0 - texDecodeT0;
-    // The reserve may FLUSH, and that flush is staging-and-submit work, so it belongs
-    // inside this clock and not inside the decode's.
-    const uint64_t at = StagingReserve(pixels.size());
-    memcpy(R->staging.mapped + at, pixels.data(), pixels.size());
-    // One region per mip level, and the base level's region names all six faces of a cube:
-    // the staging buffer holds them tightly packed and in order, which is exactly what a
-    // multi-layer copy expects. The offsets are relative to `pixels`, so the arena's own
-    // offset is added to each.
-    for (VkBufferImageCopy& c : copies)
-        c.bufferOffset += at;
-
-    if (g_texNoBatch)
-    {
-        RunImmediate([&](VkCommandBuffer cb) {
-            Barrier(cb, entry.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    VK_IMAGE_ASPECT_COLOR_BIT);
-            vkCmdCopyBufferToImage(cb, R->staging.buffer, entry.image.image,
-                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                   uint32_t(copies.size()), copies.data());
-            Barrier(cb, entry.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                    VK_IMAGE_ASPECT_COLOR_BIT);
-        });
-        g_stagingCursor = g_texSlots[g_texSlot].base;
-    }
-    else
-    {
-        TexUploadJob j;
-        j.image = entry.image.image;
-        j.format = entry.image.format;
-        j.levels = entry.image.levels;
-        j.layers = entry.image.layers;
-        j.oldLayout = entry.image.layout;
-        j.copies = copies;
-        g_texBatch.push_back(std::move(j));
-        // See the TexUploadJob comment: the entry is about to be COPIED into the cache and
-        // the cache can move it, so the layout it will be in after the flush is written
-        // here rather than by a Barrier at flush time.
-        entry.image.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    }
-
-    g_texUploadNs += CycNow() - texT0;
-
-    VkDescriptorImageInfo ii{};
-    ii.imageView = entry.image.view;
-    ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet w{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-    w.dstSet = R->sets[isCube ? 2 : 0];
-    w.dstBinding = 0;
-    w.dstArrayElement = entry.slot;
-    w.descriptorCount = 1;
-    w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-    w.pImageInfo = &ii;
-    {
-        PDC_SCOPE(descWriteNs);
-        if (g_pardrawCensus)
-            ++g_pdc.descWrites;
-        vkUpdateDescriptorSets(R->device, 1, &w, 0, nullptr);
-    }
-
-    const uint32_t slot = entry.slot;
-    TexInsert(key, std::move(entry));
-    if (isCube)
-    {
-        Count("texture: CUBE MAP uploaded (six faces)");
-        static int left = 8;
-        if (TakeOne(left))
-            fprintf(stderr,
-                    "[vk] cube %08X %ux%u fmt=%u tiled=%u pitchBlk=%u faceBytes=%llu "
-                    "-> set 2 slot %u\n",
-                    t.address, t.width, t.height, t.format, t.tiled ? 1u : 0u,
-                    t.pitchBlocks, (unsigned long long)faceBytes, slot);
-    }
-    else
-        Count("texture: uploaded");
-    return slot;
+    const uint32_t outSlot = FinishDecodedTexture(w, base, refresh, cached);
+    if (outEntry && outSlot)
+        *outEntry = TexFind(key);
+    return outSlot;
 }
 
 // ===================================================================================
@@ -15980,6 +16418,10 @@ void SubmitFrame()
     // change that cannot alter a pixel when it is RIGHT, the only way to show the gate has
     // power is to build the version where it is wrong. `CZ_VK_VALIDATION=1` names it:
     // sampling an image in the wrong layout is a VUID, not a subtle picture difference.
+    // Finish any texture decode jobs this frame queued on the workers before the batch
+    // flush: the images, descriptors and staging writes must be in place before the
+    // frame's command buffer is submitted below.
+    FinalizePendingTextures();
     static const bool batchBreak = EnvOn("CZ_VK_TEX_BATCH_BREAK");
     if (!batchBreak)
     {
