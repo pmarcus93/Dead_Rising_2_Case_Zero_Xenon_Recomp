@@ -5566,6 +5566,16 @@ struct Renderer
     PFN_vkSetDebugUtilsObjectNameEXT setObjectName = nullptr;
     VkQueue queue = VK_NULL_HANDLE;
     uint32_t queueFamily = 0;
+    // Texture upload copy queue (CZ_VK_NO_COPY_QUEUE=1 is the control). Only enabled on
+    // devices that expose a dedicated transfer family; on MoltenVK's single family it
+    // stays off and upload copies keep the existing same-queue ordering.
+    VkQueue copyQueue = VK_NULL_HANDLE;
+    uint32_t copyFamily = UINT32_MAX;
+    bool copyQueueOn = false;
+    VkCommandPool texCopyPool = VK_NULL_HANDLE;
+    VkSemaphore texCopyTimeline = VK_NULL_HANDLE;
+    uint64_t texCopyValue = 0;      // last timeline value a copy submit will signal
+    uint64_t texCopyWaited = 0;     // last value the graphics queue has waited on
     VkPhysicalDeviceMemoryProperties memProps{};
 
     VkCommandPool cmdPool = VK_NULL_HANDLE;
@@ -6919,7 +6929,7 @@ void PersistClear()
 // Forward declarations for the store mirror (part 106); both are defined further down.
 bool CreateBuffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlags usage,
                   VkMemoryPropertyFlags props, bool deviceAddress,
-                  const char* vramName = nullptr);
+                  const char* vramName = nullptr, bool concurrentWithCopy = false);
 VkBufferUsageFlags PersistUsage();
 
 // Queue a host-store range for the mirror and stamp the entry (part 106).
@@ -7310,13 +7320,20 @@ uint32_t FindMemoryTypePreferDevice(uint32_t typeBits, VkMemoryPropertyFlags pro
 
 bool CreateBuffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlags usage,
                   VkMemoryPropertyFlags props, bool deviceAddress,
-                  const char* vramName)
+                  const char* vramName, bool concurrentWithCopy)
 {
     b.size = size;
     VkBufferCreateInfo ci{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
     ci.size = size;
     ci.usage = usage | (deviceAddress ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0);
     ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    uint32_t copyFamilies[2] = { R->queueFamily, R->copyFamily };
+    if (concurrentWithCopy && R->copyQueueOn && R->copyFamily != R->queueFamily)
+    {
+        ci.sharingMode = VK_SHARING_MODE_CONCURRENT;
+        ci.queueFamilyIndexCount = 2;
+        ci.pQueueFamilyIndices = copyFamilies;
+    }
     VK_CHECK(vkCreateBuffer(R->device, &ci, nullptr, &b.buffer), "vkCreateBuffer");
 
     VkMemoryRequirements req{};
@@ -7458,6 +7475,11 @@ struct ImgBlock
     VkDeviceMemory mem = VK_NULL_HANDLE;
     VkDeviceSize size = 0, used = 0;
 };
+// CreateImage is called by the texture-decode workers as well as cz-draw now (image
+// creation is part of the decode work moved off the frame thread). The block list and
+// the g_ci* counters are single-writer state, so the whole function serializes on this
+// — vkCreateImage is a few microseconds and never on a hot per-draw path.
+std::mutex g_createImageMx;
 std::vector<ImgBlock> g_imgBlocks;
 // 32 MB. The route places 392 MB of texture images, so this is ~13 allocations where there
 // were 2,424, and the worst case wasted is one partly-filled block. Bigger blocks would
@@ -7475,8 +7497,10 @@ bool CreateImage(Image& img, uint32_t w, uint32_t h, VkFormat format,
                  VkComponentMapping components = VkComponentMapping{},
                  uint32_t levels = 1, bool poolMemory = false,
                  VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT,
-                 const void* createNext = nullptr)   // chained into VkImageCreateInfo
+                 const void* createNext = nullptr,   // chained into VkImageCreateInfo
+                 bool concurrentWithCopy = false)
 {
+    std::lock_guard<std::mutex> createLock(g_createImageMx);
     img.width = w;
     img.height = h;
     img.layers = layers;
@@ -7508,6 +7532,15 @@ bool CreateImage(Image& img, uint32_t w, uint32_t h, VkFormat format,
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
     ci.usage = usage;
     ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    uint32_t copyFamilies[2] = { R->queueFamily, R->copyFamily };
+    if (concurrentWithCopy && R->copyQueueOn && R->copyFamily != R->queueFamily)
+    {
+        // Guest textures are copied on the dedicated transfer queue and sampled on the
+        // graphics queue: concurrent sharing avoids per-submit queue-family ownership.
+        ci.sharingMode = VK_SHARING_MODE_CONCURRENT;
+        ci.queueFamilyIndexCount = 2;
+        ci.pQueueFamilyIndices = copyFamilies;
+    }
     if (viewType == VK_IMAGE_VIEW_TYPE_CUBE)
         ci.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
     // THE FOUR CALLS, TIMED SEPARATELY (part 77). `CreateImage` is 69% of the texture
@@ -9109,16 +9142,46 @@ bool CreateDevice()
                 EnvOn("CZ_VK_NO_PRESENT_WAIT") ? "off (CZ_VK_NO_PRESENT_WAIT)"
                                                : "unavailable on this device");
 
+    // Pick a dedicated transfer queue family for texture uploads when one exists and
+    // timeline semaphores are available. Deliberately a NON-graphics family: a separate
+    // queue on the same family would still serialize against the frame submit. On
+    // MoltenVK there is only the graphics family, so this stays off.
+    R->copyFamily = UINT32_MAX;
+    if (!EnvOn("CZ_VK_NO_COPY_QUEUE") && v12.timelineSemaphore)
+    {
+        for (uint32_t i = 0; i < qcount; ++i)
+        {
+            if (i == R->queueFamily || families[i].queueCount == 0)
+                continue;
+            if ((families[i].queueFlags & VK_QUEUE_TRANSFER_BIT) &&
+                !(families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT))
+            {
+                R->copyFamily = i;
+                break;
+            }
+        }
+    }
+
     const float prio = 1.0f;
-    VkDeviceQueueCreateInfo qi{ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
-    qi.queueFamilyIndex = R->queueFamily;
-    qi.queueCount = 1;
-    qi.pQueuePriorities = &prio;
+    VkDeviceQueueCreateInfo qis[2]{};
+    qis[0].sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+    qis[0].queueFamilyIndex = R->queueFamily;
+    qis[0].queueCount = 1;
+    qis[0].pQueuePriorities = &prio;
+    uint32_t queueCreateCount = 1;
+    if (R->copyFamily != UINT32_MAX)
+    {
+        qis[1].sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+        qis[1].queueFamilyIndex = R->copyFamily;
+        qis[1].queueCount = 1;
+        qis[1].pQueuePriorities = &prio;
+        queueCreateCount = 2;
+    }
 
     VkDeviceCreateInfo dci{ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
     dci.pNext = &f2;
-    dci.queueCreateInfoCount = 1;
-    dci.pQueueCreateInfos = &qi;
+    dci.queueCreateInfoCount = queueCreateCount;
+    dci.pQueueCreateInfos = qis;
     std::vector<const char*> devExts;
     if (R->wantSwapchain)
         devExts.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
@@ -9180,6 +9243,46 @@ bool CreateDevice()
     dci.ppEnabledExtensionNames = devExts.empty() ? nullptr : devExts.data();
     VK_CHECK(vkCreateDevice(R->physical, &dci, nullptr, &R->device), "vkCreateDevice");
     vkGetDeviceQueue(R->device, R->queueFamily, 0, &R->queue);
+    if (R->copyFamily != UINT32_MAX)
+    {
+        vkGetDeviceQueue(R->device, R->copyFamily, 0, &R->copyQueue);
+        VkSemaphoreTypeCreateInfo st{ VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO };
+        st.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+        st.initialValue = 0;
+        VkSemaphoreCreateInfo sc{ VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+        sc.pNext = &st;
+        VkCommandPoolCreateInfo cpci{ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO };
+        cpci.queueFamilyIndex = R->copyFamily;
+        cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+        if (vkCreateSemaphore(R->device, &sc, nullptr, &R->texCopyTimeline) == VK_SUCCESS &&
+            vkCreateCommandPool(R->device, &cpci, nullptr, &R->texCopyPool) == VK_SUCCESS)
+            R->copyQueueOn = true;
+        else
+        {
+            if (R->texCopyTimeline)
+            {
+                vkDestroySemaphore(R->device, R->texCopyTimeline, nullptr);
+                R->texCopyTimeline = VK_NULL_HANDLE;
+            }
+            if (R->texCopyPool)
+            {
+                vkDestroyCommandPool(R->device, R->texCopyPool, nullptr);
+                R->texCopyPool = VK_NULL_HANDLE;
+            }
+            R->copyFamily = UINT32_MAX;
+        }
+    }
+    if (R->copyQueueOn)
+        fprintf(stderr,
+                "[texcopy] dedicated transfer queue ON (family %u) — texture copies "
+                "overlap the graphics queue\n",
+                R->copyFamily);
+    else
+        fprintf(stderr,
+                "[texcopy] dedicated transfer queue OFF (%s) — upload copies stay on "
+                "the frame queue\n",
+                EnvOn("CZ_VK_NO_COPY_QUEUE") ? "CZ_VK_NO_COPY_QUEUE"
+                                             : "no non-graphics transfer family");
     // PART 81 §1.1 — resolve the device command table before anything can record. Fatal
     // on any null; prints which arm it is.
     ResolveDeviceCommands(R->device, R->instance);
@@ -10373,6 +10476,7 @@ VkDeviceSize g_stagingCursor = 0;
 uint64_t g_texBatchFlushes = 0, g_texBatchJobs = 0, g_texBatchMaxJobs = 0,
          g_texBatchFullFlushes = 0;
 void FlushTextureUploads();
+void TexStage_WaitAll();
 
 // ===================================================================================
 // PART 79 ITEM 1 — THE FLUSH NO LONGER WAITS
@@ -10508,6 +10612,10 @@ VkDeviceSize StagingUsableBytes()
 // `RunImmediate` path verbatim.
 void FlushTextureUploads()
 {
+    // Any staging memcpy tasks for this batch must be in memory before the copy command
+    // buffer reads R->staging. Off cz-draw when possible (worker pool), waited here so the
+    // existing ordering argument is unchanged.
+    TexStage_WaitAll();
     if (g_texBatch.empty())
         return;
     ++g_texBatchFlushes;
@@ -10565,11 +10673,29 @@ void FlushTextureUploads()
     si.commandBufferCount = 1;
     si.pCommandBuffers = &cur.cb;
     vkResetFences(R->device, 1, &cur.fence);
-    // Submitted on R->queue, which is the queue the frame's own command buffer goes on and
-    // the queue every other upload goes on. Submission order on one queue is what the
-    // ordering argument in the TexUploadJob comment rests on, and nothing here changes it:
-    // this submit still happens strictly before the frame's.
-    vkQueueSubmit(R->queue, 1, &si, cur.fence);
+    if (R->copyQueueOn)
+    {
+        // Dedicated transfer queue: the copy executes off the graphics queue; the frame
+        // submit waits on the timeline value through SubmitFrame below. Signal the
+        // timeline on this submit and keep the slot fence for ring reuse.
+        const uint64_t signalValue = ++R->texCopyValue;
+        VkTimelineSemaphoreSubmitInfo tsi{
+            VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO };
+        tsi.signalSemaphoreValueCount = 1;
+        tsi.pSignalSemaphoreValues = &signalValue;
+        si.pNext = &tsi;
+        si.signalSemaphoreCount = 1;
+        si.pSignalSemaphores = &R->texCopyTimeline;
+        vkQueueSubmit(R->copyQueue, 1, &si, cur.fence);
+    }
+    else
+    {
+        // Submitted on R->queue, which is the queue the frame's own command buffer goes
+        // on and the queue every other upload goes on. Submission order on one queue is
+        // what the ordering argument in the TexUploadJob comment rests on, and nothing
+        // here changes it: this submit still happens strictly before the frame's.
+        vkQueueSubmit(R->queue, 1, &si, cur.fence);
+    }
     cur.inFlight = true;
     g_texBatch.clear();
 
@@ -11487,9 +11613,12 @@ struct TexUploadWork
     std::vector<VkBufferImageCopy> copies;
     uint32_t levelCount = 1;
     bool decodeFailed = false;
+    bool createImageOnWorker = false;
+    bool imageFailed = false;
+    Image image;
     uint64_t guard = 0;
     uint64_t decAllocNs = 0, decBaseNs = 0, decMipNs = 0, decMipChkNs = 0,
-             decGuardNs = 0, decCoreNs = 0;
+             decGuardNs = 0, decImageNs = 0, decCoreNs = 0;
     uint64_t decBaseUnits = 0;
     size_t mgEmptyWas = 0;
     uint64_t mgChecked = 0, mgDisagree = 0;
@@ -11511,16 +11640,24 @@ struct TexDecodeJob
     TexUploadWork w;
 };
 
+struct TexWorkTask
+{
+    TexUploadWork* w = nullptr;
+    VkDeviceSize stagingAt = 0;
+    bool copy = false;          // false = decode, true = staging memcpy
+};
 struct TexDecodeState
 {
     std::mutex queueMx;
-    std::deque<TexDecodeJob*> queue;
+    std::deque<TexWorkTask> queue;
     std::mutex doneMx;
     std::condition_variable doneCv;
     std::vector<std::unique_ptr<TexDecodeJob>> frameJobs;
     std::unordered_map<uint64_t, uint32_t> pendingSlots;
     std::atomic<size_t> jobsTotal{ 0 };
     std::atomic<size_t> jobsDone{ 0 };
+    std::atomic<size_t> copyTotal{ 0 };
+    std::atomic<size_t> copyDone{ 0 };
 };
 TexDecodeState& TD()
 {
@@ -12191,9 +12328,28 @@ void DecodeTextureCore(TexUploadWork& w)
         w.decGuardNs += CycNow() - gT0;
     }
     w.faceDstBytes = faceDstBytes;
+    if (w.createImageOnWorker)
+    {
+        const uint64_t imT0 = CycNow();
+        static const bool noSwizzle = EnvOn("CZ_VK_NO_TEX_SWIZZLE");
+        const bool isCube = layers == 6;
+        if (!CreateImage(w.image, t.width, t.height, w.format,
+                         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                         VK_IMAGE_ASPECT_COLOR_BIT,
+                         isCube ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D,
+                         layers, 1,
+                         noSwizzle ? VkComponentMapping{} : XenosSwizzle(t.swizzle),
+                         levelCount, /*poolMemory=*/true, VK_SAMPLE_COUNT_1_BIT, nullptr,
+                         /*concurrentWithCopy=*/true))
+            w.imageFailed = true;
+        w.decImageNs += CycNow() - imT0;
+    }
     w.decCoreNs = w.decAllocNs + w.decBaseNs + w.decMipNs + w.decMipChkNs +
-                  w.decGuardNs;
+                  w.decGuardNs + w.decImageNs;
 }
+
+void TexStage_Enqueue(TexUploadWork* w, VkDeviceSize stagingAt);
+void TexStage_WaitAll();
 
 void FlushDecodeWork(TexUploadWork& w)
 {
@@ -12204,6 +12360,7 @@ void FlushDecodeWork(TexUploadWork& w)
     g_texDecMipNs += w.decMipNs;
     g_texDecMipChkNs += w.decMipChkNs;
     g_texDecGuardNs += w.decGuardNs;
+    g_texDecImageNs += w.decImageNs;
     g_texDecBaseUnits += w.decBaseUnits;
     g_mgChecked += w.mgChecked;
     g_mgDisagree += w.mgDisagree;
@@ -12707,34 +12864,38 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
     // is what set 2's `TextureCube[]` binding requires — a 2D-array view in that heap is
     // a validation error, not a wrong picture. Vulkan's layer order is +X,-X,+Y,-Y,+Z,-Z
     // and so is D3D's, so the guest's face order carries across untouched.
-    const uint64_t decImageT0 = CycNow();
-    // POOLED (part 77): the last argument. A guest texture's image is never destroyed
-    // while the process runs — see the ImgBlock comment — and one `vkAllocateMemory` per
-    // texture was 350.6 ms of this route's 496.1 ms decode.
-    if (!CreateImage(entry.image, t.width, t.height, format,
-                     VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                     VK_IMAGE_ASPECT_COLOR_BIT,
-                     isCube ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D, layers, 1,
-                     noSwizzle ? VkComponentMapping{} : XenosSwizzle(t.swizzle),
-                     levelCount, /*poolMemory=*/true))
+    if (w.preallocated)
     {
-        Count("texture: image creation failed");
-        if (w.preallocated)
-        {
-            // The draw already recorded this slot number before the decode ran. There is
-            // no taking it back; bind the 1x1 dummy of the right view type into it so the
-            // draw samples defined white rather than an unwritten descriptor.
-            BindDummyTextureSlot(isCube, w.shaderDim, useSlot);
-            return useSlot;
-        }
-        // Give the slot back the way it came. Only a slot taken from the counter can be
-        // returned by decrementing it; a recycled one goes to the free list (issue #21).
-        ReleaseTextureSlot(isCube, useSlot, slotFromCounter);
-        return 0;
+        // The async decode worker already created the VkImage (with concurrent queue
+        // sharing when a transfer queue is active); only the debug name is cz-draw work.
+        entry.image = w.image;
+        NameImage(entry.image, "texture %08X %ux%u fmt=%u %s slot %u", t.address, t.width,
+                  t.height, t.format, isCube ? "CUBE" : "2D", entry.slot);
     }
-    NameImage(entry.image, "texture %08X %ux%u fmt=%u %s slot %u", t.address, t.width,
-              t.height, t.format, isCube ? "CUBE" : "2D", entry.slot);
-    g_texDecImageNs += CycNow() - decImageT0;
+    else
+    {
+        const uint64_t decImageT0 = CycNow();
+        // POOLED (part 77): the last argument. A guest texture's image is never destroyed
+        // while the process runs — see the ImgBlock comment — and one `vkAllocateMemory` per
+        // texture was 350.6 ms of this route's 496.1 ms decode.
+        if (!CreateImage(entry.image, t.width, t.height, format,
+                         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                         VK_IMAGE_ASPECT_COLOR_BIT,
+                         isCube ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D, layers, 1,
+                         noSwizzle ? VkComponentMapping{} : XenosSwizzle(t.swizzle),
+                         levelCount, /*poolMemory=*/true, VK_SAMPLE_COUNT_1_BIT, nullptr,
+                         /*concurrentWithCopy=*/true))
+        {
+            Count("texture: image creation failed");
+            // Give the slot back the way it came. Only a slot taken from the counter can be
+            // returned by decrementing it; a recycled one goes to the free list (issue #21).
+            ReleaseTextureSlot(isCube, useSlot, slotFromCounter);
+            return 0;
+        }
+        NameImage(entry.image, "texture %08X %ux%u fmt=%u %s slot %u", t.address, t.width,
+                  t.height, t.format, isCube ? "CUBE" : "2D", entry.slot);
+        g_texDecImageNs += CycNow() - decImageT0;
+    }
 
     ++R->guestTexturesThisPass;
     // OPEN ITEM 0w's real measurement. The staging memcpy and the RunImmediate below are
@@ -12749,7 +12910,10 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
     // The reserve may FLUSH, and that flush is staging-and-submit work, so it belongs
     // inside this clock and not inside the decode's.
     const uint64_t at = StagingReserve(pixels.size());
-    memcpy(R->staging.mapped + at, pixels.data(), pixels.size());
+    if (w.preallocated && !g_texNoBatch)
+        TexStage_Enqueue(&w, at);
+    else
+        memcpy(R->staging.mapped + at, pixels.data(), pixels.size());
     // One region per mip level, and the base level's region names all six faces of a cube:
     // the staging buffer holds them tightly packed and in order, which is exactly what a
     // multi-layer copy expects. The offsets are relative to `pixels`, so the arena's own
@@ -12823,21 +12987,42 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
     return slot;
 }
 
+static void TexWork_WakeWorkers()
+{
+    if (g_gp)
+    {
+        { std::lock_guard<std::mutex> lk(g_gp->mx); }
+        g_gp->wake.notify_all();
+    }
+}
+
 bool TexDecode_WorkerDrain(unsigned)
 {
-    TexDecodeJob* job = nullptr;
+    TexWorkTask task;
     TexDecodeState& s = TD();
     {
         std::lock_guard<std::mutex> lk(s.queueMx);
         if (s.queue.empty())
             return false;
-        job = s.queue.front();
+        task = s.queue.front();
         s.queue.pop_front();
     }
-    DecodeTextureCore(job->w);
+    if (task.copy)
+    {
+        // Staging data only: src is the job's immutable decoded pixels, dst is a
+        // disjoint slice of R->staging reserved on cz-draw. No renderer ledgers or
+        // Vulkan objects are touched.
+        memcpy(R->staging.mapped + task.stagingAt, task.w->pixels.data(),
+               task.w->pixels.size());
+    }
+    else
+        DecodeTextureCore(*task.w);
     {
         std::lock_guard<std::mutex> lk(s.doneMx);
-        s.jobsDone.fetch_add(1, std::memory_order_acq_rel);
+        if (task.copy)
+            s.copyDone.fetch_add(1, std::memory_order_acq_rel);
+        else
+            s.jobsDone.fetch_add(1, std::memory_order_acq_rel);
         s.doneCv.notify_all();
     }
     return true;
@@ -12849,16 +13034,23 @@ void TexDecode_Enqueue(TexDecodeJob* job)
     s.jobsTotal.fetch_add(1, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lk(s.queueMx);
-        s.queue.push_back(job);
+        s.queue.push_back(TexWorkTask{ &job->w, 0, false });
     }
-    if (g_gp)
-    {
-        { std::lock_guard<std::mutex> lk(g_gp->mx); }
-        g_gp->wake.notify_all();
-    }
+    TexWork_WakeWorkers();
 }
 
-void TexDecode_WaitAll()
+void TexStage_Enqueue(TexUploadWork* w, VkDeviceSize stagingAt)
+{
+    TexDecodeState& s = TD();
+    s.copyTotal.fetch_add(1, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lk(s.queueMx);
+        s.queue.push_back(TexWorkTask{ w, stagingAt, true });
+    }
+    TexWork_WakeWorkers();
+}
+
+static void TexWork_Wait(std::atomic<size_t>& total, std::atomic<size_t>& done)
 {
     TexDecodeState& s = TD();
     for (;;)
@@ -12866,10 +13058,26 @@ void TexDecode_WaitAll()
         if (TexDecode_WorkerDrain(0))
             continue;
         std::unique_lock<std::mutex> lk(s.doneMx);
-        if (s.jobsDone.load(std::memory_order_acquire) >= s.jobsTotal.load())
+        if (done.load(std::memory_order_acquire) >= total.load(std::memory_order_acquire))
+        {
+            done.store(0, std::memory_order_relaxed);
+            total.store(0, std::memory_order_relaxed);
             return;
+        }
         s.doneCv.wait_for(lk, std::chrono::milliseconds(1));
     }
+}
+
+void TexDecode_WaitAll()
+{
+    TexDecodeState& s = TD();
+    TexWork_Wait(s.jobsTotal, s.jobsDone);
+}
+
+void TexStage_WaitAll()
+{
+    TexDecodeState& s = TD();
+    TexWork_Wait(s.copyTotal, s.copyDone);
 }
 
 void FinalizePendingTextures()
@@ -12881,21 +13089,27 @@ void FinalizePendingTextures()
     for (auto& jp : s.frameJobs)
     {
         TexUploadWork& w = jp->w;
-        if (w.decodeFailed)
+        if (w.decodeFailed || w.imageFailed)
         {
             FlushDecodeWork(w);
             BindDummyTextureSlot(w.layers == 6, w.shaderDim, w.slot);
-            Count("texture: async decode failed — slot bound to dummy");
+            Count("texture: async decode/image failed — slot bound to dummy");
         }
         else
             FinishDecodedTexture(w, w.base, false, nullptr);
         s.pendingSlots.erase(w.key);
     }
+    // Wait for the staging memcpy tasks dispatched into the workers; the frame submit
+    // below must not submit a copy before its staging bytes exist. They overlap with the
+    // finalize loop above, so this usually returns after the last job only.
+    TexStage_WaitAll();
     s.frameJobs.clear();
     s.pendingSlots.clear();
     std::lock_guard<std::mutex> lk(s.doneMx);
     s.jobsDone.store(0);
     s.jobsTotal.store(0);
+    s.copyDone.store(0);
+    s.copyTotal.store(0);
 }
 
 uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t constIdx,
@@ -13778,6 +13992,7 @@ uint32_t UploadTextureUncached(uint8_t* base, const uint32_t* regs, uint32_t con
         if (slot == UINT32_MAX)
             return 0;
         w.preallocated = true;
+        w.createImageOnWorker = true;
         w.slot = slot;
         w.slotFromCounter = slotFromCounter;
         TexDecodeState& s = TD();
@@ -16459,15 +16674,51 @@ void SubmitFrame()
     // blit at the very end, so everything before it — the whole frame — may run before
     // the presentation engine has handed the image over. Waiting at TOP_OF_PIPE would
     // serialise the entire frame behind an acquire for no reason.
-    VkSemaphore waitSem = VK_NULL_HANDLE, signalSem = VK_NULL_HANDLE;
-    constexpr VkPipelineStageFlags kWaitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkSemaphore waitSems[2] = { VK_NULL_HANDLE, VK_NULL_HANDLE };
+    VkPipelineStageFlags waitStages[2] = { VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                           VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT };
+    uint32_t waitCount = 0;
+    VkSemaphore signalSem = VK_NULL_HANDLE;
     if (R->wantSwapchain && R->swap.acquired != UINT32_MAX)
     {
-        waitSem = R->swap.acquireSem[R->swap.acquireIndex];
+        waitSems[waitCount] = R->swap.acquireSem[R->swap.acquireIndex];
+        waitStages[waitCount] = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        ++waitCount;
         signalSem = R->swap.renderSem[R->swap.acquired];
-        si.waitSemaphoreCount = 1;
-        si.pWaitSemaphores = &waitSem;
-        si.pWaitDstStageMask = &kWaitStage;
+    }
+    // If a dedicated texture transfer queue submitted copies since the last frame, wait
+    // for its latest timeline value before any graphics work reads those images.
+    VkTimelineSemaphoreSubmitInfo copyWait{ VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO };
+    uint64_t copyWaitValue = 0;
+    if (R->copyQueueOn && R->texCopyValue > R->texCopyWaited)
+    {
+        copyWaitValue = R->texCopyValue;
+        waitSems[waitCount] = R->texCopyTimeline;
+        waitStages[waitCount] = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        ++waitCount;
+    }
+    uint64_t waitValues[2] = { 0, 0 };
+    uint64_t signalValue = 0;
+    if (copyWaitValue)
+    {
+        waitValues[waitCount - 1] = copyWaitValue;
+        copyWait.waitSemaphoreValueCount = waitCount;
+        copyWait.pWaitSemaphoreValues = waitValues;
+        if (signalSem)
+        {
+            copyWait.signalSemaphoreValueCount = 1;
+            copyWait.pSignalSemaphoreValues = &signalValue;
+        }
+        si.pNext = &copyWait;
+    }
+    if (waitCount)
+    {
+        si.waitSemaphoreCount = waitCount;
+        si.pWaitSemaphores = waitSems;
+        si.pWaitDstStageMask = waitStages;
+    }
+    if (signalSem)
+    {
         si.signalSemaphoreCount = 1;
         si.pSignalSemaphores = &signalSem;
     }
@@ -16475,6 +16726,8 @@ void SubmitFrame()
     ProfScope _c(&g_prof.submitCall);
     vkResetFences(R->device, 1, &fs.fence);
     vkQueueSubmit(R->queue, 1, &si, fs.fence);
+    if (copyWaitValue)
+        R->texCopyWaited = copyWaitValue;
     fs.inFlight = true;
     CbReset_Post(R->frameSlot);
 }
@@ -31145,7 +31398,7 @@ bool InitCommon()
                       VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                           VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                      false) ||
+                      false, nullptr, /*concurrentWithCopy=*/true) ||
         !CreateBuffer(R->readback,
                       // Big enough for the presented frame AND for the largest snapshot
                       // CZ_VK_SNAP_DUMP might read back — this title's shadow cascade
@@ -31172,7 +31425,7 @@ bool InitCommon()
     {
         VkCommandBufferAllocateInfo tcbi{
             VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
-        tcbi.commandPool = R->cmdPool;
+        tcbi.commandPool = R->copyQueueOn ? R->texCopyPool : R->cmdPool;
         tcbi.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         tcbi.commandBufferCount = 1;
         VkFenceCreateInfo tfi{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };

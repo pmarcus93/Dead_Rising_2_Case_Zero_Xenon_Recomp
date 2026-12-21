@@ -502,3 +502,14 @@ Each entry is a change or a measurement, with its control arm and its numbers.
   `CZ_VK_TEXMEMO_OLD_LOOKUP=1` are the other same-binary controls; details and the
   preliminary (loaded-machine, not-yet-admissible) campaign in
   `docs/perf-renderer-cpu-caches.md`.
+- **FOLLOW-UP on branch `perf/texture-copy-path` (2026-12-21, all platforms):** finishes
+  the texture upload path from PR #17. `CreateImage` runs on the decode worker (image
+  allocator/counters serialized by one mutex), staging memcpy is a parallel worker task
+  into the reserved staging slice (guarded before any copy command reads it), and a
+  dedicated Vulkan transfer queue takes the copy submissions where a non-graphics
+  TRANSFER family + timeline semaphores exist (`[texcopy] ON|OFF`,
+  `CZ_VK_NO_COPY_QUEUE=1`); the frame submit waits on the timeline value. MoltenVK has
+  only the graphics family, so Mac logs OFF and takes the same-queue fallback. Headless
+  boot clean (911 async uploads, no failures); autoroute async vs sync 17/17 matched
+  pixelHash. Copy-command recording/finalization stays on cz-draw at the batch flush
+  (shared cache + submission ordering); Windows/Linux copy-queue validation is owed.
