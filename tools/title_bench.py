@@ -39,11 +39,17 @@ read back from the run's log into the summary, so two summaries that disagree ab
 configuration say so. Leave the machine alone during a run: focus changes and input are
 not part of the benchmark.
 
-THE GRAPH SETS ONE TRAP OF ITS OWN. On Windows and Linux nothing schedules a present onto
-a chosen refresh (the display_timing pacing is macOS-only), so a cap that does not divide
-the refresh rate judders by construction: 60 fps on 144 Hz holds 2, 3, 2, 3 refreshes and
-is half red however fast the game is. The summary warns when the cap does not divide the
-refresh.
+THE GRAPH SETS ONE TRAP OF ITS OWN. A cap that does not divide the refresh rate cannot
+hold every frame equally long: 60 fps on 144 Hz holds 2 and 3 refreshes and is about 40%
+red however well it is paced. So the summary adds a CADENCE line, which scores what a
+fractional ratio can get right: the share of holds that are floor or ceil of the ratio
+(60 on 144: 2 or 3; a 1 or a 4 is a frame that fell the wrong side of a refresh), and
+PATTERN BREAKS, frames whose hold differs from the hold one pattern length earlier (the
+ratio's reduced denominator: 5 for 144/60, 4 for 75/60). A paced fractional cadence
+repeats exactly; unscheduled FIFO rotates its pattern at random, which is the uneven
+motion. Present pacing (CZ_VK_PRESENT_PACING, docs/present-pacing.md) schedules these
+where the driver offers a target time; the run's [pace] lines in the summary say whether
+it engaged.
 
 AND THE METER HAS NOT YET BEEN SHOWN ABLE TO FAIL ON A MAC (gotcha 30). The positive
 control, a 60 fps cap into a 75 Hz LG ultrawide on the M4 Pro (2026-12-21), scored 99.84%
@@ -201,6 +207,8 @@ CONFIG_PATTERNS = [re.compile(p) for p in (
     r"^\[vk\] swapchain \d+x\d+, ",      # the one naming the present mode, not "caps:"
     r"^\[pace\] display refresh",
     r"^\[pace\] present pacing",
+    r"^\[pace\] present timing",
+    r"^\[pace\] cap .* Hz: ",
     r"^\[metalfx\] (ON|OFF)",
     r"^\[pacing\] present_wait",
 )]
@@ -257,6 +265,27 @@ def parse_pacing(path):
     return presents, display, resets
 
 
+def cadence(holds, hz, cap):
+    """Score holds against the cap's ideal cadence on this refresh. ratio = hz / cap
+    refreshes a frame; ok = holds equal to floor or ceil of it; a break = a hold unlike the
+    one `period` frames earlier, period being the ratio's reduced denominator (capped at 12:
+    a ratio like 144/63 has no short pattern to repeat, and breaks are then not scored)."""
+    from fractions import Fraction
+    out = {"ratio": 0.0, "period": 0, "ok_pct": 0.0, "breaks": -1, "breaks_pct": -1.0}
+    if not holds or hz <= 0 or cap <= 0 or cap >= hz:
+        return out
+    ratio = Fraction(hz, cap)
+    lo, hi = math.floor(ratio), math.ceil(ratio)
+    out["ratio"] = round(float(ratio), 4)
+    out["ok_pct"] = round(100.0 * sum(1 for h in holds if h in (lo, hi)) / len(holds), 3)
+    period = ratio.denominator
+    if period <= 12 and len(holds) > period:
+        n = len(holds) - period
+        b = sum(1 for i in range(period, len(holds)) if holds[i] != holds[i - period])
+        out.update(period=period, breaks=b, breaks_pct=round(100.0 * b / n, 3))
+    return out
+
+
 def analyze_run(run_dir):
     run_dir = Path(run_dir)
     meta = {}
@@ -311,6 +340,9 @@ def analyze_run(run_dir):
         holds, mode_hold, hist = [], 0, {}
         green = [abs(m - med) < 1.0 for m in ms]
 
+    # CADENCE (see the docstring): what a fractional ratio can get right.
+    cad = cadence(holds, hz, cap)
+
     red_idx = [i for i, g in enumerate(green) if not g]
     # The longest run of consecutive green frames, in seconds of display time.
     best = cur = 0.0
@@ -332,9 +364,17 @@ def analyze_run(run_dir):
         warnings.append(f"the refresh rate changed during the window "
                         f"({sorted({r['hz'] for r in win})} Hz)")
     if hz > 0 and cap > 0 and cap < hz and hz % cap != 0:
-        warnings.append(f"cap {cap} does not divide {hz} Hz: holds alternate by design "
-                        f"outside macOS (no present scheduling there), so red is expected "
-                        f"unless the display runs variable refresh")
+        warnings.append(f"cap {cap} does not divide {hz} Hz: holds alternate by design, so "
+                        f"red is expected; read the CADENCE line instead")
+    # A SHORT WINDOW is not a measurement. Seen on Windows (2026-12-21): any process that
+    # takes focus (even a console window opening) minimises a borderless-fullscreen game,
+    # the swapchain goes to 0x0 and presents stop, so two runs scored ~4.5 s of 60. Their
+    # numbers are kept but flagged, and `compare` drops them.
+    short = span_s < 0.9 * seconds
+    if short:
+        warnings.append(f"INVALID: only {span_s:.1f} s of the {seconds:.0f} s window has "
+                        f"presents (window minimised or lost focus? look for "
+                        f"'currentExtent 0x0' in run.log). Leave the machine alone")
     lost = sum(1 for r in win if r["id"] in resets)
     if lost:
         warnings.append(f"{lost} present wait(s) timed out in the window (X lines)")
@@ -362,6 +402,11 @@ def analyze_run(run_dir):
         "green_pct": round(100.0 * (len(green) - len(red_idx)) / len(green), 3),
         "red_frames": len(red_idx),
         "longest_green_s": round(best / 1000.0, 2),
+        "cadence_ratio": cad["ratio"],
+        "cadence_period": cad["period"],
+        "cadence_ok_pct": cad["ok_pct"],
+        "pattern_breaks": cad["breaks"],
+        "pattern_breaks_pct": cad["breaks_pct"],
         "draws_median": int(statistics.median(draws)),
         "draws_min": draws[0],
         "draws_max": draws[-1],
@@ -370,6 +415,7 @@ def analyze_run(run_dir):
         "worst_frames": [
             {"at_s": round((r["t"] - t0) / 1000.0, 2), "ms": round(m, 2),
              "draws": r["draws"], "frame": r["frame"]} for r, m in worst],
+        "valid": not short,
         "warnings": warnings,
         "config": config_lines(run_dir / "run.log"),
     }
@@ -400,6 +446,12 @@ def format_summary(s):
     lines.append(f"   PACING  {verdict}: green {s['green_pct']:.2f}%, mode hold "
                  f"{s['mode_hold']} (held {held or 'n/a'}), longest green "
                  f"{s['longest_green_s']} s")
+    if s.get("cadence_ratio"):
+        brk = (f"{s['pattern_breaks']} pattern breaks ({s['pattern_breaks_pct']:.2f}%, "
+               f"period {s['cadence_period']})" if s["pattern_breaks"] >= 0
+               else "pattern breaks not scored (no short period)")
+        lines.append(f"   CADENCE {s['cadence_ratio']:.4f} refreshes a frame: holds on "
+                     f"cadence {s['cadence_ok_pct']:.2f}%, {brk}")
     lines.append(f"   SPEED   {s['fps']:.1f} fps, median {s['median_ms']:.2f} ms, "
                  f"SD {s['sd_ms']:.2f}, p1 {s['p1_ms']:.2f}, p99 {s['p99_ms']:.2f}, "
                  f"p99.9 {s['p999_ms']:.2f}, worst {s['worst_ms']:.2f}")
@@ -419,7 +471,10 @@ def run_dirs(path):
     path = Path(path)
     if (path / "pacing.log").exists():
         return [path]
-    return sorted(p for p in path.iterdir() if (p / "pacing.log").exists())
+    # One level of sets, or two: an alternated A/B keeps each run's set in its own
+    # directory (A/r1/run1, A/r2/run1, ...), so a side is a directory of sets.
+    return sorted({p.parent for p in list(path.glob("*/pacing.log")) +
+                   list(path.glob("*/*/pacing.log"))})
 
 
 def load_summary(run_dir):
@@ -430,6 +485,8 @@ def load_summary(run_dir):
 SET_FIELDS = [
     ("green_pct", "green %", "{:.2f}"),
     ("red_frames", "red frames", "{:.0f}"),
+    ("cadence_ok_pct", "on cadence %", "{:.2f}"),
+    ("pattern_breaks_pct", "breaks %", "{:.2f}"),
     ("fps", "fps", "{:.1f}"),
     ("median_ms", "median ms", "{:.2f}"),
     ("sd_ms", "SD ms", "{:.2f}"),
@@ -446,7 +503,8 @@ def set_report(summaries):
     159)."""
     out = {}
     for key, _, _ in SET_FIELDS:
-        vals = [s[key] for s in summaries]
+        # .get: summaries written before the cadence fields existed lack them.
+        vals = [s.get(key, -1) for s in summaries]
         out[key] = (statistics.median(vals), vals)
     return out
 
@@ -454,6 +512,12 @@ def set_report(summaries):
 def compare(a, b):
     sa = [load_summary(d) for d in run_dirs(a)]
     sb = [load_summary(d) for d in run_dirs(b)]
+    for side, ss in (("A", sa), ("B", sb)):
+        bad = [s["run"] for s in ss if not s.get("valid", True)]
+        for r in bad:
+            print(f"DROPPED side {side}: {r} (short window, see its summary)")
+    sa = [s for s in sa if s.get("valid", True)]
+    sb = [s for s in sb if s.get("valid", True)]
     if not sa or not sb:
         sys.exit("compare: each side needs at least one run directory with pacing.log")
     ra, rb = set_report(sa), set_report(sb)
