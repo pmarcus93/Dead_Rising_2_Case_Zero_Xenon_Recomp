@@ -513,3 +513,24 @@ Each entry is a change or a measurement, with its control arm and its numbers.
   boot clean (911 async uploads, no failures); autoroute async vs sync 17/17 matched
   pixelHash. Copy-command recording/finalization stays on cz-draw at the batch flush
   (shared cache + submission ordering); Windows/Linux copy-queue validation is owed.
+
+- **BRANCH `perf/skip-lr` (2026-12-21, all platforms): `skip_lr` is on.** The last
+  register-local option (mflr/mtlr plus every call's 64-bit LR store suppressed) now
+  runs with XenonRecomp patch 0018: `config/caller_lr.toml` tracks the eight behavioural
+  hook targets and the recompiler closes them over tail branches, seeds indirect tails
+  and keeps every `bctrl` store; 3,783 direct calls keep LR, 111,548 drop it (34,031 of
+  159,394 static stores remain, 78.6% removed). Diagnostic `ctx.lr` reads print `n/a`
+  under skip_lr via `runtime/cpu/caller_lr.h`; saved-LR stack walks say unavailable.
+  Verification: `tools/verify_caller_lr.py`, options-off hazard gate (CLEAN: 0, 219
+  local_sync entries unchanged), unlowered-switches 0 defects, dropped-branches clean,
+  `--smoke` OK, headless boot clean, selftest `CZ_CALLER_LR_SELFTEST=1` OK (real
+  XamGetSystemVersion / online-ready / GetUserPlayer hooks + GuestCall stale clear),
+  live zombie-heap/FOV/camera-capture logs, picture parity 18/18 matched frames
+  identical pixelHash across base/new async/sync. Record: `docs/register-locals.md`
+  step 3. Measurement: Windows x64, headless 1920x1080 crowd route, 3 runs/arm alternated (11-12 windows at
+  >=8,000 draws each): binary -1.50 MB (-4.8%); guest Main 8.91?1.54 -> 8.71?0.19 ms,
+  Draw 5.82?0.83 -> 6.05?0.36, cz-draw 17.94?2.35 -> 18.48?1.02, fence wait 15.22 -> 16.05,
+  wall median 19.60 -> 20.30, p99 34.31 -> 37.12. This desktop was not idle and the base
+  arm spread 7.08-10.15 ms guest Main (A1 outlier), so the clean-machine guest saving is
+  **owed / not established**; the wall/p99 are null, as predicted for a cz-draw-bound frame.. Not built/run here: macOS/Linux, co-op
+  two-instance play, Xenia-capture gates.

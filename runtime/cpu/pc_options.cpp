@@ -61,6 +61,7 @@
 #include "../gpu/vk_renderer.h"
 #include "pc_options.h"
 #include "ppc_recomp_shared.h"
+#include "caller_lr.h"
 
 extern "C" PPC_FUNC(__imp__sub_82379380);
 extern "C" PPC_FUNC(__imp__sub_824B9AE0);
@@ -199,6 +200,7 @@ bool GuestCall(PPCContext& ctx, uint8_t* base, uint32_t fnAddr, const char* what
                 what, fnAddr);
         return false;
     }
+    CZ_RESET_CALLER_LR(ctx);
     fn(ctx, base);
     return true;
 }
@@ -559,7 +561,7 @@ PPC_FUNC(sub_82379380)
             // and being told "unhandled" forever.
             if (TraceOn())
                 fprintf(stderr, "[pcopt-trace] default handler: r3=%08X MSG=%u "
-                                "lr=%08X\n", stateObj, verb, uint32_t(ctx.lr));
+                                "lr=%s\n", stateObj, verb, CZ_CALLER_LR_TEXT(ctx));
         }
         else
         {
@@ -567,8 +569,8 @@ PPC_FUNC(sub_82379380)
             const uint32_t t2 = LoadU32(base, verb + 8);
             if (TraceOn())
                 fprintf(stderr, "[pcopt-trace] default handler: r3=%08X r4=%08X "
-                                "t1=%08X t2=%08X lr=%08X\n", stateObj, verb, t1, t2,
-                        uint32_t(ctx.lr));
+                                "t1=%08X t2=%08X lr=%s\n", stateObj, verb, t1, t2,
+                        CZ_CALLER_LR_TEXT(ctx));
             if (t1 == kPrev || t1 == kNext)
             {
                 for (int g = 0; g < 4; ++g)
@@ -637,11 +639,11 @@ PPC_FUNC(sub_827F6338)
     const bool t = !Disabled() && getenv("CZ_PCOPT_TRACE") &&
                    ctx.r4.u32 == kOptionsPC;
     const uint32_t a3 = ctx.r3.u32, a4 = ctx.r4.u32;
-    const uint32_t lrsave = uint32_t(ctx.lr);
+    const uint32_t lrsave = CZ_CALLER_LR_VALUE(ctx);
     __imp__sub_827F6338(ctx, base);
     if (t)
         fprintf(stderr, "[pcopt-trace] list-lookup(list=%08X, hash=%08X) -> %08X "
-                        "lr=%08X\n", a3, a4, ctx.r3.u32, lrsave);
+                        "lr=%s\n", a3, a4, ctx.r3.u32, CZ_CALLER_LR_TEXT_VALUE(lrsave));
 }
 
 PPC_FUNC(sub_827EDA60)

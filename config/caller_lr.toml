@@ -1,0 +1,46 @@
+# Caller-LR targets for XenonRecomp's `skip_lr` option (config/CaseZero.toml
+# `caller_lr_file_path`). Generated/maintained by hand: this is the small set of guest
+# functions whose port hooks read the calling guest LR on entry as their call-site
+# discriminator. Every other runtime read of LR is diagnostic and prints `n/a` under
+# skip_lr instead of a stale value.
+#
+# For a direct `bl` to one of these addresses the recompiler emits the LR store
+# (`ctx.lr = return_address`) that skip_lr otherwise suppresses. Every indirect call
+# (`bctrl`) keeps its LR store because its target is known only at runtime (needed for
+# the virtual camera-parameter getter below). XenonRecomp also closes this set over
+# tail branches and seeds it with functions that perform an indirect tail call
+# (`bctr`/`bnectr`), so a tracked function reached by a tail call still sees its caller's
+# return address and an untracked call never sees a stale tracked value.
+#
+# Addresses:
+#   0x8277F0B8  zombie_heap.cpp   sub_8277F0B8  block growth at return 0x825B76BC
+#   0x8277DD40  zombie_heap.cpp   sub_8277DD40  heap growth at return 0x825B76D4
+#   0x8246BF48  camera_fov.cpp    sub_8246BF48  FOV substitution at return 0x8246E31C
+#   0x82805510  native_kbm.cpp    sub_82805510  camera-object capture at returns
+#                                              0x8246FA6C / 0x8246FA84
+#   0x82553130  coop_outfit_default.cpp sub_82553130 default-outfit detection at
+#                                              return 0x8249D928
+#   0x8247B020  coop_items.cpp    sub_8247B020  bring-item substitution at return
+#                                              0x823E7450
+#   0x829C2734  imports.cpp       __imp__XamGetSystemVersion  co-op wrapper caller range
+#                                              0x825F2078..0x825F21A8 /
+#                                              0x825F21F0..0x825F22E8
+#   0x8255B910  online_log.cpp    sub_8255B910  joiner-ready detection at return
+#                                              0x8257CE78 (FLOW_COMMAND_READY_FOR_PLAY)
+
+[[caller_lr]]
+address = 0x8277F0B8
+[[caller_lr]]
+address = 0x8277DD40
+[[caller_lr]]
+address = 0x8246BF48
+[[caller_lr]]
+address = 0x82805510
+[[caller_lr]]
+address = 0x82553130
+[[caller_lr]]
+address = 0x8247B020
+[[caller_lr]]
+address = 0x829C2734
+[[caller_lr]]
+address = 0x8255B910

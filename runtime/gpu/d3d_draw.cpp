@@ -23,6 +23,7 @@
 #include "../kernel/memory.h"
 
 #include "ppc_recomp_shared.h"
+#include "../cpu/caller_lr.h"
 
 // The command-buffer reserve's REAL body. ppc_recomp_shared.h declares only the weak
 // alias, which d3d_hooks.cpp has taken over — calling the alias from the reserve
@@ -978,9 +979,9 @@ bool D3dDraw_ServiceReserve(PPCContext& ctx, uint8_t* base)
         static std::atomic<uint64_t> n{ 0 };
         const uint64_t k = n.fetch_add(1);
         if (k < 12)
-            fprintf(stderr, "[d3ddraw] reserve #%llu: caller lr=%08X real cursor %08X->%08X, "
+            fprintf(stderr, "[d3ddraw] reserve #%llu: caller lr=%s real cursor %08X->%08X, "
                             "answered scratch %08X\n",
-                    (unsigned long long)(k + 1), uint32_t(saved.lr), realBefore,
+                    (unsigned long long)(k + 1), CZ_CALLER_LR_TEXT(saved), realBefore,
                     g_save30, scratchCursor);
     }
     return true;

@@ -4750,6 +4750,16 @@ CZ_COOP_ITEM_SYNC_TEST=1  the held-item contract, offline and with no second mac
                    player-bound check counts messages FILED rather than reading the slots,
                    because a broken bound writes PAST THE END of the array where no
                    in-range value test can see it
+CZ_CALLER_LR_SELFTEST=1  behavioural self-test for XenonRecomp patch 0018's
+                   caller-LR tracking under skip_lr (runtime/cpu/caller_lr_selftest.cpp).
+                   Drives the real hooks with controlled contexts: XamGetSystemVersion's
+                   two wrapper ranges, online_log sub_8255B910's joiner-ready trigger at
+                   0x8257CE78 and the flag it arms, coop_items sub_8247B020's bring-item
+                   substitution at 0x823E7450, and that coop::GuestCall clears a stale
+                   tracked LR before a host-initiated call. Run with CZ_XLIVE_COOP=1 for
+                   the XamGetSystemVersion positive check and CZ_COOP_ITEM_SYNC=0 so the
+                   publisher does not run guest work; exits 1 on failure. Off by default
+                   and free when off.
 CZ_COOP_TRIGGER_PLAYER=1  THE CANDIDATE FIX for player issue #9 — **REFUTED 2026-09-25,
                    do not ship it as that fix.** Two real machines measured the field it
                    overwrites already tracking the acting player correctly, seven

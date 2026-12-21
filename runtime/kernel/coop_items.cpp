@@ -86,6 +86,9 @@
 #include <ppc_context.h>
 
 #include "coop_link.h"
+#include "heap.h"
+#include "memory.h"
+#include "../cpu/caller_lr.h"
 #include "coop_objects.h"
 #include "xlive_session.h"
 
@@ -1665,16 +1668,21 @@ PPC_FUNC(sub_82409900)
             DescribeActor(idx >= 0 && uint32_t(idx) < kMaxPlayers ? g_actorOfPlayer[idx] : 0, who,
                           sizeof who);
             fprintf(stderr, "[place] STATE %u (%s) ctx %08X -> ctx+0x10 = %d%s, that is %s; "
-                            "world+0x80 = %d, r6=%08X, from lr %08X, dispatched from %08X (%s)\n",
+                            "world+0x80 = %d, r6=%08X, from lr %s, dispatched from %s (%s)\n",
                     state, Side(ctx, base), actionCtx, idx,
                     (idx < 0 || uint32_t(idx) >= kMaxPlayers) ? " <-- OUT OF RANGE" : "", who,
-                    int32_t(worldLocal), ctx.r6.u32, uint32_t(ctx.lr), t_dispatchLr,
+                    int32_t(worldLocal), ctx.r6.u32, CZ_CALLER_LR_TEXT(ctx),
+                    CZ_CALLER_LR_TEXT_VALUE(t_dispatchLr),
+#ifdef PPC_CONFIG_SKIP_LR
+                    "caller LR unavailable (skip_lr)");
+#else
                     t_dispatchLr == 0x821899B8   ? "event class 0x6B"
                     : t_dispatchLr == 0x8218A1BC ? "event class 0x6C, index straight off the wire"
                     : t_dispatchLr == 0          ? "NOT through sub_82378FA0's entry — the "
                                                    "class-0x6A tail branch, or this hook never "
                                                    "ran; check for its `hook alive` line"
                                                  : "class 0x6A (the tail branch) or unknown");
+#endif
         }
     }
     if (Level())
@@ -1685,10 +1693,10 @@ PPC_FUNC(sub_82409900)
         {
             const uint32_t playerIdx = PPC_LOAD_U32(actionCtx + 0x10);
             fprintf(stderr, "[item] SetChuckState %u%s (%s) action %08X world %08X ctx %08X "
-                            "-> playerIdx %d, r6=%08X lr %08X\n",
+                            "-> playerIdx %d, r6=%08X lr %s\n",
                     state, state == kChuckStateTryPlaceItem ? " TryPlaceItem" : "",
                     Side(ctx, base), action, world, actionCtx, int32_t(playerIdx),
-                    ctx.r6.u32, uint32_t(ctx.lr));
+                    ctx.r6.u32, CZ_CALLER_LR_TEXT(ctx));
             if (state == kChuckStateTryPlaceItem && world)
             {
                 const uint32_t userPlayers = PPC_LOAD_U32(world + 0x7C);
@@ -1848,6 +1856,9 @@ namespace { thread_local int32_t t_bringSubPlayer = -1; }
 
 PPC_FUNC(sub_8247B020)
 {
+    // Tracked target (config/caller_lr.toml): this is the caller LR and must be read
+    // before anything else can touch the context.
+    const uint32_t callerLr = uint32_t(ctx.lr);
     const int32_t idx = int32_t(ctx.r4.u32);
     // AN UNCONDITIONAL COUNTER, because the operator's run printed nothing and
     // "the index is never out of range" and "this hook is dead" are the same
@@ -1872,7 +1883,7 @@ PPC_FUNC(sub_8247B020)
     // player once; answer with the co-op player who carries the item (one shot).
     // Only the lookup at 0x823E744C itself (its return address), so a lookup
     // anywhere deeper can never take the substitution.
-    if (t_bringSubPlayer >= 0 && uint32_t(ctx.lr) == 0x823E7450u)
+    if (t_bringSubPlayer >= 0 && callerLr == 0x823E7450u)
     {
         ctx.r4.u64 = uint32_t(t_bringSubPlayer);
         t_bringSubPlayer = -1;
@@ -2034,9 +2045,9 @@ PPC_FUNC(sub_823B0068)
     const uint32_t was = actionCtx ? PPC_LOAD_U32(actionCtx + kCtxPlayer) : 0xFFFFFFFFu;
     if (Level())
         fprintf(stderr, "[item] TriggerFire trigger %08X arg playerIdx %d, action context "
-                        "%08X says %d (%s) lr %08X\n",
+                        "%08X says %d (%s) lr %s\n",
                 ctx.r3.u32, int32_t(arg), actionCtx, int32_t(was), Side(ctx, base),
-                uint32_t(ctx.lr));
+                CZ_CALLER_LR_TEXT(ctx));
 
     const bool patch = applyFix && actionCtx && arg < 4 && arg != was;
     if (patch)
@@ -2146,8 +2157,8 @@ PPC_FUNC(sub_821AFE48)
     {
         const char* name = NameOf(hash);
         if (*name != '?' || Level() >= 2)
-            fprintf(stderr, "[item] RaiseMissionEvent %08X (%s) param %08X (%s) lr %08X\n",
-                    hash, name, ctx.r5.u32, Side(ctx, base), uint32_t(ctx.lr));
+            fprintf(stderr, "[item] RaiseMissionEvent %08X (%s) param %08X (%s) lr %s\n",
+                    hash, name, ctx.r5.u32, Side(ctx, base), CZ_CALLER_LR_TEXT(ctx));
     }
     // THE SUBSTITUTION (CZ_COOP_ITEM_SYNC). Inside a state-61 placement, for a
     // player who is REMOTE on this machine, the hash the title just computed
@@ -2437,6 +2448,66 @@ void CoopItems_SyncSelfTest()
         fprintf(stderr, "[itemsync] self-test: %d FAILURE(S)\n", g_syncTestFailures);
 }
 
+// Behavioural caller-LR self-test (CZ_CALLER_LR_SELFTEST=1): exercise the real
+// sub_8247B020 hook and host GuestCall path with the bring-item caller LR, without
+// needing a co-op session. The target function's own body only indexes the supplied
+// player array for an in-range index, so a scratch guest array is enough.
+bool CoopItems_CallerLrSelfTest()
+{
+    uint8_t* host = static_cast<uint8_t*>(g_heap.Alloc(0x4000));
+    if (!host)
+    {
+        fprintf(stderr, "[caller-lr-test] coop_items: no scratch heap\n");
+        return false;
+    }
+    std::memset(host, 0, 0x4000);
+    const uint32_t va = g_memory.MapVirtual(host);
+    uint8_t* base = g_memory.base;
+    PPC_STORE_U32(va + 0x0C, 0x11111111u);   // index 0
+    PPC_STORE_U32(va + 0x10, 0x22222222u);   // index 1
+    bool ok = true;
+    auto check = [&](bool cond, const char* what) {
+        if (!cond) { ok = false; fprintf(stderr, "[caller-lr-test] FAIL: %s\n", what); }
+    };
+    const int32_t savedBring = t_bringSubPlayer;
+
+    PPCContext ctx{};
+    ctx.r1.u64 = va + 0x3000;
+    ctx.r3.u64 = va;
+    ctx.r4.u64 = 0;
+    ctx.lr = 0x823E7450u;
+    t_bringSubPlayer = 1;
+    sub_8247B020(ctx, base);
+    check(ctx.r3.u32 == 0x22222222u, "sub_8247B020 substitutes at caller LR 0x823E7450");
+    check(t_bringSubPlayer == -1, "sub_8247B020 consumes the substitution once");
+
+    ctx = PPCContext{};
+    ctx.r1.u64 = va + 0x3000;
+    ctx.r3.u64 = va;
+    ctx.r4.u64 = 0;
+    ctx.lr = 0x12345678u;
+    t_bringSubPlayer = 1;
+    sub_8247B020(ctx, base);
+    check(ctx.r3.u32 == 0x11111111u, "sub_8247B020 ignores a different caller LR");
+    check(t_bringSubPlayer == 1, "sub_8247B020 leaves the window open on a different caller");
+
+    // A host GuestCall has no guest caller LR and must clear a stale tracked value
+    // copied in the context rather than present it to the behavioural hook.
+    t_bringSubPlayer = 1;
+    PPCContext call = ctx;
+    call.r3.u64 = va;
+    call.r4.u64 = 0;
+    call.lr = 0x823E7450u;
+    check(coop::GuestCall(call, base, 0x8247B020u, "caller-lr-selftest"),
+          "guestcall to sub_8247B020 resolves");
+    check(call.r3.u32 == 0x11111111u, "host GuestCall clears stale tracked caller LR");
+    check(t_bringSubPlayer == 1, "host GuestCall does not consume the tracked window");
+
+    t_bringSubPlayer = savedBring;
+    g_heap.Free(host);
+    return ok;
+}
+
 // cMissionObjectiveEvent's event handler (`0x823E7890`) — the response dispatch.
 // Hooked ONLY to answer whether the actions it runs are synchronous, because the
 // whole acting-player fix depends on that and nothing else can settle it: the
@@ -2534,6 +2605,13 @@ bool PickupTraceOn()
 // inline `stw r12, -8(r1)` both), so the chain is readable without host help.
 void FormatGuestChain(PPCContext& ctx, uint8_t* base, char* out, size_t n)
 {
+#ifdef PPC_CONFIG_SKIP_LR
+    // skip_lr also suppresses mflr/mtlr, so the guest stack has no saved LR to walk.
+    // Do not print a stale caller LR or zeroed stack slots as a chain.
+    (void)ctx;
+    (void)base;
+    std::snprintf(out, n, "n/a (skip_lr: caller LR and saved-LR chain unavailable)");
+#else
     int k = std::snprintf(out, n, "%08X", uint32_t(ctx.lr));
     uint32_t sp = ctx.r1.u32;
     for (int depth = 0; depth < 10 && k < int(n) - 12; depth++)
@@ -2549,6 +2627,7 @@ void FormatGuestChain(PPCContext& ctx, uint8_t* base, char* out, size_t n)
         k += std::snprintf(out + k, n - size_t(k), " < %08X", ret);
         sp = back;
     }
+#endif
 }
 
 void FormatResolutions(char* out, size_t n)
@@ -2570,7 +2649,7 @@ void FormatResolutions(char* out, size_t n)
 
 PPC_FUNC(sub_821A2250)
 {
-    const uint32_t handle = ctx.r4.u32, lr = uint32_t(ctx.lr);
+    const uint32_t handle = ctx.r4.u32, lr = CZ_CALLER_LR_VALUE(ctx);
     __imp__sub_821A2250(ctx, base);
     if (!PickupTraceOn())
         return;
@@ -2634,9 +2713,9 @@ PPC_FUNC(sub_821A7550)
         // key. If the same id names a different hash on the two sides, the free
         // list has drifted and that is the defect, stated in one line.
         fprintf(stderr, "[pickup] %s inv %08X slot %d <- item %08X %s, hash %08X (%s), count %u, "
-                        "from lr %08X\n",
+                        "from lr %s\n",
                 who, inv, slot, item, idbuf, hash, NameOf(hash),
-                inv ? PPC_LOAD_U32(inv + 0x64) : 0u, uint32_t(ctx.lr));
+                inv ? PPC_LOAD_U32(inv + 0x64) : 0u, CZ_CALLER_LR_TEXT(ctx));
         {
             char chain[160], res[400];
             FormatGuestChain(ctx, base, chain, sizeof chain);
@@ -2692,10 +2771,10 @@ PPC_FUNC(sub_821A75B8)
         DescribeInv(inv, who, sizeof who);
         DescribeItem(base, item, what, sizeof what);
         fprintf(stderr, "[place] REMOVE %s slot %d loses %s (%s), count %u, selected %d, "
-                        "adjustSelected %u, from lr %08X\n",
+                        "adjustSelected %u, from lr %s\n",
                 who, slot, what, Side(ctx, base), inv ? PPC_LOAD_U32(inv + 0x64) : 0u,
                 inv ? int32_t(PPC_LOAD_U32(inv + kInvSelected)) : -1, adjustSel,
-                uint32_t(ctx.lr));
+                CZ_CALLER_LR_TEXT(ctx));
     }
     __imp__sub_821A75B8(ctx, base);
 }
@@ -2724,9 +2803,9 @@ PPC_FUNC(sub_8223BBB8)
         DescribeActor(ctx.r4.u32, who, sizeof who);
         DescribeItem(base, ctx.r5.u32, what, sizeof what);
         fprintf(stderr, "[place] RELEASE %s drops %s (%s), r6=%08X r7=%08X r8=%08X, "
-                        "from lr %08X\n",
+                        "from lr %s\n",
                 who, what, Side(ctx, base), ctx.r6.u32, ctx.r7.u32, ctx.r8.u32,
-                uint32_t(ctx.lr));
+                CZ_CALLER_LR_TEXT(ctx));
     }
     __imp__sub_8223BBB8(ctx, base);
 }
@@ -2761,8 +2840,8 @@ PPC_FUNC(sub_8223CEF8)
         FirstCall("sub_8223CEF8 drop-whole-inventory", seen);
         char who[64];
         DescribeActor(ctx.r4.u32, who, sizeof who);
-        fprintf(stderr, "[place] DROP-ALL %s (%s), invMgr %08X, from lr %08X\n", who,
-                Side(ctx, base), ctx.r3.u32, uint32_t(ctx.lr));
+        fprintf(stderr, "[place] DROP-ALL %s (%s), invMgr %08X, from lr %s\n", who,
+                Side(ctx, base), ctx.r3.u32, CZ_CALLER_LR_TEXT(ctx));
     }
     __imp__sub_8223CEF8(ctx, base);
 }
@@ -4306,7 +4385,7 @@ PPC_FUNC(sub_82378FA0)
     FirstCall("sub_82378FA0 mission action dispatcher (its ENTRY; the class-0x6A path "
               "tail-branches past it)", seen);
     const uint32_t was = t_dispatchLr;
-    t_dispatchLr = uint32_t(ctx.lr);
+    t_dispatchLr = CZ_CALLER_LR_VALUE(ctx);
     __imp__sub_82378FA0(ctx, base);
     t_dispatchLr = was;
 }
@@ -4346,11 +4425,11 @@ PPC_FUNC(sub_821898B0)
         static uint64_t said = 0;
         if (cls == 0x6A || ++said <= 5)
             fprintf(stderr, "[place] EVENT class %02X (%s) event %08X -> +0x10 = %d (the player "
-                            "the action will run AS), +0x14 = %08X (the action)%s, from lr %08X\n",
+                            "the action will run AS), +0x14 = %08X (the action)%s, from lr %s\n",
                     cls, Side(ctx, base), event, player, action,
                     cls != 0x6A ? "  [refused: not class 6A]"
                                 : action ? "" : "  [no action, nothing runs]",
-                    uint32_t(ctx.lr));
+                    CZ_CALLER_LR_TEXT(ctx));
     }
     __imp__sub_821898B0(ctx, base);
 }
@@ -4389,8 +4468,8 @@ PPC_FUNC(sub_821898E8)
         if (cls == 0x6B && event && ++said <= 200)
         {
             const uint32_t count = PPC_LOAD_U8(event + 0x10);
-            fprintf(stderr, "[place] BATCH class 6B (%s) event %08X, %u record(s), from lr %08X\n",
-                    Side(ctx, base), event, count, uint32_t(ctx.lr));
+            fprintf(stderr, "[place] BATCH class 6B (%s) event %08X, %u record(s), from lr %s\n",
+                    Side(ctx, base), event, count, CZ_CALLER_LR_TEXT(ctx));
             for (uint32_t i = 0; i < count && i < 25; i++)
             {
                 const uint32_t e = event + 0x14 + i * 0x1C;
@@ -4424,8 +4503,8 @@ PPC_FUNC(sub_82408908)
         char name[64] = "?";
         if (action)
             PropNameOf(base, action + 0x40, name, sizeof name);
-        fprintf(stderr, "[place] PROPCMD %u on prop named \"%s\" (%s), action %08X, from lr %08X\n",
-                command, name, Side(ctx, base), action, uint32_t(ctx.lr));
+        fprintf(stderr, "[place] PROPCMD %u on prop named \"%s\" (%s), action %08X, from lr %s\n",
+                command, name, Side(ctx, base), action, CZ_CALLER_LR_TEXT(ctx));
         t_propCmd = command ? command : 0xFFFFFFFFu;
         std::snprintf(t_propCmdName, sizeof t_propCmdName, "%s", name);
     }
@@ -4529,9 +4608,9 @@ PPC_FUNC(sub_821A2200)
             std::snprintf(why, sizeof why, " for PROPCMD %u \"%s\"",
                           t_propCmd == 0xFFFFFFFFu ? 0u : t_propCmd, t_propCmdName);
         fprintf(stderr, "[place] PROPFIND hash %08X (%s)%s -> %08X, %u live pool entr%s match (%s) "
-                        "[%s], from lr %08X%s\n",
+                        "[%s], from lr %s%s\n",
                 hash, NameOf(hash), why, won, matches, matches == 1 ? "y" : "ies", Side(ctx, base),
-                matches ? list : "none", uint32_t(ctx.lr),
+                matches ? list : "none", CZ_CALLER_LR_TEXT(ctx),
                 substituted ? "   <<<< AMBIGUOUS, and CZ_COOP_PLACE_FIX substituted the item "
                               "state 61 read"
                             : matches > 1
@@ -4636,9 +4715,9 @@ PPC_FUNC(sub_82243060)
                                    PPC_LOAD_U32(obj + i * 4));
         if (!obj)
             std::snprintf(words, sizeof words, "(null)");
-        fprintf(stderr, "[keyitem] ObtainItem(this %08X, object %08X) %s hash %08X (%s) lr %08X "
+        fprintf(stderr, "[keyitem] ObtainItem(this %08X, object %08X) %s hash %08X (%s) lr %s "
                         "| %s\n",
-                ctx.r3.u32, obj, idbuf, hash, NameOf(hash), uint32_t(ctx.lr), words);
+                ctx.r3.u32, obj, idbuf, hash, NameOf(hash), CZ_CALLER_LR_TEXT(ctx), words);
         if (msgType == kKeyItemMessageType)
         {
             char chain[160], res[400];
@@ -5219,7 +5298,8 @@ void InvQueryTrace(PPCContext& ctx, uint8_t* base, const char* what)
     static std::set<uint64_t> seen;
     char chain[160];
     FormatGuestChain(ctx, base, chain, sizeof chain);
-    const uint64_t key = (uint64_t(uint32_t(ctx.lr)) << 32) ^ std::hash<std::string>{}(chain);
+    const uint64_t key = (uint64_t(CZ_CALLER_LR_VALUE(ctx)) << 32) ^
+                         std::hash<std::string>{}(chain);
     {
         std::lock_guard<std::mutex> lock(mu);
         if (!seen.insert(key).second || seen.size() > 400)
@@ -5397,7 +5477,7 @@ void TrackerCallTrace(PPCContext& ctx, uint8_t* base, const char* what)
         return;
     static std::mutex mu;
     static std::set<uint64_t> seen;
-    const uint64_t key = (uint64_t(uint32_t(ctx.lr)) << 32) ^ (uint64_t(ctx.r4.u32) << 8) ^
+    const uint64_t key = (uint64_t(CZ_CALLER_LR_VALUE(ctx)) << 32) ^ (uint64_t(ctx.r4.u32) << 8) ^
                          uint64_t(what[0] == 's');
     {
         std::lock_guard<std::mutex> lock(mu);

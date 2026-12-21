@@ -24,6 +24,7 @@
 #include <cstdlib>
 
 #include "ppc_recomp_shared.h"
+#include "caller_lr.h"
 
 extern "C" PPC_FUNC(__imp__sub_82295D20);
 
@@ -120,8 +121,8 @@ PPC_FUNC(sub_8221E9C8)
     if (prop && trace)
     {
         const uint32_t vt = PPC_LOAD_U32(prop);
-        fprintf(stderr, "[attach] DestroyProp id %u prop %08X (vtable %08X) lr %08X\n", id,
-                prop, vt, uint32_t(ctx.lr));
+        fprintf(stderr, "[attach] DestroyProp id %u prop %08X (vtable %08X) lr %s\n", id,
+                prop, vt, CZ_CALLER_LR_TEXT(ctx));
         if (vt == 0x82031C40)
             CzDumpGuestBacktrace("DestroyProp helicopter");
     }
@@ -213,9 +214,9 @@ PPC_FUNC(sub_82290720)
         {
             *slot = {actor, seat, prop, propVt, index};
             fprintf(stderr, "[attach] mount: actor %08X (vtable %08X) seat %08X (vtable %08X) "
-                            "prop %08X (vtable %08X) index %d lr %08X\n",
+                            "prop %08X (vtable %08X) index %d lr %s\n",
                     actor, PPC_LOAD_U32(actor), seat, PPC_LOAD_U32(seat), prop, propVt,
-                    int(index), uint32_t(ctx.lr));
+                    int(index), CZ_CALLER_LR_TEXT(ctx));
         }
     }
     static const bool off = getenv("CZ_NO_ATTACH_GUARD") != nullptr;
@@ -254,8 +255,8 @@ bool DeadProp(PPCContext& ctx, uint8_t* base, const char* what)
     {
         last = prop;
         fprintf(stderr, "[attach] %s on DESTROYED prop %08X (zero vtable) refused — caller lr "
-                        "%08X (CZ_NO_ATTACH_GUARD=1 is the control)\n", what, prop,
-                uint32_t(ctx.lr));
+                        "%s (CZ_NO_ATTACH_GUARD=1 is the control)\n", what, prop,
+                CZ_CALLER_LR_TEXT(ctx));
     }
     return true;
 }
@@ -291,8 +292,8 @@ PPC_FUNC(sub_8221ED48)
         const uint32_t prop = PPC_LOAD_U32(self + (id + 0xC) * 4);
         if (prop && PPC_LOAD_U32(prop) == 0x82031C40)
         {
-            fprintf(stderr, "[attach] QUEUE destroy of helicopter id %u prop %08X lr %08X\n", id,
-                    prop, uint32_t(ctx.lr));
+            fprintf(stderr, "[attach] QUEUE destroy of helicopter id %u prop %08X lr %s\n", id,
+                    prop, CZ_CALLER_LR_TEXT(ctx));
             CzDumpGuestBacktrace("queue destroy helicopter");
         }
     }

@@ -28,7 +28,10 @@ What changed since v1.1.3:
   rate; a standard resolution list; WINDOW and FULLSCREEN display modes; a MAC SETTINGS
   panel; the `.app` has an icon and loads only its own MoltenVK.
 - **All platforms.** The recompiler keeps non-argument and non-volatile registers as
-  locals (`register-locals.md`); XenonRecomp patch 0016 emits a function's fall-through
+  locals (`register-locals.md`), and `skip_lr` is on too: XenonRecomp patch 0018 keeps
+  caller identity only for the eight behavioural hook targets in `config/caller_lr.toml`
+  (plus their tail-call closure and every `bctrl`); diagnostic reads print `n/a` under
+  skip_lr instead of a stale caller; XenonRecomp patch 0016 emits a function's fall-through
   as a tail call, closing open item 0zm (memset's last bytes); the launcher and progress
   window draw at the display's pixel density and the game opens on the launcher's
   display; the settings panel no longer steps twice on one press; the fall guard reads
@@ -76,7 +79,8 @@ ultrawide, keyboard and mouse, MSAA, the three v1.1.3 detail settings.
    XenosRecomp patches, exported from the maintainer's checkouts, with the upstream base
    commit each applies to. Without them the generated code and the shaders are wrong.
    (After v1.1.3, on the fork, 2026-12-20: XenonRecomp patch 0017 makes `vmaddfp` /
-   `vnmsubfp` round once, fixing Chuck's motion-blur smear, open item 0ac. There are now 17
+   `vnmsubfp` round once, fixing Chuck's motion-blur smear, open item 0ac; 2026-12-21:
+   patch 0018 adds skip_lr's targeted caller-LR channel for hooks. There are now 18
    XenonRecomp patches; v1.1.3 was built with the first 16.)
 3. **XenonLive and XenonLive_Launcher** (both public: `wivi514/XenonLive`,
    `wivi514/XenonLive_Launcher`), cloned beside this repository. `runtime/CMakeLists.txt`

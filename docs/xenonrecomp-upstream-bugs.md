@@ -492,3 +492,40 @@ not yet been compiled or run on Windows or Linux.
 The change reaches every use of these instructions: 5,650 call sites in Case Zero's
 `ppc/`. It brings them all closer to the hardware's results, so any other effect of
 truncated multiply-adds (physics, animation blending) changes with it.
+
+## XenonRecomp: `skip_lr` has no caller-identity channel for hooks (2026-12-21)
+
+Patch `patches/XenonRecomp/0018`. Regenerate `ppc/` and add `caller_lr_file_path` to the
+config when using it.
+
+### Symptom
+XenonRecomp's `skip_lr` suppresses `ctx.lr = return_address` on every call and removes
+`ctx.lr` from `PPCContext`. That is the right guest semantics (returns use C++ `return`),
+but a port's hooks that identify their call site by the caller LR on entry lose their
+discriminator, and the 63-odd runtime reads of `ctx.lr` no longer compile.
+
+### Fix
+A new optional `caller_lr_file_path` is a TOML list of function addresses
+(`[[caller_lr]] address = 0x...`). When both `skip_lr` and that list are active the
+recompiler emits the LR store only at:
+
+* direct `bl` calls whose target is in the tracked set;
+* every `bctrl` (the target is known only at runtime);
+* nothing else: `mflr`/`mtlr` stay suppressed and tail branches preserve the value.
+
+The tracked set is closed over all tail branches (`b`/conditional/`bdnz` out of function,
+and the generated fall-through into the next function) and seeded with every function
+that executes an indirect tail call (`bctr`/`bnectr`), so a tracked function reached by a
+tail call sees its caller and an untracked direct call cannot observe a stale tracked
+value. `PPCContext` keeps `uint64_t lr` when `PPC_CONFIG_CALLER_LR` is emitted (skip_lr
+with a caller-LR list) so the hooks that need it compile; without the list the patch is
+inert and upstream-identical.
+
+Prediction, checked on Case Zero: 8 configured behavioural targets close to 781 tracked
+functions (745 indirect-tail seeds + 28 tail-branch ancestors), 3,783 direct call sites
+keep the store, 30,248 `bctrl` sites keep it, 111,548 direct `bl` sites drop it (34,031
+of 159,394 static LR stores remain, 78.6% removed). `tools/verify_caller_lr.py` checks
+the generated ppc/ and all ten behavioural call-site return addresses; the runtime
+`CZ_CALLER_LR_SELFTEST=1` exercises the real hooks. The full record, including the
+diagnostic `n/a` conversion and the three non-r12 `mflr` sites, is in
+`docs/register-locals.md` step 3.

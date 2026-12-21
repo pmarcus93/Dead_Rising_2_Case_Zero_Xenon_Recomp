@@ -57,6 +57,7 @@
 #include "../gpu/d3d_draw.h"
 #include "../kernel/audio.h"
 #include "../kernel/memory.h"
+#include "caller_lr.h"
 #include "chain_stats.h"
 #include "guest_thread.h"
 #include "ppc_recomp_shared.h"
@@ -2392,8 +2393,8 @@ PPC_FUNC(sub_82268238)
     static const bool on = getenv("CZ_SET_APPLY_PROBE") != nullptr;
     if (on)
     {
-        fprintf(stderr, "[setapply] resolve db=%08X slot=%u level=%u packed=%08X lr=%08X\n",
-                ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, (uint32_t)ctx.lr);
+        fprintf(stderr, "[setapply] resolve db=%08X slot=%u level=%u packed=%08X lr=%s\n",
+                ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, CZ_CALLER_LR_TEXT(ctx));
         fflush(stderr);
     }
     __imp__sub_82268238(ctx, base);
@@ -2477,7 +2478,7 @@ PPC_FUNC(sub_8243FE40)
     static const bool on = getenv("CZ_SET_APPLY_PROBE") != nullptr;
     const uint32_t db = ctx.r3.u32;
     const uint32_t hash = ctx.r4.u32;
-    const uint32_t lr = (uint32_t)ctx.lr;
+    const uint32_t lr = CZ_CALLER_LR_VALUE(ctx);
     const bool interesting = on && (g_setApplyDepth > 0 || IsMenuSetHash(hash));
     if (!interesting)
     {
@@ -2488,8 +2489,8 @@ PPC_FUNC(sub_8243FE40)
     const int32_t idx = (int32_t)ctx.r3.u32;
     if (idx < 0)
     {
-        fprintf(stderr, "[setapply]   hash=%08X -> MISS (lr=%08X d=%d)\n", hash, lr,
-                g_setApplyDepth);
+        fprintf(stderr, "[setapply]   hash=%08X -> MISS (lr=%s d=%d)\n", hash,
+                CZ_CALLER_LR_TEXT_VALUE(lr), g_setApplyDepth);
     }
     else
     {
@@ -2505,8 +2506,9 @@ PPC_FUNC(sub_8243FE40)
         const uint32_t b48 = PPC_LOAD_U8(e + 0x48);
         fprintf(stderr,
                 "[setapply]   hash=%08X -> idx=%d cap=%u flag44=%u dest38=%08X "
-                "ref0=%u ref1=%u b48=%u (lr=%08X d=%d)\n",
-                hash, idx, cap, flag, dest, ref0, ref1, b48, lr, g_setApplyDepth);
+                "ref0=%u ref1=%u b48=%u (lr=%s d=%d)\n",
+                hash, idx, cap, flag, dest, ref0, ref1, b48,
+                CZ_CALLER_LR_TEXT_VALUE(lr), g_setApplyDepth);
     }
     fflush(stderr);
 }

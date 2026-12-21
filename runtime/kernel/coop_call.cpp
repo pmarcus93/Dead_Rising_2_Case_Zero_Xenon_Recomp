@@ -74,6 +74,7 @@
 #include <ppc_context.h>
 
 #include "coop_objects.h"
+#include "../cpu/caller_lr.h"
 #include "xlive_overlay_glue.h"
 
 extern "C" PPC_FUNC(__imp__sub_824C0958);   // (game session, event, ...): the event handler
@@ -289,8 +290,8 @@ PPC_FUNC(sub_82582188)
 {
     CallOver((ctx.r4.u32 & 0xFF) ? "accepted" : "declined");
     if (Trace())
-        fprintf(stderr, "[coop:call] sub_82582188(session %08X, accept %u) from %08X: pending "
-                        "'%s'\n", ctx.r3.u32, ctx.r4.u32 & 0xFF, uint32_t(ctx.lr),
+        fprintf(stderr, "[coop:call] sub_82582188(session %08X, accept %u) from %s: pending "
+                        "'%s'\n", ctx.r3.u32, ctx.r4.u32 & 0xFF, CZ_CALLER_LR_TEXT(ctx),
                 PendingName(base, ctx.r3.u32));
     __imp__sub_82582188(ctx, base);
 }
@@ -321,7 +322,7 @@ PPC_FUNC(sub_8256FC60)
 {
     if (Trace())
         fprintf(stderr, "[coop:call] sub_8256FC60 EnablePendingStartOnlineCall(session %08X) "
-                        "from %08X: pending '%s'\n", ctx.r3.u32, uint32_t(ctx.lr),
+                        "from %s: pending '%s'\n", ctx.r3.u32, CZ_CALLER_LR_TEXT(ctx),
                 PendingName(base, ctx.r3.u32));
     __imp__sub_8256FC60(ctx, base);
 }
@@ -368,9 +369,9 @@ PPC_FUNC(sub_82224F30)
 PPC_FUNC(sub_824BDBE8)
 {
     if (Trace())
-        fprintf(stderr, "[coop:call] sub_824BDBE8(game session %08X, '%s') from %08X: raise "
+        fprintf(stderr, "[coop:call] sub_824BDBE8(game session %08X, '%s') from %s: raise "
                         "DlgOnHostConfirmCOOPJoin\n", ctx.r3.u32,
-                reinterpret_cast<const char*>(base + ctx.r4.u32), uint32_t(ctx.lr));
+                reinterpret_cast<const char*>(base + ctx.r4.u32), CZ_CALLER_LR_TEXT(ctx));
     __imp__sub_824BDBE8(ctx, base);
 }
 
@@ -378,10 +379,10 @@ PPC_FUNC(sub_825719E0)
 {
     if (Trace())
         fprintf(stderr, "[coop:call] sub_825719E0(session %08X, xuid %016llX, accept %u) from "
-                        "%08X\n", ctx.r3.u32,
+                        "%s\n", ctx.r3.u32,
                 (unsigned long long)(((uint64_t)LoadU32(base, ctx.r4.u32) << 32) |
                                      LoadU32(base, ctx.r4.u32 + 4)),
-                ctx.r5.u32 & 0xFF, uint32_t(ctx.lr));
+                ctx.r5.u32 & 0xFF, CZ_CALLER_LR_TEXT(ctx));
     __imp__sub_825719E0(ctx, base);
 }
 

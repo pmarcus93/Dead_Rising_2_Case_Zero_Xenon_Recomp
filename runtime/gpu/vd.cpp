@@ -23,6 +23,7 @@
 #include "../cpu/chain_stats.h"
 #include "../cpu/refresh_rate_sync.h"
 #include "../cpu/guest_thread.h"
+#include "../cpu/caller_lr.h"
 #include "../cpu/thread_budget.h"
 #include "../kernel/guestcall.h"
 #include "../kernel/heap.h"
@@ -351,6 +352,7 @@ void DeliverCommandProcessorInterrupt()
     if (mask == 0)
     {
         ChainStats_CountIsr();
+        CZ_RESET_CALLER_LR(*g_pumpIsr.context);
         g_pumpIsr.func(*g_pumpIsr.context, g_pumpIsr.base);
         return;
     }
@@ -369,6 +371,7 @@ void DeliverCommandProcessorInterrupt()
         g_pumpIsr.context->r3.u64 = 1;
         g_pumpIsr.context->r4.u64 = g_pumpIsr.userData;
         ChainStats_CountIsr();
+        CZ_RESET_CALLER_LR(*g_pumpIsr.context);
         g_pumpIsr.func(*g_pumpIsr.context, g_pumpIsr.base);
         g_isrPerCpuDeliveries.fetch_add(1, std::memory_order_relaxed);
     }
@@ -1014,6 +1017,7 @@ void GraphicsInterruptPump()
         threadContext.ppcContext.r3.u64 = 0; // source 0: vblank
         threadContext.ppcContext.r4.u64 = userData;
         const uint64_t tIsr = NowNs();
+        CZ_RESET_CALLER_LR(threadContext.ppcContext);
         func(threadContext.ppcContext, base);
         g_pumpIsrNs.fetch_add(NowNs() - tIsr, std::memory_order_relaxed);
 

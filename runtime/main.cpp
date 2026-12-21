@@ -88,6 +88,10 @@ void FileImportsWriteSelfTest();
 // other xlive self-tests because it needs neither a server nor a sign-in, and a
 // test that only runs on an online boot is one nobody runs.
 void CoopItems_SyncSelfTest();
+// CZ_CALLER_LR_SELFTEST=1: behavioural self-test for skip_lr's tracked caller LR
+// (cpu/caller_lr_selftest.cpp). Run after CzXlive_Start so CZ_XLIVE_COOP=1 can turn
+// the XamGetSystemVersion positive check on.
+void CallerLr_SelfTest();
 
 namespace {
 
@@ -921,6 +925,7 @@ int main(int argc, char** argv)
     // never blocks, so this costs the boot nothing whether or not the player
     // has an account or a network.
     CzXlive_Start(XexTitleId());
+    CallerLr_SelfTest();
     // The bug-report capture (F8/F9 -> the launcher's Issues tab): after the account,
     // because the folder is the launcher's data dir, which libxlive resolves.
     BugReport_Init();

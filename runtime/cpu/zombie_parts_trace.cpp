@@ -5,6 +5,7 @@
 #include <mutex>
 
 #include "ppc_recomp_shared.h"
+#include "caller_lr.h"
 
 // CZ_ZOMBIE_PARTS_TRACE=1 — the close-range zombie part census (2026-10-07).
 //
@@ -38,7 +39,7 @@ PPC_FUNC(sub_827A3CF0)
 {
     static const bool on = getenv("CZ_ZOMBIE_PARTS_TRACE") != nullptr;
     const uint32_t model = ctx.r3.u32;
-    const uint32_t lr = uint32_t(ctx.lr);
+    const uint32_t lr = CZ_CALLER_LR_VALUE(ctx);
     __imp__sub_827A3CF0(ctx, base);
     if (!on || model == 0)
         return;
@@ -52,7 +53,8 @@ PPC_FUNC(sub_827A3CF0)
     const uint32_t count = Ld32(base, model + 0x24);
     const uint32_t meshes = Ld32(base, model + 0x2C);
     const uint32_t recs = Ld32(base, model + 0x204);
-    fprintf(stderr, "[zparts] model %08X lr=%08X meshes=%u recs@%08X\n", model, lr, count, recs);
+    fprintf(stderr, "[zparts] model %08X lr=%s meshes=%u recs@%08X\n", model,
+            CZ_CALLER_LR_TEXT_VALUE(lr), count, recs);
     for (uint32_t i = 0; i < count && i < 64; ++i)
     {
         const uint32_t e = Ld32(base, meshes + i * 4);

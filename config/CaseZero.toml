@@ -192,8 +192,12 @@ switch_table_file_path = "CaseZero_switch_tables.toml"
 # convention) computes with a zero and says nothing. Exit 0 required; the accepted
 # unreachable functions are config/local_register_accepted.txt, each tripwired.
 #
-#   skip_lr               OFF: 63 reads of ctx.lr in our hooks (co-op, camera, rumble)
-#                         identify callers by it.
+#   skip_lr               ON, with caller_lr_file_path: LR is no longer written on every
+#                         call. The small behavioral set of hooks that identifies its
+#                         call site by caller LR is tracked in caller_lr.toml (the
+#                         recompiler also closes it over tail calls and keeps bctrl's
+#                         LR write). Non-behavioral diagnostics print `n/a` instead of a
+#                         stale caller; see docs/register-locals.md and patch 0018.
 #   non_argument_as_local and non_volatile_as_local go TOGETHER: __savefpr/__savevmx
 #                         take their address in r12, and only non_volatile elides them.
 #                         The functions that really do take a register from their
@@ -203,7 +207,8 @@ switch_table_file_path = "CaseZero_switch_tables.toml"
 #                         SOLVED by `find_local_register_hazards.py --emit-sync` on an
 #                         options-off ppc/: the boundary is exact for those, locals
 #                         everywhere else (our XenonRecomp patch; docs/register-locals.md).
-skip_lr = false
+skip_lr = true
+caller_lr_file_path = "caller_lr.toml"
 skip_msr = true
 ctr_as_local = true
 xer_as_local = true
