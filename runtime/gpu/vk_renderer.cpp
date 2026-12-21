@@ -20,6 +20,7 @@
 #include "../host/settings.h"
 #include "../host/window.h"
 #include "../cpu/guest_thread.h"
+#include "../cpu/speedrun_block.h"   // the state name CZ_PACING_LOG tags presents with
 #include "../cpu/thread_budget.h"
 
 #include <vulkan/vulkan.h>
@@ -16791,9 +16792,12 @@ void PresentWait_Thread()
         {
             ++P.completed;
             if (haveLast)
-                PacingGraph::AddSample(
-                    std::chrono::duration<double, std::milli>(now - last).count(),
-                    PacingGraph::Source::Display);
+            {
+                const double ms =
+                    std::chrono::duration<double, std::milli>(now - last).count();
+                PacingGraph::AddSample(ms, PacingGraph::Source::Display);
+                PacingGraph::LogDisplay(id, ms);
+            }
             last = now;
             haveLast = true;
         }
@@ -16801,6 +16805,7 @@ void PresentWait_Thread()
         {
             ++P.timeouts;
             haveLast = false;
+            PacingGraph::LogDisplayReset(id);
         }
     }
 }
@@ -17832,11 +17837,21 @@ void PresentSwapchain()
     {
         static std::chrono::steady_clock::time_point lastCall{};
         const auto now = std::chrono::steady_clock::now();
+        double cpuMs = -1.0;
         if (lastCall.time_since_epoch().count())
-            PacingGraph::AddSample(
-                std::chrono::duration<double, std::milli>(now - lastCall).count(),
-                PacingGraph::Source::Cpu);
+        {
+            cpuMs = std::chrono::duration<double, std::milli>(now - lastCall).count();
+            PacingGraph::AddSample(cpuMs, PacingGraph::Source::Cpu);
+        }
         lastCall = now;
+        // The same cap the graph's title shows (Vd_VblankPeriodUs is half the cap's
+        // period). R->frame and drawsThisFrame still describe the frame just presented:
+        // BeginFrame resets them for the next one.
+        const int capUs = Vd_VblankPeriodUs();
+        PacingGraph::LogPresent(R->frame, presentId, uint32_t(R->drawsThisFrame), cpuMs,
+                                Host_DisplayRefreshHz(),
+                                capUs > 1000 ? int(std::lround(500000.0 / capUs)) : 0,
+                                SpeedrunBlock_StateName());
     }
 #if defined(__APPLE__)
     if (R->pace.on)

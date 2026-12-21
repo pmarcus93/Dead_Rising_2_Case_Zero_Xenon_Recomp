@@ -273,6 +273,36 @@ counts as sampling it only if the atlas sits in a slot the bound shader's own si
 DECLARES — a register file carries all 32 fetch constants whether the shader reads them
 or not, so raw address matching over-reports about 6x.
 
+## The title-screen pacing benchmark (`tools/title_bench.py`, 2026-12-21)
+
+The quick check for PACING and STABILITY: boot with no input, idle at the title, score
+`--seconds` (default 60) after a `--warmup` (default 5) from the engine entering
+`FrontEnd`. Behind the logo the title plays the `700_prologue_intro` cinematic, a 3D
+street with walking zombies, at a steady ~2,450 draws with a ~3,050-draw frame every
+couple of seconds (M4 Pro, 2026-12-21: 4,500 of 4,500 frames held one 75 Hz refresh). No
+logo-only era showed in the draw counts, so the window is not split: gotcha 176's two
+eras were told apart by picture coverage, and they do not appear as a change in draws.
+
+It runs your own cz_settings.txt (or `--settings`), shows the F6 graph for the whole run,
+and reads `CZ_PACING_LOG`. Each run directory gets `summary.txt`/`summary.json`: the
+graph's verdict (green share, red frames, holds, longest green stretch), the speed
+(fps, median, SD, p99, p99.9, worst), the present-call interval, the five worst frames
+with their time and draws, and the startup lines naming the configuration in force.
+
+```
+python3 tools/title_bench.py --runs 3 --label base
+python3 tools/title_bench.py --runs 3 --label pin0 --env CZ_GUEST_PIN=0
+python3 tools/title_bench.py compare <set-base> <set-pin0>
+python3 tools/title_bench.py analyze <run-dir>          # re-score a saved run
+```
+
+What it is not: a throughput benchmark. The title is about a quarter of the crowd
+route's draws, and gotcha 222 is why a dead heat here says nothing about the crowd.
+Two traps: outside macOS nothing schedules presents onto refreshes, so a cap that does
+not divide the refresh is red by construction (the summary warns); and a green line is
+only evidence once the machine has shown it can produce red (`instruments.md`,
+`CZ_PACING_LOG`: the first Mac control did not).
+
 ## Reading a performance A/B on the autonomous route (part 75's corrections)
 
 Part 75 measured one change four different ways and got four different answers, three of
