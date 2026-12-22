@@ -114,6 +114,46 @@ std::mutex g_napMx;
 std::condition_variable g_napCv;
 std::atomic<bool> g_wNapping{ false };
 
+// CZ_PUMP_WAKE=1: W stops sleeping through the two things a dry `cz-draw` waits for.
+//   * the guest's ring kick ends the nap (NoteKick). Without it a kick that lands during a
+//     nap waits the nap out, and on Windows a nap is 1-2 ms whatever was asked for;
+//   * held at a WAIT_REG_MEM that only the title's vblank ISR releases (the swap queue's
+//     [mirror+4], once a frame), W waits for exactly the next vblank, which W itself
+//     delivers. Windows only: elsewhere the nap ladder is fine enough.
+// =2 is the kick half alone. Both counts stay 0 with the arm off, so the nap's predicate is
+// then the old one.
+std::atomic<uint64_t> g_kicks{ 0 };       // guest threads: kicks so far
+std::atomic<uint64_t> g_kickWakes{ 0 };   // ...of which found W napping
+uint64_t g_kicksSeen = 0;                 // W: kicks up to its last nap
+
+// CZ_PUMP_NAP_CENSUS=1: what W's naps wait for and what ends them, every 5 s. W-private.
+// Rows: the ring was drained / held at a WAIT_REG_MEM whose word has one of our own stores
+// still queued / held on any other word. `landed` = that store landed during the nap, so a
+// wake from D at the store would have ended it. `dry` = the part of the naps with D out of
+// work at the end of them: the only part that costs the frame anything.
+uint32_t g_heldVa = 0;                    // the word of the last unmet wait since the last nap
+uint64_t g_heldPos = 0;                   // our queued store to it (0 = none)
+std::atomic<uint64_t> g_dIdleSince{ 0 };  // D: when it ran dry (0 = busy), for the census
+// =N (N >= 16) alternates in one process: N swaps on, N off, on in the even blocks. Two runs
+// minutes apart are not comparable on a laptop whose clock drifts; neighbouring blocks are.
+extern Stats g_stats;
+int WakeArm()
+{
+    static const int arm = [] {
+        const char* e = getenv("CZ_PUMP_WAKE");
+        const int v = e ? atoi(e) : 0;
+        if (v >= 16)
+            fprintf(stderr, "[split] CZ_PUMP_WAKE=%d — ALTERNATING: %d swaps on, %d off\n", v, v, v);
+        else if (v)
+            fprintf(stderr, "[split] CZ_PUMP_WAKE=%d — a ring kick ends the walk's nap%s\n", v,
+                    v == 1 ? ", and a frame held for the vblank is released on time" : "");
+        return v;
+    }();
+    if (arm < 16)
+        return arm;
+    return (g_stats.swaps / uint64_t(arm)) & 1 ? 0 : 1;
+}
+
 // D's replica register file. 0x8000 dwords — pm4's kRegCount, restated here because the
 // two must agree and pm4.cpp's is file-local; a run header's index cannot exceed it.
 constexpr uint32_t kRegCount = 0x8000;
@@ -201,6 +241,52 @@ inline uint32_t* Reserve(uint64_t need)
         g_head += pad;
     }
     return g_log + (g_head & kLogMask);
+}
+
+void NapCensus(uint64_t ns, bool byIrq, bool byKick)
+{
+    static const bool on = getenv("CZ_PUMP_NAP_CENSUS") != nullptr;
+    if (!on)
+        return;
+    struct Row { uint64_t n[3], ns[3], landed, landedNs, dryNs, dry; uint32_t va, val; };   // cause: clock, irq, kick
+    static Row rows[3] = {};
+    static uint64_t t0 = NowNs(), swaps0 = 0;
+    const int r = !g_heldVa ? 0 : g_heldPos ? 1 : 2, c = byIrq ? 1 : byKick ? 2 : 0;
+    ++rows[r].n[c];
+    rows[r].ns[c] += ns;
+    const uint64_t end = NowNs();
+    if (const uint64_t since = g_dIdleSince.load(std::memory_order_acquire))
+    {
+        ++rows[r].dry;
+        rows[r].dryNs += end > since ? std::min(ns, end - since) : 0;
+    }
+    if (r == 2 && c == 0)
+    {
+        rows[r].va = g_heldVa;            // the last one, and what it holds now
+        rows[r].val = __builtin_bswap32(*reinterpret_cast<volatile uint32_t*>(g_base + g_heldVa));
+    }
+    if (r == 1 && c != 1 && g_tail.load(std::memory_order_acquire) >= g_heldPos)
+    {
+        ++rows[r].landed;
+        rows[r].landedNs += ns;
+    }
+    const uint64_t now = NowNs();
+    if (now - t0 < 5000000000ull)
+        return;
+    const uint64_t swaps = g_stats.swaps;
+    const double f = double(swaps - swaps0 ? swaps - swaps0 : 1);
+    const char* names[3] = { "drained", "held:ours", "held:other" };
+    for (int i = 0; i < 3; ++i)
+        fprintf(stderr, "[napcensus] %-10s per frame: clock %.2f ms x%.2f | irq %.2f ms x%.2f | "
+                        "kick %.2f ms x%.2f | landed %.2f ms x%.2f | dry %.2f ms x%.2f | last %08X=%08X\n", names[i],
+                double(rows[i].ns[0]) * 1e-6 / f, double(rows[i].n[0]) / f,
+                double(rows[i].ns[1]) * 1e-6 / f, double(rows[i].n[1]) / f,
+                double(rows[i].ns[2]) * 1e-6 / f, double(rows[i].n[2]) / f,
+                double(rows[i].landedNs) * 1e-6 / f, double(rows[i].landed) / f,
+                double(rows[i].dryNs) * 1e-6 / f, double(rows[i].dry) / f, rows[i].va, rows[i].val);
+    memset(rows, 0, sizeof rows);
+    t0 = now;
+    swaps0 = swaps;
 }
 
 // W: the record is complete; let D have it. Called after every record that D must act
@@ -400,6 +486,7 @@ void DrawThread()
         // dry a few times a frame for tens of microseconds each (W is gated by the guest
         // producing packets), and a park/unpark round trip costs more than the gap.
         const uint64_t tIdle = NowNs();
+        g_dIdleSince.store(tIdle, std::memory_order_release);
         for (int i = 0; i < 16000 && pub == g_tailLocal; ++i)
         {
             SPLIT_PAUSE();
@@ -415,6 +502,7 @@ void DrawThread()
             });
             g_dSleeping.store(false, std::memory_order_seq_cst);
         }
+        g_dIdleSince.store(0, std::memory_order_release);
         const uint64_t idle = NowNs() - tIdle;
         g_stats.dIdleNs += idle;
         g_stats.dIdleByKindNs[g_lastKind < 5 ? g_lastKind : 0] += idle;
@@ -631,24 +719,104 @@ void EnqueueShaderBind(uint32_t type, uint64_t hash, const uint8_t* code, uint32
     Publish();
 }
 
-void Nap(int us)
+void Nap(int us, int64_t vblankInNs)
 {
     if (!g_on)
     {
         std::this_thread::sleep_for(std::chrono::microseconds(us));
         return;
     }
+    // CZ_PUMP_NAP=1 — the latency bound for CZ_PUMP_WAKE, not a setting: nap exactly as
+    // long as asked, by a paused spin that burns the core. wait_for on Windows rounds
+    // 5-100 us up to whole scheduler ticks (1.0-2.0 ms, median ~1.4, timeBeginPeriod(1)).
+    static const bool spinNap = [] {
+        const char* e = getenv("CZ_PUMP_NAP");
+        const bool on = e && *e == '1';
+        if (on)
+            fprintf(stderr, "[split] CZ_PUMP_NAP=1 — the walk naps by spinning\n");
+        return on;
+    }();
+    if (spinNap)
+    {
+        const uint64_t end = NowNs() + uint64_t(us) * 1000u;
+        while (NowNs() < end && g_irqRequested.load(std::memory_order_acquire) ==
+                                    g_irqDelivered.load(std::memory_order_relaxed))
+            for (int i = 0; i < 16; ++i)
+                SPLIT_PAUSE();
+        return;
+    }
     g_wNapping.store(true, std::memory_order_seq_cst);
-    if (g_irqRequested.load(std::memory_order_seq_cst) ==
-        g_irqDelivered.load(std::memory_order_relaxed))
+    const auto irqDue = [] {
+        return g_irqRequested.load(std::memory_order_seq_cst) !=
+               g_irqDelivered.load(std::memory_order_relaxed);
+    };
+    const auto kicked = [] { return g_kicks.load(std::memory_order_seq_cst) != g_kicksSeen; };
+    const uint64_t napStart = NowNs();
+#if defined(_WIN32)
+    // Held for the vblank with D dry: wait for the deadline itself. At most the last
+    // 5 ms are spun, which with no cap (a 1 ms period) is the whole wait, about once a
+    // frame; a longer one sleeps first. Four in a row without the walk getting past the wait means the release
+    // is not the vblank's, and the ordinary nap takes over until it moves.
+    static uint32_t heldRow = 0;
+    const bool heldForGuest = g_heldVa && !g_heldPos;
+    heldRow = heldForGuest ? heldRow + 1 : 0;
+    if (WakeArm() == 1 && heldForGuest && heldRow <= 4 &&
+        g_dIdleSince.load(std::memory_order_acquire))
+    {
+        const uint64_t due = napStart + uint64_t(std::max<int64_t>(vblankInNs, 0));
+        if (vblankInNs > 5000000)
+        {
+            std::unique_lock<std::mutex> lk(g_napMx);
+            g_napCv.wait_for(lk, std::chrono::nanoseconds(vblankInNs - 5000000), irqDue);
+        }
+        while (NowNs() < due && !irqDue())
+            for (int i = 0; i < 16; ++i)
+                SPLIT_PAUSE();
+    }
+    else
+#endif
+    if (!irqDue() && !kicked())
     {
         std::unique_lock<std::mutex> lk(g_napMx);
-        g_napCv.wait_for(lk, std::chrono::microseconds(us), [] {
-            return g_irqRequested.load(std::memory_order_seq_cst) !=
-                   g_irqDelivered.load(std::memory_order_relaxed);
-        });
+        g_napCv.wait_for(lk, std::chrono::microseconds(us), [&] { return irqDue() || kicked(); });
     }
     g_wNapping.store(false, std::memory_order_seq_cst);
+    NapCensus(NowNs() - napStart, irqDue(), kicked());
+    g_heldVa = 0;
+    g_heldPos = 0;
+    if (WakeArm())
+    {
+        // Read BEFORE the caller reads the write pointer: a kick after this line leaves the
+        // counts unequal and the next nap returns at once, so none can be slept through.
+        const uint64_t k = g_kicks.load(std::memory_order_seq_cst);
+        static uint64_t naps = 0, byKick = 0, byIrq = 0;
+        ++naps;
+        byKick += k != g_kicksSeen;
+        byIrq += irqDue();
+        g_kicksSeen = k;
+        if ((naps & 0xFFFF) == 0)
+            fprintf(stderr, "[split] kick-wake: %llu naps, %llu ended by a kick, %llu by an "
+                            "interrupt, the rest by the clock; %llu kicks, %llu found the walk "
+                            "napping\n",
+                    (unsigned long long)naps, (unsigned long long)byKick,
+                    (unsigned long long)byIrq, (unsigned long long)k,
+                    (unsigned long long)g_kickWakes.load(std::memory_order_relaxed));
+    }
+}
+
+void NoteKick()
+{
+    if (!g_on || !WakeArm())
+        return;
+    // seq_cst on both sides (Nap stores g_wNapping, then reads g_kicks): either W sees this
+    // kick before it sleeps or we see W napping. The lock closes the gap between W's check
+    // and its sleep.
+    g_kicks.fetch_add(1, std::memory_order_seq_cst);
+    if (!g_wNapping.load(std::memory_order_seq_cst))
+        return;
+    g_kickWakes.fetch_add(1, std::memory_order_relaxed);
+    { std::lock_guard<std::mutex> lk(g_napMx); }
+    g_napCv.notify_one();
 }
 
 void ServiceInterrupts()
@@ -735,6 +903,8 @@ void NoteWaitUnmet(uint32_t va)
     if (!g_on)
         return;
     ++g_stats.waitsUnmet;
+    g_heldVa = va;
+    g_heldPos = 0;
     for (uint32_t i = 0; i < 4; ++i)
     {
         if (g_stats.waitVa[i] == va || g_stats.waitVa[i] == 0)
@@ -748,7 +918,10 @@ void NoteWaitUnmet(uint32_t va)
         if (g_storeTrack[i].va == va)
         {
             if (g_storeTrack[i].pos > g_tail.load(std::memory_order_acquire))
+            {
                 ++g_stats.waitsOnOurStore;
+                g_heldPos = g_storeTrack[i].pos;
+            }
             return;
         }
 }

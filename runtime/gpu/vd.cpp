@@ -638,7 +638,9 @@ void GraphicsInterruptPump()
                 g_pumpHeldFastTicks.fetch_add(1, std::memory_order_relaxed);
                 napBackoffUs = napBackoffUs * 2 > tickUs ? tickUs : napBackoffUs * 2;
             }
-            split::Nap(napUs);   // a plain sleep unless CZ_PUMP_SPLIT=1 (pump_split.h)
+            // A plain sleep unless CZ_PUMP_SPLIT=1 (pump_split.h).
+            split::Nap(napUs, std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                  nextVblankAt - std::chrono::steady_clock::now()).count());
         }
         skipSleep = false;
         const uint64_t sleptNs = NowNs() - tSleep;

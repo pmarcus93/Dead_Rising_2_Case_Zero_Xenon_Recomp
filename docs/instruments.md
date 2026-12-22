@@ -5147,6 +5147,27 @@ CZ_VK_DRAW_CENSUS_EVERY=N  a draw census (CZ_VK_DRAW_CENSUS=<file>) of every N-t
 CZ_VK_DRAW_CENSUS_MINVERTS=N  keep only draws of at least N indices in the census — a roam's
                           worth of whole censuses is gigabytes of HUD quads otherwise. A
                           filtered census is blind to what it filtered (§6fa's frame 28672).
+CZ_PUMP_WAKE=1            stop the packet walk (`cz-pump`) sleeping through the two things a dry
+                          `cz-draw` waits for. Off by default, 2026-12-21. The idiom: a polling
+                          loop's "nap 5 us, then retry" is a wait_for, and on Windows wait_for
+                          rounds up to whole scheduler ticks, so 5-100 us is really 1.0-2.0 ms
+                          (median ~1.4, timeBeginPeriod(1) in force). The two halves: the guest's
+                          ring kick (`sub_828455C0`) ends the nap, and a walk held at the swap
+                          queue's `[mirror+4]` wait, which only the vblank ISR this same thread
+                          delivers can release, waits for exactly the next vblank (Windows only,
+                          a spin of at most one 1 ms period about once a frame with no cap).
+                          =2 is the kick half alone: it moves the lost time to the other wait.
+                          Measured on Windows (i5-13420H, crowd, 1080p, CZ_PM4_TILE_ONCE=1, arms
+                          alternating every 120 swaps in one run): frame mean -0.76 +/- 0.08 and
+                          -0.75 +/- 0.07 ms over 35 and 36 paired blocks, p99 about -1.2; a
+                          constant arm read the same way gives -0.10 and +0.07. Not measured with
+                          vsync, a cap, or on battery; Linux and macOS not built.
+                          =N (N >= 16) alternates N swaps on, N off, on in the even blocks.
+CZ_PUMP_NAP=1             the latency bound for the above, not a setting: the walk naps by spinning.
+CZ_PUMP_NAP_CENSUS=1      `[napcensus]` every 5 s: what the walk's naps wait for (ring drained /
+                          held on a word our own queued store writes / held on any other), what
+                          ends them, and `dry`, the part with `cz-draw` out of work, which is the
+                          only part that costs the frame.
 [guestframe], [guestfence]  under CZ_D3D_OBSERVE=1, every 5 s, keyed on the title's Swap so they
                           print even in an arm that never presents (CZ_D3D=1): guest CPU, the
                           title's update / render roots with calls per Swap, time inside the D3D

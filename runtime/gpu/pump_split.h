@@ -80,7 +80,10 @@ void EnqueueDraw(const Pm4Draw& d, const Pm4ShaderBinding& vs, const Pm4ShaderBi
 void EnqueueStore(uint32_t va, uint32_t value);   // rides the log, not the op ring
 // W's nap between ticks: a plain sleep on the one-thread pump; under the split, a wait
 // an interrupt request from D cuts short.
-void Nap(int us);
+void Nap(int us, int64_t vblankInNs);   // the second: time to the next vblank W owes
+// Any guest thread, just after it moved the ring's write pointer (sub_828455C0's hook):
+// under CZ_PUMP_WAKE=1 this ends W's nap. A no-op otherwise.
+void NoteKick();
 void EnqueueInterrupt();
 void EnqueueSwap(uint32_t frontBuffer, uint32_t width, uint32_t height);
 // CZ_PM4_TILE_ONCE: the right tile's clear, ahead of a scene drawn once (pm4.cpp).
