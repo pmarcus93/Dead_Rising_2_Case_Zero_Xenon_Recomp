@@ -10,6 +10,8 @@
 // reference's exact expressions rather than "simplifying" them.
 #include "stfs_extract.h"
 
+#include "host_paths.h"
+
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
@@ -95,14 +97,14 @@ public:
         f_.open(p, std::ios::binary);
         if (!f_)
         {
-            err = "cannot open " + p.string();
+            err = "cannot open " + HostPaths::Utf8(p);
             return false;
         }
         std::error_code ec;
         size_ = fs::file_size(p, ec);
         if (ec)
         {
-            err = "cannot stat " + p.string();
+            err = "cannot stat " + HostPaths::Utf8(p);
             return false;
         }
         return true;
@@ -323,7 +325,7 @@ bool Extract(const fs::path& package, const fs::path& outDir, std::string& err,
         std::ofstream out(dest, std::ios::binary | std::ios::trunc);
         if (!out || !out.write(reinterpret_cast<const char*>(buf.data()), std::streamsize(buf.size())))
         {
-            err = "cannot write " + dest.string();
+            err = "cannot write " + HostPaths::Utf8(dest);
             return false;
         }
 

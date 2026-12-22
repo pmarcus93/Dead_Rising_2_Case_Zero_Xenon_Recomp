@@ -30,10 +30,12 @@ console); none block progress.
 ## Quick start
 
 1. Run the game — `cz_runtime.exe` on Windows, `./cz_runtime` on Linux. The
-   **launcher** opens: pick your display mode, resolution and
-   other settings, and **drag your XBLA package file onto the window** to install the
-   game (putting it in `assets/package/` by hand works too).
-2. Press PLAY.
+   **launcher** opens. Press Enter on **INSTALL THE GAME** to browse for your XBLA package
+   file, or drag it (or a folder it is in) onto the window. Putting it in `assets/package/`
+   by hand works too.
+2. Pick your settings and press PLAY. The arrow keys (or D-pad) reach everything: left and
+   right on the tabs switch section, down goes to its settings. Q and E (LB and RB) switch
+   section from anywhere, R (Y) puts a row back to its default, and the mouse works too.
 3. The first run sets everything up, once, with progress shown as it goes:
    * unpacks the package (825 MB in, ~832 MB out),
    * prepares the game's shaders from its own disc data (1,367 of them, ~10 s),
@@ -44,7 +46,7 @@ console); none block progress.
      background; the log says `first-sight translation` when it happens).
 4. Subsequent launches skip all of that and start straight into the game.
 
-Settings (resolution, display mode, shadows) are in the in-game settings menu. Your
+The launcher's settings are also in the in-game settings menu, on the same three tabs. Your
 save games and settings live **outside this folder**, so reinstalling or deleting the
 game can never touch them:
 

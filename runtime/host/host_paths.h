@@ -58,6 +58,10 @@ const std::filesystem::path& ShippedDir();
 // The installation root, resolved as above. Cached; the first call decides.
 const std::filesystem::path& Root();
 
+// A path as UTF-8 text, for a message box or a line of the log. path::string() is in the
+// ANSI code page on Windows, so a folder named after a player called João came out garbled.
+std::string Utf8(const std::filesystem::path& p);
+
 // How Root() was decided — "CZ_ROOT", "appimage", "assets-walk" or "exe-dir". For the log line and
 // for anything that wants to refuse when the root was merely guessed.
 const char* RootSource();

@@ -4375,17 +4375,31 @@ CZ_RUMBLE_TEST=1   the POSITIVE CONTROL: one pulse, both motors at 32768 for 500
                    guest — the title's own DISABLE VIBRATION option (F4 debug menu) first
 ```
 
-CZ_LAUNCHER_PAD_TEST=IN,IN,...  **the launcher pad's positive control (part 108).** A
-                   comma list of synthetic pad inputs — `UP DOWN LEFT RIGHT A B START`
-                   and `LSUP LSDOWN LSLEFT LSRIGHT` for the left stick — pushed as real
-                   SDL controller events, one per loop turn, each followed by a
-                   `[padtest]   row N LABEL = VALUE` line. It exists because the machine
-                   that most needs pad support (a Steam Deck in Game Mode) is the one
-                   machine this project does not own, and a menu nobody can press a
-                   button on is a menu nobody can prove works. It drives the SAME event
-                   cases a physical pad delivers, so a wrong mapping here is wrong on a
-                   Deck. Settings are only SAVED when the run reaches PLAY, so a test
-                   ending in `B` leaves cz_settings.txt untouched.
+```
+CZ_LAUNCHER_PAD_TEST=IN,IN,...  **the launcher's positive control (part 108; the mouse
+                   and the install since 2026-12-22).** A comma list of inputs, pushed as
+                   real SDL events, one per loop turn:
+                     UP DOWN LEFT RIGHT A B X Y LB RB START   pad buttons
+                     LSUP LSDOWN LSLEFT LSRIGHT               the left stick
+                     MOVE:x:y  CLICK:x:y  WHEEL:n             the mouse, in the layout's
+                                                              720x530 pixels
+                     DROP:path                                a dropped file or folder
+                   Each is followed by a `[padtest]   BOX tab T row N name = VALUE` line
+                   when that changed; BOX is PLAY, INSTALL or PROBLEM, and row -1 is the
+                   tabs, where the menu opens. It exists because the
+                   machine that most needs pad support (a Steam Deck in Game Mode) is the one
+                   machine this project does not own, and a menu nobody can press a button on
+                   is a menu nobody can prove works. It drives the SAME event cases a
+                   physical device delivers, so a wrong mapping here is wrong on a Deck.
+                   Every step is SAVED as it is made, so point CZ_SETTINGS_FILE at a scratch
+                   file. (This entry used to say a run ending in `B` left cz_settings.txt
+                   untouched. The setters have always saved.) An install test also wants
+                   CZ_ROOT and CZ_SAVE_DIR on an empty folder. End with `B,B` (a pad's
+                   first B only asks), or the launcher waits for a person.
+```
+
+The menu's rows, stepping and layout have their own checks, which need no window:
+`settings_menu_test` and `package_install_test` (`settings-menu.md`).
 
 ## Co-op (the `xlive-integration` branch; `docs/coop-plan.md`)
 

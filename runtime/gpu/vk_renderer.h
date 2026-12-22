@@ -110,6 +110,11 @@ void VkRenderer_RequestRenderScale(uint32_t scale);
 // as the scale form applies. Callable from any thread.
 void VkRenderer_RequestInternalRes(uint32_t w, uint32_t h);
 
+// The internal resolution this run renders at, or is about to at the next frame boundary.
+// 0x0 before the renderer has decided one: asking never decides it. The settings menu
+// compares its row against this, so a row cannot claim a size that is not running.
+void VkRenderer_RunningInternalRes(uint32_t* w, uint32_t* h);
+
 // RT stage 2 (part 64): true when the device was created with ray query (probe
 // passed and CZ_VK_RT did not veto). The settings panel's RT SHADOWS row consults
 // it to show UNSUPPORTED and refuse to move — a row that pretends is the gamma
@@ -119,9 +124,6 @@ bool VkRenderer_RtAvailable();
 // supporting GPU, MoltenVK's Metal interop). The settings panel shows its METALFX
 // UPSCALING row only then. False before init and on every other platform.
 bool VkRenderer_MetalFxAvailable();
-// 0 = RT is offered, 1 = the device has no ray query, 2 = it has ray query but the
-// route (b) shader variant cache (assets/shader_spv_rt) is missing or unpatched.
-int VkRenderer_RtUnavailableReason();
 
 // The wide-mode horizontal factor k = (9*W)/(16*H) of the internal resolution
 // (1.0 at 16:9). Exported for the game-side fov substitution (cpu/camera_fov.cpp,

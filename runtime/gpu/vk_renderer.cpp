@@ -2013,12 +2013,17 @@ void InternalRes(uint32_t& w, uint32_t& h)
         // must not strand an impossible size on another. Env arms are deliberately
         // not clamped (measurement wins); unknown display (headless) clamps nothing.
         uint32_t dw = 0, dh = 0;
-        if (Host_DisplaySize(&dw, &dh) && (bw > dw || bh > dh))
+        // To the largest size that fits, not to 1280x720: a 4K setting carried to a
+        // 1080p screen should be 1080p, and it used to become 720p without a word on
+        // screen.
+        if (Host_DisplaySize(&dw, &dh))
         {
-            fprintf(stderr, "[vk] %ux%u from cz_settings.txt is larger than the "
-                            "%ux%u display — clamped to 1280x720\n", bw, bh, dw, dh);
-            bw = 1280;
-            bh = 720;
+            const uint32_t sw = bw, sh = bh;
+            Settings_FitInternalRes(bw, bh, dw, dh);
+            if (bw != sw || bh != sh)
+                fprintf(stderr, "[vk] %ux%u from cz_settings.txt is larger than the "
+                                "%ux%u display — using %ux%u, the largest that fits\n",
+                        sw, sh, dw, dh, bw, bh);
         }
         if (bw != 1280 || bh != 720)
             fprintf(stderr, "[vk] internal resolution %ux%u from cz_settings.txt\n",
@@ -18157,12 +18162,12 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
             oh && baseW && baseH)
         {
             const size_t bytes = size_t(ow) * oh * 4;
-            const double sc = double(R->swap.height) / double(baseH);
+            const HostOverlayMap at = Host_OverlayMap(R->swap.width, R->swap.height, baseW, baseH);
+            const double sc = at.scale;
             // Centered horizontally when the window is wider than the panel's 16:9
             // logical frame (a 21:9 window, part 60): the height ratio alone would
             // park a "centered" panel left of the window's center.
-            const double offX =
-                std::max(0.0, (double(R->swap.width) - double(baseW) * sc) / 2.0);
+            const double offX = at.offX;
             const int32_t dx0 = int32_t(std::max(0.0, offX + ox * sc));
             const int32_t dy0 = int32_t(std::max(0.0, oy * sc));
             const int32_t dx1 =
@@ -31749,21 +31754,6 @@ bool VkRenderer_RtAvailable()
            (R->rtVariants || !rtshadow::RouteB());
 }
 
-// Why the ladder stops, for the panel footer: 0 = it does not, 1 = no ray query,
-// 2 = ray query but no shader variants, 3 = PARKED (part 71). The order matters: park
-// first, because on a machine that can run RT perfectly well the honest answer is "we
-// turned it off", not "your device cannot".
-int VkRenderer_RtUnavailableReason()
-{
-    if (!rtshadow::MenuOffersRt())
-        return 3;
-    if (!R || !R->rtEnabled)
-        return 1;
-    if (!R->rtVariants && rtshadow::RouteB())
-        return 2;
-    return 0;
-}
-
 bool VkRenderer_Active() { return g_active; }
 
 // D.4's enqueue seam, called by pm4.cpp's BindShader once per distinct hash per run
@@ -36382,6 +36372,13 @@ void VkRenderer_RequestInternalRes(uint32_t w, uint32_t h)
 {
     if (w && h)
         g_resWHPending.store((uint64_t(w) << 32) | h, std::memory_order_release);
+}
+
+void VkRenderer_RunningInternalRes(uint32_t* w, uint32_t* h)
+{
+    const uint64_t next = g_resWHPending.load(std::memory_order_acquire);
+    *w = next ? uint32_t(next >> 32) : g_internalW.load(std::memory_order_relaxed);
+    *h = next ? uint32_t(next) : g_internalH.load(std::memory_order_relaxed);
 }
 
 namespace

@@ -2,12 +2,13 @@
 // env-wins rule its consumers enforce.
 
 #include "settings.h"
+#include "settings_menu.h"
 #include "ui_strings.h"
-#include "../gpu/vk_renderer.h"
-#include "window.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 
@@ -94,6 +95,8 @@ bool ValidFpsCap(long v)
 std::mutex g_mutex;
 State g_state;
 std::string g_path;
+int g_bootLanguage = 1;          // see Settings_BootLanguage
+bool g_bootSkipIntroLogos = false;
 
 // -1 = nothing pending. Written by Settings_SetDisplayMode from whichever guest
 // thread runs the menu verb, consumed by the window thread's loop.
@@ -146,6 +149,8 @@ void SaveLocked()
 
 } // namespace
 
+static void LoadLocked(const std::string& path);
+
 void Settings_Load(const std::string& path)
 {
     // CZ_TEST_PANEL=1 — open the settings panel immediately, headlessly: the
@@ -154,6 +159,13 @@ void Settings_Load(const std::string& path)
     if (getenv("CZ_TEST_PANEL"))
         Settings_SetOverlayVisible(true);
     std::lock_guard<std::mutex> lock(g_mutex);
+    LoadLocked(path);
+    g_bootLanguage = g_state.language;
+    g_bootSkipIntroLogos = g_state.skipIntroLogos;
+}
+
+static void LoadLocked(const std::string& path)
+{
     // CZ_SETTINGS_FILE=path — read AND write this file instead of the player's. A
     // measurement arm: A/B runs need fixed settings (VSync, MSAA, detail), and
     // editing the player's own file for them and restoring it after is how a
@@ -492,6 +504,29 @@ bool Settings_ValidInternalRes(uint32_t w, uint32_t h)
            uint64_t(w) * 10 >= uint64_t(h) * 16;
 }
 
+void Settings_FitInternalRes(uint32_t& w, uint32_t& h, uint32_t screenW, uint32_t screenH)
+{
+    if (!screenW || !screenH || (w <= screenW && h <= screenH))
+        return;
+    w = 1280;
+    h = 720;
+    if (Settings_ValidInternalRes(screenW, screenH))
+    {
+        w = screenW;
+        h = screenH;
+        return;
+    }
+    for (int i = 0; i < kStandardResCount; ++i)
+    {
+        const uint32_t sw = kStandardRes[i][0], sh = kStandardRes[i][1];
+        if (sw <= screenW && sh <= screenH && uint64_t(sw) * sh > uint64_t(w) * h)
+        {
+            w = sw;
+            h = sh;
+        }
+    }
+}
+
 void Settings_InternalRes(uint32_t& w, uint32_t& h)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -587,9 +622,24 @@ const char* Settings_MetalFxModeName(int mode)
     return mode > 0 ? "ON" : "OFF";
 }
 
-int Settings_OverlayRowCount()
+CzSettingsDefaults Settings_Defaults()
 {
-    return VkRenderer_MetalFxAvailable() ? 13 : 12;
+    const State d;
+    return { d.displayMode, d.resW, d.resH, d.vsync, d.shadowTier, d.msaa, d.fpsCap, d.fov,
+             d.exposureX10, d.crowdLodX10, d.worldLodX10, d.shadowBiasX100, d.metalfx,
+             d.mouseSens, d.language, d.skipIntroLogos };
+}
+
+int Settings_BootLanguage()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_bootLanguage;
+}
+
+bool Settings_BootSkipIntroLogos()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_bootSkipIntroLogos;
 }
 
 void Settings_SetMetalFxMode(int mode)
@@ -654,9 +704,6 @@ int Settings_ConsumePendingDisplayMode()
 namespace
 {
 std::atomic<bool> g_overlayVisible{ false };
-std::atomic<int> g_overlaySelection{ 0 };
-// One word so a torn W/H pair cannot exist between the pump and the drawer.
-std::atomic<uint64_t> g_pendingRes{ 0 };
 }
 
 bool Settings_OverlayVisible()
@@ -666,36 +713,11 @@ bool Settings_OverlayVisible()
 
 void Settings_SetOverlayVisible(bool on)
 {
-    g_overlayVisible.store(on, std::memory_order_release);
-    if (on)
-        g_overlaySelection.store(0, std::memory_order_release);
     // Opening OR closing the panel discards an unapplied resolution — the row must
     // never come up showing a stale pending from a previous visit, and leaving
-    // without X means "keep what I have" (part 91, the operator's apply-button spec).
-    g_pendingRes.store(0, std::memory_order_release);
-}
-
-void Settings_PendingInternalRes(uint32_t& w, uint32_t& h)
-{
-    const uint64_t v = g_pendingRes.load(std::memory_order_acquire);
-    w = uint32_t(v >> 32);
-    h = uint32_t(v);
-}
-
-void Settings_SetPendingInternalRes(uint32_t w, uint32_t h)
-{
-    g_pendingRes.store(w && h ? (uint64_t(w) << 32) | h : 0,
-                       std::memory_order_release);
-}
-
-int Settings_OverlaySelection()
-{
-    return g_overlaySelection.load(std::memory_order_acquire);
-}
-
-void Settings_SetOverlaySelection(int row)
-{
-    g_overlaySelection.store(row, std::memory_order_release);
+    // without applying means "keep what I have" (part 91, the operator's spec).
+    SettingsMenu::ResetPanel();
+    g_overlayVisible.store(on, std::memory_order_release);
 }
 
 int Settings_CrowdLodX10()

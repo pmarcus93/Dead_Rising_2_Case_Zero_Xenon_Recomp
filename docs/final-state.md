@@ -46,6 +46,11 @@ What changed since v1.1.3:
   first, else `VK_GOOGLE_display_timing`; a cap that does not divide the refresh rate
   (60 fps on 75 or 144 Hz) gets a fixed cadence instead of standing down. Measured on
   Windows only; macOS, Linux and a 75 Hz display are owed.
+- **Launcher and settings panel, all platforms** (`settings-menu.md`): one list of rows in
+  three tabs for both, the mouse in the panel, an install from a file window or a dropped
+  folder, the launcher at the display's scale on Windows, and a message box when the game
+  cannot start. EXPOSURE became BRIGHTNESS. Seen on Windows only; macOS, Linux and the Deck
+  are owed.
 - **Windows build:** XenonRecomp must be configured with the DLL C runtime
   (`windows-build-setup.md`).
 - **Docs:** 163 superseded hand-offs and executed plans moved to `docs/archive/`;

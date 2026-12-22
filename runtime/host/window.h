@@ -33,6 +33,8 @@
 #include <string>
 #include <vector>
 
+#include "settings_menu.h"
+
 // Bring up the window, the renderer and the game-controller subsystem.
 //
 // Returns false when the runtime is deliberately headless (CZ_NO_WINDOW=1) or when
@@ -69,7 +71,15 @@ void Host_ProgressEnd();
 // double-click gets it while every dev recipe stays exactly as it was. Headless,
 // CZ_NO_WINDOW or a failed SDL init return true immediately: the launcher must
 // never be able to take a gate run hostage.
-bool Host_RunLauncher();
+// `xexPath` is what PLAY would boot: PLAY only starts the game when that file is there, or
+// when it is the default location and a package is waiting to be unpacked into it.
+bool Host_RunLauncher(const std::string& xexPath);
+
+// The game could not start after PLAY: say so in a message box and wait for it to be read.
+// A player who double-clicked an icon has no console, and until 2026-12-22 the launcher
+// closed and nothing else happened. Silent where the launcher itself would not open (no
+// window wanted, no real display), so a gate run never waits for a click.
+void Host_ShowBootFailure(const std::string& why);
 
 // True once Host_WindowInit has succeeded. The input path asks this rather than
 // assuming, because "no window" and "window with nothing pressed" are different
@@ -121,6 +131,20 @@ void Host_RequestQuit(const char* why);
 // Inline and header-only on purpose: it is called once per presented frame from
 // two modules and pure arithmetic, and 64-bit intermediates keep 5120x2880-scale
 // products out of overflow.
+// Where the overlays' logical canvas lands in a window: scaled by height, and centred when
+// the window is wider than the canvas. The renderer blits with it and the mouse is mapped
+// back through it, so a click lands on what is drawn.
+struct HostOverlayMap
+{
+    double scale, offX;
+};
+inline HostOverlayMap Host_OverlayMap(double winW, double winH, double baseW, double baseH)
+{
+    const double scale = winH / baseH;
+    const double offX = (winW - baseW * scale) / 2.0;
+    return { scale, offX > 0.0 ? offX : 0.0 };
+}
+
 inline void Host_AspectFitRect(uint32_t srcW, uint32_t srcH, uint32_t dstW,
                                uint32_t dstH, int32_t& x, int32_t& y, uint32_t& w,
                                uint32_t& h)
@@ -294,11 +318,10 @@ void Host_ShowRendererFailure(const char* why);
 // every consumer treats that as "no clamp" rather than refusing.
 bool Host_DisplaySize(uint32_t* w, uint32_t* h);
 
-// The display's usable MODE LIST: distinct WxH pairs the display reports AND the
-// renderer can produce (Settings_ValidInternalRes), ascending, written as w,h pairs
-// into `wh` (2*maxPairs u32 capacity). Returns the pair count; 0 when headless or
-// not yet published — the caller falls back to a synthesized list.
-int Host_DisplayModeList(uint32_t* wh, int maxPairs);
+
+// What the in-game settings panel needs to know about the screen and this run
+// (host/settings_menu.h). Callable from any thread.
+SettingsMenu::Machine Host_PanelMachine();
 
 // The debug overlay, rasterised into an RGBA8 buffer for a caller that has no
 // SDL_Renderer — i.e. the Vulkan swapchain present path, which is the default since part

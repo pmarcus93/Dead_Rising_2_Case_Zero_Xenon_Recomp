@@ -163,18 +163,16 @@ bool Settings_ValidInternalRes(uint32_t w, uint32_t h);
 // and the display's size.
 extern const uint32_t kStandardRes[][2];
 extern const int kStandardResCount;
+// THE LARGEST RESOLUTION A SCREEN CAN SHOW, for a saved one that does not fit it. A
+// saved size that fits comes back unchanged; one that is too wide or too tall becomes the
+// screen's own size, or, when the renderer cannot produce that (a 4:3 or 5:4 screen), the
+// largest kStandardRes entry that fits. 1280x720 is the floor. An unknown screen (0x0)
+// changes nothing. The renderer runs this at boot and both menus show it, so what a row
+// says is what is running. The file is not rewritten: on the larger screen the saved
+// size comes back.
+void Settings_FitInternalRes(uint32_t& w, uint32_t& h, uint32_t screenW, uint32_t screenH);
 void Settings_InternalRes(uint32_t& w, uint32_t& h);
 void Settings_SetInternalRes(uint32_t w, uint32_t h);
-
-// THE PENDING RESOLUTION (part 91) — what the panel's Resolution row is SHOWING but
-// the player has not APPLIED yet. Stepping the row moves only this; the X press
-// persists it (Settings_SetInternalRes) and hands it to the renderer's live-apply
-// seam; leaving the panel discards it. 0,0 = nothing pending (the row shows the
-// persisted value). NOT saved to the file — it is UI state that happens to be
-// shared between the input pump (cpu/pc_options.cpp) and the drawer
-// (host/window.cpp), which is the same reason the overlay selection lives here.
-void Settings_PendingInternalRes(uint32_t& w, uint32_t& h);
-void Settings_SetPendingInternalRes(uint32_t w, uint32_t h);
 
 void Settings_SetDisplayMode(CzDisplayMode m);
 void Settings_SetRenderScale(uint32_t s);
@@ -226,12 +224,26 @@ int  Settings_ConsumePendingDisplayMode();
 // (input, focus, exit handshake) compiled out of the 360 XEX — so the menu the
 // operator asked for is drawn by the host over the game's own options hub and
 // driven from the pad seam. This state lives HERE because both sides need it:
-// window.cpp draws it, the guest-side input pump mutates it.
+// window.cpp draws it, the guest-side input pump mutates it. Where the player is in it (tab,
+// row, a resolution not applied yet) is SettingsMenu's (host/settings_menu.h).
 bool Settings_OverlayVisible();
 void Settings_SetOverlayVisible(bool on);
-int  Settings_OverlaySelection();          // 0..Settings_OverlayRowCount()-1
-// How many rows the panel has: twelve since SHADOW BIAS, thirteen where METALFX
-// UPSCALING is offered (VkRenderer_MetalFxAvailable). The one answer both the drawing
-// (window.cpp) and the cursor (pc_options.cpp) use, so the two cannot drift apart.
-int  Settings_OverlayRowCount();
-void Settings_SetOverlaySelection(int row);
+
+// WHAT A FRESH INSTALL HAS, for the menu's reset key and its "DEFAULT ..." line. Differs
+// on the Steam Deck build (settings.cpp's State).
+struct CzSettingsDefaults
+{
+    CzDisplayMode displayMode;
+    uint32_t resW, resH;
+    bool vsync;
+    int shadowTier, msaa, fpsCap, fov, exposureX10, crowdLodX10, worldLodX10,
+        shadowBiasX100, metalfx, mouseSens, language;
+    bool skipIntroLogos;
+};
+CzSettingsDefaults Settings_Defaults();
+
+// What the file said when it was last loaded, for the two settings the title reads once
+// while booting. A later change to either applies at the next launch, and the in-game
+// menu compares against these to say so.
+int  Settings_BootLanguage();
+bool Settings_BootSkipIntroLogos();

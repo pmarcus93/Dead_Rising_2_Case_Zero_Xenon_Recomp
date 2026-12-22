@@ -414,10 +414,15 @@ add_executable(cz_runtime
     gpu/d3d_draw.cpp                 # D3D pivot phase C; inert unless CZ_D3D_DRAW=1
     host/host_paths.cpp              # release A.1: every path anchored to the exe
     host/first_run.cpp               # release A.2: what is missing, where it goes
+    host/file_picker.cpp             # the launcher's Browse: the system's open-file window (macOS: file_picker_mac.mm)
+    host/package_install.cpp         # the launcher's install: find, check, copy, unpack
     host/stfs_extract.cpp            # release E (§2.3 step 2): the in-process unpack
     host/overlay_gen.cpp             # release-github §0: first-run overlay generation
     host/pacing_graph.cpp            # the F6 real-time frame pacing graph
     host/settings.cpp                # part 60: the PC options screen's persistent store
+    host/ui_font.cpp                 # the 5x7 glyphs every host-drawn screen shares
+    host/settings_menu.cpp           # one list of settings rows for the launcher and the in-game panel
+    host/settings_menu_draw.cpp      # its layout, as rectangles and clickable places
     host/ui_strings.cpp              # the launcher's and settings panel's strings in the subtitle language
     host/window.cpp                  # phase 3; compiles to stubs without CZ_HAVE_SDL
     host/png_icon.cpp                # the window icon from the player's own X_IMAGEID_GAME.PNG
@@ -558,9 +563,9 @@ target_link_libraries(cz_runtime PRIVATE Vulkan::Vulkan)
 # VK_EXT_metal_objects, so Linux and Windows builds never see it.
 if(APPLE)
     enable_language(OBJCXX)
-    target_sources(cz_runtime PRIVATE gpu/metalfx_upscaler.mm)
+    target_sources(cz_runtime PRIVATE gpu/metalfx_upscaler.mm host/file_picker_mac.mm)
     target_link_libraries(cz_runtime PRIVATE
-        "-framework Foundation" "-framework Metal" "-framework MetalFX")
+        "-framework Foundation" "-framework AppKit" "-framework Metal" "-framework MetalFX")
 endif()
 
 # ffmpeg (libavcodec) — the XMA2 decoder for guest audio, phase A/V. REQUIRED, for
@@ -650,7 +655,8 @@ if(WIN32)
     # synchronization — WaitOnAddress / WakeByAddressSingle (cpu/fence_wait.cpp, the
     #            Draw Thread's parked fence wait). Also reachable through onecore, but
     #            named here so a future link-line edit cannot drop it silently.
-    target_link_libraries(cz_runtime PRIVATE onecore dbghelp synchronization)
+    # ole32    — COM, for the open-file window (host/file_picker.cpp).
+    target_link_libraries(cz_runtime PRIVATE onecore dbghelp synchronization ole32)
 
     # The compiler-rt builtins. The recompiled image does 128-bit arithmetic (the guest's
     # multiply-high and divide lower to __int128), and clang-cl does NOT link its own
@@ -834,3 +840,18 @@ add_executable(refresh_caps_test
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/refresh_caps_test.cpp
     host/refresh_caps.cpp)
 target_include_directories(refresh_caps_test PRIVATE host)
+
+# THE SETTINGS MENU'S CHECK (tools/settings_menu_test.cpp): the rows, their stepping and
+# defaults, held keys, and every string laid out on every tab in all four languages of both
+# menus. Needs no window. Exit 1 = a prediction failed; `--dump DIR` writes the pictures.
+add_executable(settings_menu_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/settings_menu_test.cpp
+    host/settings_menu.cpp host/settings_menu_draw.cpp host/settings.cpp
+    host/ui_strings.cpp host/ui_font.cpp host/refresh_caps.cpp)
+target_include_directories(settings_menu_test PRIVATE host)
+
+# THE INSTALL'S CHECK (tools/package_install_test.cpp): which file is the game, and what an
+# interrupted copy leaves. Makes its own packages, so it needs no game data.
+add_executable(package_install_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/package_install_test.cpp host/package_install.cpp)
+target_include_directories(package_install_test PRIVATE host)
