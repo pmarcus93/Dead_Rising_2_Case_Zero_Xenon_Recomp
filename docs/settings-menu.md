@@ -115,11 +115,15 @@ and played for about 7,200 frames, with a clean exit and no error in the log.
 
 `CZ_LAUNCHER_PAD_TEST=DROP:path` cannot be used there with Homebrew's `sdl2-compat`
 (2.32.76): it crashes converting any pushed `SDL_DROPFILE`, in a ten-line program too. A
-real drop brings its path from SDL3 and should not hit this, but is still to be tried.
+real drop brings its path from SDL3 and does not hit this.
+
+INSTALL THE GAME's file window and a drop from Finder were then used by hand on master
+`adbdbed`, each into an empty folder: both package copies are byte-identical to the
+original, and all 256 unpacked files match an earlier unpack.
 
 ## Not tested
 
-The file window and a drop from Finder on **macOS**. On **Linux** nothing here has been
+On **Linux** nothing here has been
 run: the files without SDL compile with a cross compiler, `window.cpp` and `pc_options.cpp`
 have not been compiled. On Windows only 125% scale was measured. The **Steam Deck** build
 has no launcher, so it gets the panel only, also untested. The launcher was tried with one
