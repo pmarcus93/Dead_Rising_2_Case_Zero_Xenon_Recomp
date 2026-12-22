@@ -37,17 +37,20 @@ What keeping two lists had cost, all of it found by reading them side by side:
 
 `NOT APPLIED` (a resolution stepped in game and waiting for Enter), `NEXT LAUNCH` (saved,
 but the running game still uses the old value) and `LOCKED` (an environment variable or
-`cz_defaults.env` decides it, and the line below names which). A locked row shows the
-variable's value and refuses a step.
+`cz_defaults.env` decides it). A locked row refuses a step and shows no value: the line
+below gives the variable and what it is set to, because that is often in another unit
+(`CZ_VK_LUM_SCALE=5.0` is BRIGHTNESS 1).
 
 Ladders (field of view, brightness, detail) stop at their ends and repeat while held, after
 400 ms and then every 100 ms. Lists without an order (display mode, language, on/off) wrap
 and never repeat: a held key on DISPLAY MODE would flip the window ten times a second.
+Enter in the panel steps a row as the right arrow does, and stops where it stops. Up or
+down together with left or right only moves.
 
 ## Checking it without a window
 
 `settings_menu_test` drives every row and lays out every tab, in four languages, for keys
-and for a pad, in both frames: 2,432 pictures, each checked for text or boxes past their
+and for a pad, in both frames: 2,496 pictures, each checked for text or boxes past their
 edge and for characters the 5x7 font does not have. `--dump DIR` writes them as PPM files.
 It was run against four deliberate faults (a longer label, a wrong brightness step, a slower
 repeat, a click area moved 37 pixels) and each failed the prediction that covers it.
@@ -72,10 +75,15 @@ reads INSTALL THE GAME until there is one, and opens the system's file window
 (`host/file_picker.*`); a dropped file or folder works too. `host/package_install.*` accepts
 only this title (title ID `58410A8D` at 0x360, content type `000D0000` at 0x344 of the
 package header), copies under a `.part` name that is dropped when the copy is whole, and
-says in the box why anything was refused.
+says in the box why anything was refused. The same test decides whether a package waiting
+in `assets/package` counts as the game, for the launcher and for the boot.
 
 If the game still cannot start after PLAY, a message box says why
 (`Host_ShowBootFailure`). The console refusal is unchanged.
+
+Run by hand on Windows with the real package: PLAY with nothing installed; a `.wav`, another
+game's package and a folder dropped; the file window cancelled and used; PLAY with a package
+never unpacked, through to the title screen; a package cut short; a `default.xex` cut short.
 
 ## Not tested
 
