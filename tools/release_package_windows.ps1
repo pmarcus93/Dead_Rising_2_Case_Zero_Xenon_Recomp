@@ -198,6 +198,17 @@ New-Item -ItemType Directory -Force (Join-Path $Stage "kbm_chips") | Out-Null
 $chips | Copy-Item -Destination (Join-Path $Stage "kbm_chips")
 Write-Host ("    {0,-20}          26 key-cap prompt icons (our art)" -f "kbm_chips/")
 
+# The other pads' buttons (tools/gen_pad_icons.py), read by cpu/native_kbm.cpp. A missing
+# one would show as an Xbox button among the others, so all 18 of each or refuse.
+foreach ($layout in "playstation", "nintendo") {
+    $icons = @(Get-ChildItem (Join-Path $Root "tools\release\pad_chips\$layout") -Filter *.dxt -ErrorAction SilentlyContinue)
+    if ($icons.Count -ne 18) { Fail "tools\release\pad_chips\$layout has $($icons.Count) of 18 button icons" }
+    $to = Join-Path $Stage "pad_chips\$layout"
+    New-Item -ItemType Directory -Force $to | Out-Null
+    $icons | Copy-Item -Destination $to
+}
+Write-Host ("    {0,-20}          2 x 18 controller button icons (our art)" -f "pad_chips/")
+
 Copy-Item (Join-Path $Root "tools\extract_stfs.py") (Join-Path $Stage "tools")
 Copy-Item (Join-Path $Root "LICENSE") $Stage
 Copy-Item (Join-Path $Root "CHANGELOG.md") $Stage
