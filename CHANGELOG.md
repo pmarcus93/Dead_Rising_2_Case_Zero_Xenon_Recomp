@@ -76,6 +76,8 @@ macOS; Linux and Steam Deck downloads will follow once this version has been tes
 - The app always uses the graphics driver inside it, so drivers installed with Homebrew no
   longer stop it from starting.
 - Clicking the title bar no longer makes the window jump.
+- If the graphics cannot start, the message gives advice for a Mac instead of telling you to
+  update an AMD, Intel or NVIDIA driver.
 
 ### Fixed
 

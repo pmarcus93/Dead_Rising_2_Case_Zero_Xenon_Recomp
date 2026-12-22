@@ -2930,8 +2930,16 @@ void Host_ShowRendererFailure(const char* why)
         "blank.\n\n";
     msg += why ? std::string("What failed: ") + why + "\n\n"
                : std::string("What failed: see the [vk] lines in the log.\n\n");
+#if defined(__APPLE__)
+    // A Mac has no driver to download: Metal comes with macOS and MoltenVK is inside the
+    // app, so what is left is an older macOS or an app that lost some of its files.
+    msg += "This needs an Apple Silicon Mac with macOS 15 or later. If yours is, the app may "
+           "be damaged: download it again and replace the app, but keep your assets folder, "
+           "which holds the installed game.\n\n";
+#else
     msg += "The usual fix is the newest graphics driver from AMD, Intel or NVIDIA's own "
            "website (not Windows Update). On a laptop with two GPUs, update both.\n\n";
+#endif
     const std::string log = HostPaths::Utf8(LogFile::Path());
     if (!log.empty())
         msg += "Log: " + log + "\n";
