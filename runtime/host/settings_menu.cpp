@@ -319,11 +319,11 @@ bool CanStep(Row r, int dir, const Machine& m, const Cursor& c)
     return g.wraps || (dir > 0 ? v < g.hi : v > g.lo);
 }
 
-// True when the saved value changed. `wrap` starts an ordered row over at its far end,
-// which is what Enter does: it only goes one way, so it has to come round.
-bool Step(Row r, int dir, bool wrap, const Machine& m, Cursor& c)
+// True when the saved value changed. An ordered row stops at its ends, for Enter too: one
+// press at +30 must not make the field of view -10 (gotcha 377).
+bool Step(Row r, int dir, const Machine& m, Cursor& c)
 {
-    if (PinOf(r) || (!wrap && !CanStep(r, dir, m, c)))
+    if (!CanStep(r, dir, m, c))
         return false;
     if (r == Row::Resolution)
     {
@@ -332,15 +332,15 @@ bool Step(Row r, int dir, bool wrap, const Machine& m, Cursor& c)
     }
     if (r == Row::FrameCap)
     {
-        Settings_SetFpsCap(RefreshCaps::Step(Settings_FpsCap(), m.refreshNs, dir, wrap));
+        Settings_SetFpsCap(RefreshCaps::Step(Settings_FpsCap(), m.refreshNs, dir, false));
         return true;
     }
     const Range g = RangeOf(r, m);
     int v = Get(r, m) + dir * g.step;
     if (v > g.hi)
-        v = (g.wraps || wrap) ? g.lo : g.hi;
+        v = g.wraps ? g.lo : g.hi;
     if (v < g.lo)
-        v = (g.wraps || wrap) ? g.hi : g.lo;
+        v = g.wraps ? g.hi : g.lo;
     Set(r, v);
     return true;
 }
@@ -581,8 +581,8 @@ Outcome Press(uint32_t button, const Machine& m, Cursor& c)
     {
         case kUp:    c.row = (c.row + rows - 1) % rows; break;
         case kDown:  c.row = (c.row + 1) % rows; break;
-        case kLeft:  changed(Step(r, -1, false, m, c)); break;
-        case kRight: changed(Step(r, 1, false, m, c)); break;
+        case kLeft:  changed(Step(r, -1, m, c)); break;
+        case kRight: changed(Step(r, 1, m, c)); break;
         case kLB:
         case kRB:
             c.tab = Tab((int(c.tab) + (button == kRB ? 1 : tabs - 1)) % tabs);
@@ -599,7 +599,7 @@ Outcome Press(uint32_t button, const Machine& m, Cursor& c)
             if (!m.inGame)
                 out.primary = true;
             else if (!(r == Row::Resolution && apply()))
-                changed(Step(r, 1, true, m, c));
+                changed(Step(r, 1, m, c));
             break;
         default: break;
     }
@@ -612,6 +612,13 @@ bool Repeats(Row r, const Machine& m)
            (r != Row::Count && !RangeOf(r, m).wraps);
 }
 
+// Moving to another row and changing a value never happen in one press: a diagonal on a
+// D-pad would otherwise change every row the player is only passing.
+static uint32_t OneThing(uint32_t buttons)
+{
+    return buttons & (kUp | kDown) ? buttons & ~uint32_t(kLeft | kRight) : buttons;
+}
+
 uint32_t Repeater::Update(uint32_t held, uint64_t nowMs, bool leftRightRepeats)
 {
     const uint32_t edges = held & ~prev_;
@@ -622,7 +629,7 @@ uint32_t Repeater::Update(uint32_t held, uint64_t nowMs, bool leftRightRepeats)
             return 0;
         lastEdge_ = nowMs;
         next_ = nowMs + kDelayMs;
-        return edges;
+        return OneThing(edges);
     }
     uint32_t dirs = held & (kUp | kDown | kLeft | kRight);
     if (!leftRightRepeats)
@@ -631,7 +638,7 @@ uint32_t Repeater::Update(uint32_t held, uint64_t nowMs, bool leftRightRepeats)
         return 0;
     // From now rather than from the last one due, so a stall never pays out a burst.
     next_ = nowMs + kPeriodMs;
-    return dirs;
+    return OneThing(dirs);
 }
 
 void Repeater::Swallow()

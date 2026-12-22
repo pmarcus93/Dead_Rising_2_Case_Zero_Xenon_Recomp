@@ -197,8 +197,19 @@ static void Values()
     for (int i = 0; i < 20; ++i)
         Press(kLeft, m, c);
     Check(Saved("exposure_x10=50") && Value(Row::Brightness, m) == "1", "and at 1");
-    const Outcome o = Press(kY, m, c);
+    Outcome o = Press(kY, m, c);
     Check(o.changed == Row::Brightness && Saved("exposure_x10=25"), "reset puts back the default");
+
+    Load("fov=30\nworld_lod_x10=40\n");
+    const Machine panel = Screen(1920, 1080, true);
+    for (const Row r : { Row::FieldOfView, Row::WorldDetail })
+    {
+        c = At(r, panel);
+        const std::string top = Value(r, panel);
+        o = Press(kA, panel, c);
+        Check(o.changed == Row::Count && Value(r, panel) == top,
+              std::string(RowName(r)) + ": Enter at the top stays at " + top);
+    }
 
     Load("fps_cap=60\n");
     Check(Value(Row::FrameCap, m) == "48", "a cap saved as 60 reads 48 on 144 Hz");
@@ -312,7 +323,9 @@ static void Holding()
     Load("");
     Check(Hold(Row::DisplayMode, kRight, 2000) == 1, "DISPLAY MODE steps once however long it is held");
     Load("");
-    Check(Hold(Row::Shadows, kA, 2000) == 1, "Enter does not repeat");
+    Check(Hold(Row::FieldOfView, kA, 2000) == 1, "Enter does not repeat");
+    Load("");
+    Check(Hold(Row::Resolution, kDown | kRight, 2000) == 0, "a diagonal moves, and changes nothing");
 
     Repeater keys(50);
     keys.Swallow();
