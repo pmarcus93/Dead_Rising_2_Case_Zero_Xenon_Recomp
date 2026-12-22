@@ -5160,21 +5160,25 @@ CZ_DRAW_DELTA_CENSUS=1    `[drawdelta]` every 500,000 draws: the share whose sha
                           is not a saving: replaying the texture bindings of the draw before (56%
                           of draws, 0 wrong of 30.5 M) took 0.03-0.10 ms off the frame, and was
                           dropped. Never time a run with it on.
-CZ_PUMP_WAKE=1            stop the packet walk (`cz-pump`) sleeping through the two things a dry
-                          `cz-draw` waits for. Off by default, 2026-12-21. The idiom: a polling
+CZ_PUMP_WAKE=0            the control for a packet walk (`cz-pump`) that does not sleep through the
+                          two things a dry `cz-draw` waits for (=1). =1 is the default on Windows
+                          since 2026-12-21; elsewhere the default is 0, unmeasured. The idiom: a polling
                           loop's "nap 5 us, then retry" is a wait_for, and on Windows wait_for
                           rounds up to whole scheduler ticks, so 5-100 us is really 1.0-2.0 ms
                           (median ~1.4, timeBeginPeriod(1) in force). The two halves: the guest's
                           ring kick (`sub_828455C0`) ends the nap, and a walk held at the swap
                           queue's `[mirror+4]` wait, which only the vblank ISR this same thread
                           delivers can release, waits for exactly the next vblank (Windows only,
-                          a spin of at most one 1 ms period about once a frame with no cap).
+                          a spin over the last 2 ms at most; ordinary naps before that).
                           =2 is the kick half alone: it moves the lost time to the other wait.
                           Measured on Windows (i5-13420H, crowd, 1080p, CZ_PM4_TILE_ONCE=1, arms
                           alternating every 120 swaps in one run): frame mean -0.76 +/- 0.08 and
                           -0.75 +/- 0.07 ms over 35 and 36 paired blocks, p99 about -1.2; a
-                          constant arm read the same way gives -0.10 and +0.07. Not measured with
-                          vsync, a cap, or on battery; Linux and macOS not built.
+                          constant arm read the same way gives -0.10 and +0.07. With a 75 fps cap
+                          and vsync at 2560x1080, one run, 24 pairs: -2.51 +/- 0.34 ms. (A first
+                          version spun 5 ms there and was ~2 ms SLOWER: on a laptop at its power
+                          limit a spin is paid for by every other thread.) Not measured on
+                          battery; Linux and macOS not built.
                           =N (N >= 16) alternates N swaps on, N off, on in the even blocks.
 CZ_PUMP_NAP=1             the latency bound for the above, not a setting: the walk naps by spinning.
 CZ_PUMP_NAP_CENSUS=1      `[napcensus]` every 5 s: what the walk's naps wait for (ring drained /

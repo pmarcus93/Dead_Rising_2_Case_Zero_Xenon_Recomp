@@ -141,7 +141,16 @@ int WakeArm()
 {
     static const int arm = [] {
         const char* e = getenv("CZ_PUMP_WAKE");
-        const int v = e ? atoi(e) : 0;
+        // ON BY DEFAULT ON WINDOWS since 2026-12-21, the user's call; =0 is the control.
+        // Off elsewhere: the vblank half is Windows-only, and the kick half alone was a null.
+#if defined(_WIN32)
+        constexpr int kDefault = 1;
+#else
+        constexpr int kDefault = 0;
+#endif
+        const int v = e && *e ? atoi(e) : kDefault;
+        if (v == 0 && kDefault)
+            fprintf(stderr, "[split] CZ_PUMP_WAKE=0 — the walk naps by the clock (the control)\n");
         if (v >= 16)
             fprintf(stderr, "[split] CZ_PUMP_WAKE=%d — ALTERNATING: %d swaps on, %d off\n", v, v, v);
         else if (v)
@@ -808,22 +817,22 @@ void Nap(int us, int64_t vblankInNs)
     const auto kicked = [] { return g_kicks.load(std::memory_order_seq_cst) != g_kicksSeen; };
     const uint64_t napStart = NowNs();
 #if defined(_WIN32)
-    // Held for the vblank with D dry: wait for the deadline itself. At most the last
-    // 5 ms are spun, which with no cap (a 1 ms period) is the whole wait, about once a
-    // frame; a longer one sleeps first. Four in a row without the walk getting past the wait means the release
-    // is not the vblank's, and the ordinary nap takes over until it moves.
+    // Held for the vblank with D dry: wait for the deadline itself, by spinning, but only
+    // its last 2 ms. With no cap (a 1 ms period) that is the whole wait, about once a frame.
+    // Under a cap the period is long (6.67 ms at 75 fps), and ordinary naps, 1-2 ms each,
+    // carry the walk to within reach first. The first version spun up to 5 ms: on a laptop at
+    // its power limit that slowed every other thread, 52.7 -> 47.6 fps at the crowd under a
+    // 75 fps cap (one run a side). Four spins in a row without the walk getting past the wait
+    // mean the release is not the vblank's, and the ordinary nap takes over until it moves.
+    constexpr int64_t kSpinNs = 2000000;
     static uint32_t heldRow = 0;
     const bool heldForGuest = g_heldVa && !g_heldPos;
-    heldRow = heldForGuest ? heldRow + 1 : 0;
-    if (WakeArm() == 1 && heldForGuest && heldRow <= 4 &&
+    const bool inReach = vblankInNs <= kSpinNs;
+    heldRow = !heldForGuest ? 0 : inReach ? heldRow + 1 : heldRow;
+    if (WakeArm() == 1 && heldForGuest && inReach && heldRow <= 4 &&
         g_dIdleSince.load(std::memory_order_acquire))
     {
         const uint64_t due = napStart + uint64_t(std::max<int64_t>(vblankInNs, 0));
-        if (vblankInNs > 5000000)
-        {
-            std::unique_lock<std::mutex> lk(g_napMx);
-            g_napCv.wait_for(lk, std::chrono::nanoseconds(vblankInNs - 5000000), irqDue);
-        }
         while (NowNs() < due && !irqDue())
             for (int i = 0; i < 16; ++i)
                 SPLIT_PAUSE();
