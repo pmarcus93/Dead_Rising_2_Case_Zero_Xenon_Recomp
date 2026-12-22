@@ -2140,7 +2140,6 @@ bool Host_RunLauncher(const std::string& xexPath)
     };
     // A file or a folder, dropped or browsed to.
     auto install = [&](const std::filesystem::path& given) {
-        static const char* kWhere = "CONTENT / 58410A8D / 000D0000";
         drawProgress("", 0.0f);
         std::string detail;
         const auto result = PackageInstall::Install(given, HostPaths::Package(),
@@ -2163,13 +2162,13 @@ bool Host_RunLauncher(const std::string& xexPath)
                 SDL_free(e.drop.file);
             break;
         case PackageInstall::Problem::NotAPackage:
-            failed(UiStr::NotAPackage, UiText(UiStr::RightPackage), kWhere);
+            failed(UiStr::NotAPackage, UiText(UiStr::RightPackage), "");
             break;
         case PackageInstall::Problem::OtherGame:
-            failed(UiStr::OtherGame, UiText(UiStr::RightPackage), kWhere);
+            failed(UiStr::OtherGame, UiText(UiStr::RightPackage), "");
             break;
         case PackageInstall::Problem::NotInFolder:
-            failed(UiStr::NotInFolder, UiText(UiStr::RightPackage), kWhere);
+            failed(UiStr::NotInFolder, UiText(UiStr::RightPackage), "");
             break;
         case PackageInstall::Problem::CouldNotCopy:
             failed(UiStr::CouldNotCopy, detail, UiText(UiStr::InstallSize));
