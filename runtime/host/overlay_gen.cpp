@@ -1,6 +1,7 @@
 // See overlay_gen.h for why this exists. This file is a LINE-FOR-LINE port of the
-// four Python generators — tools/gen_pc_options.py, tools/gen_kbm_icons.py and,
-// since co-op, tools/patch_coop_outfit.py and tools/patch_coop_ending_bike.py — and
+// Python generators — tools/gen_pc_options.py, tools/gen_kbm_icons.py and,
+// since co-op, tools/patch_coop_outfit.py and tools/patch_coop_ending_bike.py, then
+// tools/patch_title_menu.py — and
 // its contract is BYTE IDENTITY with them, run in that order: same inputs, same
 // output files, same bytes. Where a choice looks arbitrary (an iteration order, a tie-break in the
 // Huffman package-merge, a %.5f) it is the Python's choice, kept so the identity
@@ -1321,8 +1322,8 @@ std::vector<std::string> StrBankNames(const fs::path& frontend)
 // single player these are inert bytes.
 //
 // Generators 5 to 7 also put a JOIN CO-OP GAME row on the main menu. No online
-// functionality is planned in this project, so generator 8 leaves the menu as the
-// game shipped it (docs/coop-plan.md, "The menu row, removed").
+// functionality is planned in this project, so generator 8 stopped, and generator 9 takes
+// the title's own LEADERBOARDS and ACHIEVEMENTS rows off as well (RewriteTitle below).
 
 // One entry of an archive: decode, transform, re-encode. Returns false when
 // the transform had nothing to do (the Python returns None).
@@ -1479,6 +1480,67 @@ void PatchOutfitsArchive(const fs::path& src, const fs::path& dst, bool missions
     VerifyRepack(dst, intended, "outfits.csv archive");
 }
 
+// title.txt: the layout's own row rhythm, top to bottom, and the slot after
+// the last — copied, not computed, so a diff reads as a one-slot shift.
+const char* kSlotY[] = {"0.47222", "0.54167", "0.59722", "0.65278", "0.70833",
+                        "0.76389", "0.81944", "0.87500"};
+
+// Line index of `key=` at depth 1 of the block (its own field, not a child's).
+size_t BlockField(const std::vector<std::string>& lines, size_t open, size_t close,
+                  const char* key)
+{
+    int depth = 0;
+    const std::string k = std::string(key) + "=";
+    for (size_t i = open; i <= close; ++i)
+    {
+        const std::string s = Strip(lines[i]);
+        if (s == "{")
+            ++depth;
+        else if (s == "}")
+            --depth;
+        else if (depth == 1 && StartsWith(s, k.c_str()))
+            return i;
+    }
+    Refuse(std::string("title.txt: no ") + key + "= at depth 1 in block at line " +
+           std::to_string(open));
+    return 0;
+}
+
+// title.txt (mainmenu.big) without the LEADERBOARDS and ACHIEVEMENTS rows:
+// tools/patch_title_menu.py is the reference and says why they go and why the title's code
+// does not miss them.
+void RewriteTitle(std::string& text)
+{
+    std::vector<std::string> lines = SplitLines(text);
+    auto block = [&](const char* name) {
+        const std::string header = std::string("cFEButton ") + name;
+        BlockSpan sp;
+        if (!FindBlock(lines, [&](const std::string& l) { return Strip(l) == header; }, 0, &sp))
+            Refuse("title.txt: no " + header + " row");
+        return sp;
+    };
+    auto field = [&](const char* name, const char* key, const std::string& from,
+                     const std::string& to) {
+        const BlockSpan sp = block(name);
+        std::string& line = lines[BlockField(lines, sp.open, sp.close, key)];
+        if (line != std::string(key) + "=" + from)
+            Refuse(std::string("title.txt: ") + name + ": " + line + " is not the shipped one");
+        line = std::string(key) + "=" + to;
+    };
+    field("StartPrologue", "onDown", "\"FOC:Leaderboard\"", "\"FOC:OptionsPrologue\"");
+    field("OptionsPrologue", "onUp", "\"FOC:Achievements\"", "\"FOC:StartPrologue\"");
+    const std::pair<const char*, int> shift[] = {
+        {"OptionsPrologue", 4}, {"TrialUnlock", 5}, {"ExitToArcade", 6}};
+    for (const auto& [name, slot] : shift)
+        field(name, "Y", kSlotY[slot], kSlotY[slot - 2]);
+    for (const char* name : {"Leaderboard", "Achievements"})
+    {
+        const BlockSpan row = block(name);
+        lines.erase(lines.begin() + row.header, lines.begin() + row.close + 1);
+    }
+    text = JoinLines(lines);
+}
+
 // --- layer 1: assets/game_patched (gen_pc_options.py main) -----------------
 
 void GeneratePatchedLayer(const Paths& p,
@@ -1513,6 +1575,19 @@ void GeneratePatchedLayer(const Paths& p,
     // Verify the repack: parse it back; every entry byte-identical to what we
     // intended, including the ones we did not touch.
     VerifyRepack(outFrontend / "fecmn.big", intended, "fecmn.big");
+
+    if (progress)
+        progress("PREPARING MENUS - MAIN MENU", 0.15f);
+
+    // mainmenu.big: no LEADERBOARDS or ACHIEVEMENTS row. Always from the package's copy, so a file an
+    // earlier generator wrote here (5 to 7 added a co-op row) is replaced, not edited.
+    {
+        BigArchive mm = ReadBig(frontend / "mainmenu.big");
+        RewriteEntry(mm, "title.txt", [](std::string& t) { RewriteTitle(t); return true; });
+        const BigArchive intendedMm = mm;
+        WriteBig(outFrontend / "mainmenu.big", mm, 4);
+        VerifyRepack(outFrontend / "mainmenu.big", intendedMm, "mainmenu.big");
+    }
 
     if (progress)
         progress("PREPARING MENUS - BOOT PRELOAD", 0.25f);
@@ -1580,16 +1655,6 @@ void GeneratePatchedLayer(const Paths& p,
         ++done;
     }
 
-    // Generators 5 to 7 wrote a mainmenu.big here. The VFS serves any file it finds in
-    // this layer, so one left behind would keep the old menu, and be read at the shipped
-    // file's size because its layout.bin record is no longer rewritten below.
-    {
-        std::error_code ec;
-        fs::remove(outFrontend / "mainmenu.big", ec);
-        if (ec)
-            Refuse("cannot remove the old mainmenu.big: " + ec.message());
-    }
-
     // layout.bin PINS EVERY FILE'S SIZE — 152-byte records, BE size at +132 — and
     // the loader reads by that size, not by asking the filesystem. Every file
     // this overlay replaces gets its record updated.
@@ -1597,6 +1662,7 @@ void GeneratePatchedLayer(const Paths& p,
         Bytes layout = ReadFileBytes(p.game / "layout.bin");
         std::vector<std::string> overridden = {"data/preload4.big",
                                                "data/frontend/fecmn.big",
+                                               "data/frontend/mainmenu.big",
                                                "data/datafile.big"};
         for (const std::string& f : banks)
             overridden.push_back("data/frontend/" + f);
@@ -1911,8 +1977,10 @@ void GenerateKbmLayer(const Paths& p,
 // art change (re-export tools/release/kbm_chips with gen_kbm_icons.py
 // --export-chips in the same commit): a shipped update must not keep serving a
 // player's stale banks (the gotcha-13 shape, on disk).
-constexpr int kGeneratorVersion = 8;   // 8: no JOIN CO-OP GAME row; mainmenu.big
-                                       //    and path_fe.txt are the shipped ones;
+constexpr int kGeneratorVersion = 9;   // 9: no LEADERBOARDS or ACHIEVEMENTS row on
+                                       //    the main menu;
+                                       // 8: no JOIN CO-OP GAME row; path_fe.txt is
+                                       //    the shipped one;
                                        // 7: missions.txt — the co-op partner's own
                                        //    motorcycle at the ending (CoopBike);
                                        // 6: x_button_ig/RTbutton_ig keep the
@@ -1955,6 +2023,7 @@ bool OutputsCurrent(const Paths& p)
         p.patched / "data" / "frontend" / "fecmn.big",
         p.patched / "data" / "preload4.big",
         p.patched / "data" / "datafile.big",
+        p.patched / "data" / "frontend" / "mainmenu.big",
         p.patched / "layout.bin",
         p.bootskip / "data" / "frontend" / "fecmn.big",
     };

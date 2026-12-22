@@ -4,7 +4,7 @@
 # with no operator and no second machine.
 #
 # RETIRED (2026-12-22): the main menu has no JOIN CO-OP GAME row any more (generator 8 of
-# runtime/host/overlay_gen.cpp), so the joiner's presses below land on LEADERBOARDS. To run
+# runtime/host/overlay_gen.cpp), so the joiner's presses below land on HELP & OPTIONS. To run
 # it again, apply tools/patch_coop_menu.py to the overlay first.
 #
 # WHY THIS EXISTS (2026-09-14). The operator reported that "join a friend" from

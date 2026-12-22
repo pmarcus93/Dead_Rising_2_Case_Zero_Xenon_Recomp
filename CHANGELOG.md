@@ -95,7 +95,9 @@ The first release of Case Zero Recomp Forward: everything since v1.1.3.
 - The Mac app needs macOS 15 or later.
 - The launcher, the first line of `cz_runtime.log` and `--diag` show the version.
 - There are no plans to implement online functionality in this project. Online co-op stays
-  with the original v1.1.3, and JOIN CO-OP GAME is gone from the main menu.
+  with the original v1.1.3, and JOIN CO-OP GAME and LEADERBOARDS are gone from the main menu.
+- ACHIEVEMENTS is gone from the main menu too. It opened a screen that only an Xbox 360 has,
+  so it did nothing here.
 - F9 bug reports are now for this project's GitHub issues.
 
 ## 1.1.3 and earlier

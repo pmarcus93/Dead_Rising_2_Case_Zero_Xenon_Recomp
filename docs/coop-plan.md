@@ -320,11 +320,11 @@ then *"push this to master and we'll do the release build"*.
 ### The menu row, removed (2026-12-22, overlay generator 8)
 
 No online functionality is planned in this project, so the row described next is gone:
-`mainmenu.big` is the shipped file again and `path_fe.txt` has no TitleScreen -> JoinGame
-edge. The generator also DELETES the `mainmenu.big` an earlier version wrote. The VFS serves
-whatever is in `assets/game_patched`, so not writing a file is not enough to stop serving it,
-and its `layout.bin` size record would have been the shipped file's. The co-op code and its
-other data edits are untouched. `LEADERBOARDS` is the title's own row and stays.
+`path_fe.txt` has no TitleScreen -> JoinGame edge, as shipped. Generator 9 then took off
+`LEADERBOARDS`, which is the title's own row and needs the same online service, and
+`ACHIEVEMENTS`, which asks for the console's own screen (`tools/patch_title_menu.py`). The co-op and leaderboard code, and the other co-op data
+edits, are untouched. If a later generator stops writing one of the overlay's files, it has
+to DELETE the old one: the VFS serves whatever is in `assets/game_patched`.
 
 ### JOIN CO-OP GAME on the main menu — data only (`tools/patch_coop_menu.py`)
 
