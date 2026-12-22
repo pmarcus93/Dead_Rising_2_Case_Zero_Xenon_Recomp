@@ -16,8 +16,8 @@ macOS; Linux and Steam Deck downloads will follow once this version has been tes
 ### Highlights
 
 - **Faster crowds.** On the Windows laptop, drawing the scene once instead of twice took a
-  crowd frame from 16.6 to 12.8 ms. On the Mac, the first two changes took one from about
-  12 to about 8 ms.
+  crowd frame from 16.6 to 12.8 ms. On the Mac, preparing Metal
+  commands on another thread, and a third frame ahead, took one from about 12 to about 8 ms.
 - **Smoother motion.** Frames are timed to the screen's refresh, and the frame cap offers
   only rates your screen can show evenly.
 - **The freeze on Apple Silicon is fixed.**

@@ -26,8 +26,8 @@ v1.1.3.
 ## What is new since v1.1.3
 
 - **Faster crowds.** On a Windows laptop (i5-13420H, RTX 4050), drawing the scene once
-  instead of twice took a crowd frame from 16.6 to 12.8 ms. On an M4 Pro Mac, the first two
-  changes took one from about 12 to about 8 ms.
+  instead of twice took a crowd frame from 16.6 to 12.8 ms. On an M4 Pro Mac, preparing Metal
+  commands on another thread, and a third frame ahead, took one from about 12 to about 8 ms.
 - **Smoother motion.** Frames are timed to your screen's refresh, and the frame cap offers
   only rates your screen can show evenly. Press **F6** for a live graph.
 - **The freeze on Apple Silicon is fixed.**
