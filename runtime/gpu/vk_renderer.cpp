@@ -18137,12 +18137,12 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
             oh && baseW && baseH)
         {
             const size_t bytes = size_t(ow) * oh * 4;
-            const double sc = double(R->swap.height) / double(baseH);
+            const HostOverlayMap at = Host_OverlayMap(R->swap.width, R->swap.height, baseW, baseH);
+            const double sc = at.scale;
             // Centered horizontally when the window is wider than the panel's 16:9
             // logical frame (a 21:9 window, part 60): the height ratio alone would
             // park a "centered" panel left of the window's center.
-            const double offX =
-                std::max(0.0, (double(R->swap.width) - double(baseW) * sc) / 2.0);
+            const double offX = at.offX;
             const int32_t dx0 = int32_t(std::max(0.0, offX + ox * sc));
             const int32_t dy0 = int32_t(std::max(0.0, oy * sc));
             const int32_t dx1 =

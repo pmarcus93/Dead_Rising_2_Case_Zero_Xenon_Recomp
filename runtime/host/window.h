@@ -125,6 +125,20 @@ void Host_RequestQuit(const char* why);
 // Inline and header-only on purpose: it is called once per presented frame from
 // two modules and pure arithmetic, and 64-bit intermediates keep 5120x2880-scale
 // products out of overflow.
+// Where the overlays' logical canvas lands in a window: scaled by height, and centred when
+// the window is wider than the canvas. The renderer blits with it and the mouse is mapped
+// back through it, so a click lands on what is drawn.
+struct HostOverlayMap
+{
+    double scale, offX;
+};
+inline HostOverlayMap Host_OverlayMap(double winW, double winH, double baseW, double baseH)
+{
+    const double scale = winH / baseH;
+    const double offX = (winW - baseW * scale) / 2.0;
+    return { scale, offX > 0.0 ? offX : 0.0 };
+}
+
 inline void Host_AspectFitRect(uint32_t srcW, uint32_t srcH, uint32_t dstW,
                                uint32_t dstH, int32_t& x, int32_t& y, uint32_t& w,
                                uint32_t& h)

@@ -2987,6 +2987,30 @@ void Host_RequestQuit(const char* why)
     g_quitReason.store(why, std::memory_order_release);
 }
 
+// THE MOUSE IN THE SETTINGS PANEL. The pointer is free while the panel is up (the capture
+// below lets go of it), and until 2026-12-22 it did nothing there: motion and clicks went
+// to the game underneath. What is under it comes from the panel's own layout, and the
+// press is queued for the guest-side pump (cpu/pc_options.cpp), which stays the only one
+// that changes a setting while the game runs.
+static void PanelPointer(int mx, int my, SettingsMenu::PanelInput::Kind kind, int notches)
+{
+    int ww = 0, wh = 0;
+    SDL_GetWindowSize(g_window, &ww, &wh);
+    if (ww <= 0 || wh <= 0)
+        return;
+    // The swapchain overlay's canvas is 1280x720 (Host_DebugOverlayRender); the readback
+    // arm draws the panel straight onto the renderer's output.
+    int cw = 1280, ch = 720;
+    if (!g_wantVulkanSwapchain && g_renderer)
+        SDL_GetRendererOutputSize(g_renderer, &cw, &ch);
+    const HostOverlayMap at = Host_OverlayMap(ww, wh, cw, ch);
+    const SettingsMenu::Picture p =
+        SettingsMenu::DrawPanel(Host_PanelMachine(), SettingsMenu::PanelCursor(), cw, ch);
+    SettingsMenu::PanelInput in{ kind, {}, notches };
+    if (SettingsMenu::Hit(p, int((mx - at.offX) / at.scale), int(my / at.scale), in.action))
+        SettingsMenu::QueuePanelInput(in);
+}
+
 void Host_WindowRun()
 {
     if (!g_active)
@@ -3007,6 +3031,8 @@ void Host_WindowRun()
         // SDL_StopTextInput at start-up, and why, are above).
         CwOverlay_SyncTextInput();
         SDL_Event e;
+        bool panelMoved = false;      // where the pointer went, looked up once per loop
+        int panelX = 0, panelY = 0;
         while (SDL_PollEvent(&e))
         {
             // The XenonLive overlay sees every event: its own toggle (Shift+Tab,
@@ -3044,6 +3070,13 @@ void Host_WindowRun()
                 case SDL_MOUSEMOTION:
                     if (CwOverlay_Open())
                         break;
+                    if (Settings_OverlayVisible())
+                    {
+                        panelMoved = true;
+                        panelX = e.motion.x;
+                        panelY = e.motion.y;
+                        break;
+                    }
                     // Relative deltas only — absolute positions mean nothing to a
                     // stick. Accumulated here, consumed (and zeroed) by the pad
                     // assembly below in this same loop iteration. The native path
@@ -3058,6 +3091,18 @@ void Host_WindowRun()
                 {
                     if (CwOverlay_Open())
                         break;
+                    if (Settings_OverlayVisible())
+                    {
+                        NativeKbm_MouseButtons(0);   // the game must not see this click
+                        if (e.type == SDL_MOUSEBUTTONDOWN &&
+                            e.button.button == SDL_BUTTON_LEFT)
+                        {
+                            NativeKbm_NoteDeviceInput(false);
+                            PanelPointer(e.button.x, e.button.y,
+                                         SettingsMenu::PanelInput::Click, 0);
+                        }
+                        break;
+                    }
                     // Level state for the native path's BUTTON_1/2/3 sources.
                     const uint32_t mb = SDL_GetMouseState(nullptr, nullptr);
                     uint32_t mask = 0;
@@ -3070,8 +3115,16 @@ void Host_WindowRun()
                     break;
                 }
                 case SDL_MOUSEWHEEL:
-                    if (e.wheel.y != 0 && !CwOverlay_Open())
-                        NativeKbm_MouseWheel(e.wheel.y);
+                    if (e.wheel.y == 0 || CwOverlay_Open())
+                        break;
+                    if (Settings_OverlayVisible())
+                    {
+                        int mx = 0, my = 0;
+                        SDL_GetMouseState(&mx, &my);
+                        PanelPointer(mx, my, SettingsMenu::PanelInput::WheelNotch, e.wheel.y);
+                        break;
+                    }
+                    NativeKbm_MouseWheel(e.wheel.y);
                     break;
                 case SDL_KEYUP:
                     NativeKbmKeyEvent(e.key, false);
@@ -3117,6 +3170,9 @@ void Host_WindowRun()
                     break;
             }
         }
+
+        if (panelMoved && Settings_OverlayVisible())
+            PanelPointer(panelX, panelY, SettingsMenu::PanelInput::Hover, 0);
 
         // A display-mode change from the PC options screen (part 60). The verb runs on
         // a guest thread; the SDL calls have to happen HERE, on the window thread.
