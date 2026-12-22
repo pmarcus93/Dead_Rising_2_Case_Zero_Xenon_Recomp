@@ -53,14 +53,10 @@ bool IsXContentMagic(const std::string& m)
     return m == "LIVE" || m == "CON " || m == "PIRS";
 }
 
-// The package lives at assets/package/<titleid>/<contenttype>/<hash>, so this walks
-// rather than globs one level.
-//
-// `requireMagic` is the difference between the two questions this file asks. The CHECK
-// asks "is there a package" and must say no to a .wav. The MESSAGE asks "is there
-// anything big in there at all", so that a player who dropped in the wrong file is
-// told about that file by name instead of being told the directory is empty.
-bool FindPackage(fs::path* out, std::string* magicOut, bool requireMagic)
+// The first big file in there, whatever it is: for the message, so that a player who put
+// in the wrong file is told about that file by name instead of being told the folder is
+// empty. Whether there is a PACKAGE is FoundPackage's question.
+bool FindBigFile(fs::path* out, std::string* magicOut)
 {
     std::error_code ec;
     const fs::path root = HostPaths::Package();
@@ -72,16 +68,11 @@ bool FindPackage(fs::path* out, std::string* magicOut, bool requireMagic)
     {
         if (ec)
             break;
-        std::string magic;
-        if (!BigFileMagic(it->path(), &magic))
-            continue;
-        if (requireMagic && !IsXContentMagic(magic))
-            continue;
-        if (out)
+        if (BigFileMagic(it->path(), magicOut))
+        {
             *out = it->path();
-        if (magicOut)
-            *magicOut = magic;
-        return true;
+            return true;
+        }
     }
     return false;
 }
@@ -107,7 +98,15 @@ namespace FirstRun
 {
 bool FoundPackage(std::filesystem::path* out)
 {
-    return FindPackage(out, nullptr, /*requireMagic=*/true);
+    // The launcher's own test (host/package_install.h): this title's ID and the content
+    // type of a game. The first four bytes alone also took another game's package, or this
+    // one's title update, and the boot then unpacked it into assets/game.
+    fs::path found;
+    if (PackageInstall::Find(HostPaths::Package(), found) != PackageInstall::Problem::None)
+        return false;
+    if (out)
+        *out = found;
+    return true;
 }
 
 Status Check(const std::string& xexPath)
@@ -115,8 +114,7 @@ Status Check(const std::string& xexPath)
     std::error_code ec;
     const bool haveGame = std::filesystem::is_regular_file(xexPath, ec);
     if (!haveGame)
-        return FindPackage(nullptr, nullptr, /*requireMagic=*/true) ? Status::NoGame
-                                                                 : Status::NoPackage;
+        return FoundPackage(nullptr) ? Status::NoGame : Status::NoPackage;
     if (!ShaderCachePopulated())
         return Status::NoShaderCache;
     return Status::Ready;
@@ -146,21 +144,23 @@ std::string Explain(Status s, const std::string& xexPath)
             "\n"
             "  This build ships no game data and cannot supply it.\n";
         // Reachable, and t5 of the A.2 gate is what makes it so: a big file that is
-        // not an XContent container gets named, with the word that disqualified it.
+        // not this game's package gets named, with what disqualified it.
         std::string magic;
         std::filesystem::path found;
-        if (FindPackage(&found, &magic, /*requireMagic=*/false))
-            m += "\n  There IS a large file there, but it is not an Xbox 360 content\n"
-                 "  package — it begins \"" + magic + "\" where a package begins LIVE,\n"
-                 "  CON or PIRS:\n      " + found.string() + "\n";
+        if (FindBigFile(&found, &magic))
+            m += (IsXContentMagic(magic)
+                      ? "\n  There IS an Xbox 360 package there, but it is another game's, or\n"
+                        "  an update for this one:\n      "
+                      : "\n  There IS a large file there, but it is not an Xbox 360 content\n"
+                        "  package — it begins \"" + magic + "\" where a package begins LIVE,\n"
+                        "  CON or PIRS:\n      ") + found.string() + "\n";
         return m;
     }
 
     case Status::NoGame:
     {
         std::filesystem::path pkg;
-        std::string magic;
-        FindPackage(&pkg, &magic, /*requireMagic=*/true);
+        FoundPackage(&pkg);
         return "The package is there but has not been unpacked yet.\n"
                "\n"
                "  Missing: " + xexPath + "\n"
