@@ -1496,20 +1496,39 @@ uint32_t g_progLastDraw = 0;
 // read from the player's unpacked game (host/png_icon.h says why it is read and never
 // shipped). Applied to every window this module creates; a missing or refused file leaves
 // SDL's default in place. SDL copies the pixels, so the surface is freed at once.
-// THE SMALL WINDOWS' DRAWING SCALE. The launcher and the first-run progress window lay
-// themselves out in window POINTS (720x492, 640x200) and are created ALLOW_HIGHDPI, so on
-// a 2x display (every Retina Mac, and an external monitor in a HiDPI mode) their renderer
-// draws into twice as many pixels as that and everything came out at half size in the
-// top-left quarter, the rest of the window empty. Scale the renderer by pixels per point
-// so the layout fills the window and the bitmap font draws at full size, still sharp.
-static void MatchRendererToPoints(SDL_Window* win, SDL_Renderer* ren)
+// THE SMALL WINDOWS' DRAWING SCALE. The launcher and the first-run progress window are laid
+// out on a fixed canvas (720x530, 640x200) and drawn over the whole window, whatever its
+// size in pixels. Two things make that size differ from the canvas:
+//   * a high-DPI window on macOS has two pixels per point, so its renderer draws into twice
+//     the window's size;
+//   * on Windows this process is DPI-aware (DeclareDpiAwareness says why), so nothing
+//     enlarges its windows for it: at 150% the launcher opened two thirds the size of every
+//     other window, with 7-pixel letters. SmallWindowScale makes the window itself bigger.
+static void FitRendererToCanvas(SDL_Renderer* ren, int w, int h)
 {
-    int ww = 0, wh = 0, pw = 0, ph = 0;
-    SDL_GetWindowSize(win, &ww, &wh);
-    if (SDL_GetRendererOutputSize(ren, &pw, &ph) != 0 || ww <= 0 || wh <= 0)
-        return;
-    if (pw != ww || ph != wh)
-        SDL_RenderSetScale(ren, float(pw) / float(ww), float(ph) / float(wh));
+    int pw = 0, ph = 0;
+    if (SDL_GetRendererOutputSize(ren, &pw, &ph) == 0 && pw > 0 && ph > 0)
+        SDL_RenderSetScale(ren, float(pw) / float(w), float(ph) / float(h));
+}
+
+// How many times its canvas a small window should be on this display: Windows' own scale,
+// less if the window would not fit. Elsewhere the desktop does the enlarging (macOS), or
+// its answer cannot be relied on (X11 derives it from the monitor's claimed size): 1.
+static float SmallWindowScale(int display, int w, int h)
+{
+#if defined(_WIN32)
+    float dpi = 0.0f;
+    SDL_Rect room{};
+    if (SDL_GetDisplayDPI(display, nullptr, &dpi, nullptr) == 0 &&
+        SDL_GetDisplayUsableBounds(display, &room) == 0)
+        return std::max(1.0f, std::min({ dpi / 96.0f, float(room.w) * 0.95f / float(w),
+                                         float(room.h) * 0.9f / float(h) }));
+#else
+    (void)display;
+    (void)w;
+    (void)h;
+#endif
+    return 1.0f;
 }
 
 static void ApplyGameIcon(SDL_Window* win)
@@ -1688,6 +1707,8 @@ static int HostDisplay()
     return (g_hostDisplay >= 0 && g_hostDisplay < n) ? g_hostDisplay : 0;
 }
 
+constexpr int kProgressW = 640, kProgressH = 200;
+
 bool Host_ProgressBegin(const char* title)
 {
     if (getenv("CZ_NO_WINDOW"))
@@ -1702,16 +1723,18 @@ bool Host_ProgressBegin(const char* title)
                         "console lines only.\n", SDL_GetError());
         return false;
     }
+    const float scale = SmallWindowScale(HostDisplay(), kProgressW, kProgressH);
     g_progWindow = SDL_CreateWindow("Dead Rising 2: Case Zero",
                                     SDL_WINDOWPOS_CENTERED_DISPLAY(HostDisplay()),
                                     SDL_WINDOWPOS_CENTERED_DISPLAY(HostDisplay()),
-                                    640, 200, SDL_WINDOW_ALLOW_HIGHDPI);
+                                    int(kProgressW * scale), int(kProgressH * scale),
+                                    SDL_WINDOW_ALLOW_HIGHDPI);
     if (!g_progWindow)
         return false;
     ApplyGameIcon(g_progWindow);
     g_progRenderer = SDL_CreateRenderer(g_progWindow, -1, 0);
     if (g_progRenderer)
-        MatchRendererToPoints(g_progWindow, g_progRenderer);
+        FitRendererToCanvas(g_progRenderer, kProgressW, kProgressH);
     if (!g_progRenderer)
     {
         SDL_DestroyWindow(g_progWindow);
@@ -1761,7 +1784,7 @@ void Host_ProgressUpdate(const char* line, float fraction)
     text(24, 24, g_progTitle.c_str(), 3, 245, 235, 200);
     if (line && *line)
         text(24, 70, line, 2, 160, 160, 170);
-    const int barX = 24, barY = 120, barW = 640 - 48, barH = 22;
+    const int barX = 24, barY = 120, barW = kProgressW - 48, barH = 22;
     SDL_SetRenderDrawColor(g_progRenderer, 70, 70, 80, 255);
     SDL_Rect frame{barX, barY, barW, barH};
     SDL_RenderFillRect(g_progRenderer, &frame);
@@ -1801,7 +1824,8 @@ std::filesystem::path FromUtf8(const char* s)
 
 void PaintLauncher(SDL_Window* win, SDL_Renderer* ren, const SettingsMenu::Picture& p)
 {
-    MatchRendererToPoints(win, ren);   // follows a move between 1x and 2x displays
+    // Every time, because a move to another display changes it.
+    FitRendererToCanvas(ren, SettingsMenu::kLauncherW, SettingsMenu::kLauncherH);
     for (const SettingsMenu::Fill& f : p.fills)
     {
         SDL_SetRenderDrawColor(ren, f.r, f.g, f.b, f.a);
@@ -1958,10 +1982,13 @@ bool Host_RunLauncher(const std::string& xexPath)
             }
         }
     }
+    const float opened = SmallWindowScale(launchDisplay, SettingsMenu::kLauncherW,
+                                          SettingsMenu::kLauncherH);
     SDL_Window* win = SDL_CreateWindow("Dead Rising 2: Case Zero",
                                        SDL_WINDOWPOS_CENTERED_DISPLAY(launchDisplay),
                                        SDL_WINDOWPOS_CENTERED_DISPLAY(launchDisplay),
-                                       SettingsMenu::kLauncherW, SettingsMenu::kLauncherH,
+                                       int(SettingsMenu::kLauncherW * opened),
+                                       int(SettingsMenu::kLauncherH * opened),
                                        SDL_WINDOW_ALLOW_HIGHDPI);
     if (!win)
         return true;
@@ -1972,7 +1999,6 @@ bool Host_RunLauncher(const std::string& xexPath)
         SDL_DestroyWindow(win);
         return true;
     }
-    MatchRendererToPoints(win, ren);
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
 
     // THE PAD DRIVES THIS SCREEN TOO (part 108). Until now the launcher read six keys
@@ -2052,6 +2078,7 @@ bool Host_RunLauncher(const std::string& xexPath)
     bool pad = g_controller != nullptr;     // which buttons the hints name
     bool installed = gameReady();
     uint32_t looked = 0;                    // when the screen was last asked about
+    float lastScale = 0.0f;                 // and how big a window it wants
     std::string lastSaid;
     bool play = false, quit = false, browse = false;
 
@@ -2182,6 +2209,16 @@ bool Host_RunLauncher(const std::string& xexPath)
         {
             machine = LauncherMachine(win, ren, pad);
             installed = gameReady();
+            const float scale = SmallWindowScale(SDL_GetWindowDisplayIndex(win),
+                                                 SettingsMenu::kLauncherW,
+                                                 SettingsMenu::kLauncherH);
+            const int w = int(SettingsMenu::kLauncherW * scale);
+            const int h = int(SettingsMenu::kLauncherH * scale);
+            int ww = 0, wh = 0;
+            SDL_GetWindowSize(win, &ww, &wh);
+            if (scale != lastScale && (ww != w || wh != h))
+                SDL_SetWindowSize(win, w, h);
+            lastScale = scale;
             looked = ticks | 1;
         }
         machine.padPrompts = pad;
