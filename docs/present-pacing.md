@@ -259,3 +259,40 @@ machine cannot hold 144 fps in this scene at 1080p.
 Owed: a 75 Hz and a 59.94/119.88 Hz screen (only the arithmetic is checked for those);
 macOS and Linux exact-refresh sources in practice (the presentation engine's period should
 cover macOS); the 28.8 fps residual.
+
+## 8. A late frame under a cap (`CZ_CAP_LATE`, 2026-12-22)
+
+**The problem.** The cap is two guest vblanks, and the title releases a frame only on a
+vblank. So a cap is also a ladder: at 75 fps the steps are 6.67 ms, and a frame that needs
+14 ms is held to 20.
+
+**What did not work: a short vblank with the display doing the pacing.** At a cap equal to
+the refresh rate under FIFO the cap looks redundant, so the first version used OFF's 1 ms
+vblank there. The crowd got faster and the light scenes got uneven: over half their frames
+came under 10 ms apart and about a third over 20 (about 10, 10, 10, 30), at an unchanged
+75 fps average. FIFO evens out what is shown, not when the game runs its frames. Cap OFF
+with vsync on has the same unevenness, and still does. An average, or a crowd-only
+reading, does not show it.
+
+**What ships.** The vblank period stays. The title's swap scheduler (`sub_82841878`) wants
+each frame at `last due + 2`; when that tick has already passed, it queues the frame for the
+very next one. The queue is readable (`dev+0x418C`, head and tail at `+0x420C`/`+0x4210`),
+so a queued frame that waits for ONE more tick, at least a whole cap period after the last
+release, has that vblank delivered at once (`gpu/vd.cpp`, `CapLateArm`). Frames that are on
+time are untouched, and no release comes sooner than the cap allows.
+
+**Measured** (i5-13420H, RTX 4050 Laptop, 2560x1080, 74.99 Hz, vsync on, cap 75):
+
+| run | crowd mean | crowd p99 | light scenes under 10 ms | over 20.5 ms |
+|---|---|---|---|---|
+| `=0`, the control (one run) | 16.16 ms | 21.8 | 0.0% | 0.2% |
+| `=1` (one run) | 14.05 ms | 17.5 | 0.0% | 0.1% |
+| cap OFF (one run) | 13.90 ms | 31.3 | 54.2% | 29.0% |
+
+Separate runs drift with the laptop's clock, so the size of the gain is read from arms
+alternating every 120 frames in one run: mean -0.61 +/- 0.17 ms (lower in 28 of 33 pairs),
+p99 21.0 -> 17.3 ms (32 of 33). The prediction was -1.5 ms or more: the control arm was
+already near 75 fps in that run, so there was little left to gain in the mean. A 37.5 fps
+cap stayed even through light scenes and a minimise and restore (no crowd run).
+
+Owed: macOS and Linux, where the default is off; a crowd at 37.5 and 25; cap OFF under vsync.
