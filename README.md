@@ -9,27 +9,25 @@ This is not an emulator: the game's code was translated ahead of time with
 [XenosRecomp](https://github.com/hedge-dev/XenosRecomp), and runs on a purpose-built engine
 with a Vulkan renderer.
 
-**You need your own copy of the game.** No game data is in this repository or the downloads.
-This project is not affiliated with, or endorsed by, Capcom or Microsoft.
+**No game data is included**: you need your own copy. This project is not affiliated with, or
+endorsed by, Capcom or Microsoft.
 
 ## Where this comes from
 
-**[wivi514](https://github.com/wivi514) made this port.** The
-[original project](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp) took the
-game from an Xbox 360 package to a PC game you can finish, and released v1.0.0 to v1.1.3
-before ending in October 2026. Nearly everything you see on screen is that work. If it made
-your day, [sponsor wivi514](https://github.com/sponsors/wivi514).
+**[wivi514](https://github.com/wivi514) made this port**, and nearly everything you see on
+screen is their work. The
+[original project](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp) ended at
+v1.1.3 in October 2026. If it made your day, [sponsor wivi514](https://github.com/sponsors/wivi514).
 
-Case Zero Recomp Forward starts where it stopped, at v1.2.0: faster crowds, smoother frame
-pacing, a much better Mac version, a new launcher and settings menu, and fixes in the
-translated code. [CHANGELOG.md](CHANGELOG.md) has the full list, with measurements.
+Case Zero Recomp Forward continues from there: faster crowds, smoother frame pacing, a much
+better Mac version, a new launcher, and fixes in the translated code.
+[CHANGELOG.md](CHANGELOG.md) has the full list, with measurements.
 
 ## How to install
 
 You need:
 
-- **your own copy of the game**, as its Xbox 360 package: one file of about 825 MB with no
-  extension;
+- your copy of the game as its Xbox 360 package, one file of about 825 MB with no extension;
 - a GPU and driver with **Vulkan 1.3** (the Mac app brings its own);
 - about 2 GB of free space.
 
@@ -41,7 +39,7 @@ Get the file for your system from the [Releases](../../releases) page and unpack
 |---|---|
 | Windows 10 or later, x86-64 | `CaseZeroRecompForward-windows-x86_64.zip` |
 | Mac, M1 or newer, macOS 15 or later | `CaseZeroRecompForward-macos-arm64.zip` |
-| Linux and Steam Deck | not in v1.2.0: they will follow once tested. The [original v1.1.3](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp/releases) has both |
+| Linux and Steam Deck | to follow once tested; until then, the [original v1.1.3](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp/releases) |
 
 ### 2. Open it
 
@@ -61,55 +59,43 @@ then **Run anyway**: the program is not signed.
    the window.
 2. When it says **GAME INSTALLED**, choose **PLAY**.
 
-The first start unpacks the game and prepares it, with a progress bar. After that it goes
-straight in.
+The first start takes a little longer, while the game is unpacked and prepared.
 
-### Good to know
+### Saves and settings
 
-The **SUBTITLES** row (GAME tab) picks the game's language. The launcher and settings menu
-follow it in English, French, Italian and Spanish.
-
-**Saves and settings live outside the game folder**, so you can delete or replace it freely:
+They live outside the game folder, so you can delete or replace it freely:
 
 - Windows: `Saved Games\Dead Rising 2 Case Zero\`
 - Mac: `~/Library/Application Support/Dead Rising 2 Case Zero/`
 - Linux: `~/.local/share/Dead Rising 2 Case Zero/`
 
-**Coming from the original v1.1.3?** Your saves and settings are found by themselves. Move the
-`assets` folder from the old `CaseZeroRecomp` folder into the new one, replacing the one
-there, and you do not have to install the game again.
+**Coming from v1.1.3?** They carry over by themselves. To skip installing the game again, move
+the old folder's `assets` into the new one, replacing the one there.
 
 ## If something goes wrong
 
 The `README.md` in the download has a troubleshooting section. To report a bug, open an
-[issue](../../issues) and attach:
+[issue](../../issues) and attach `cz_runtime.log`, which is beside the `assets` folder. For a
+picture problem, press **F9** when you see it and attach those files too: the last
+`[bugreport]` line of the log says where they are.
 
-- `cz_runtime.log`, written on every run beside the `assets` folder;
-- for a picture problem, the files from **F9**, pressed when you see it. The last
-  `[bugreport]` line of the log says where they are.
-
-Known issues, none of which stop you playing:
+Known issues, none of which stop you playing ([full list](docs/open-items.md)):
 
 - Some highlights are dimmer than on the Xbox.
-- Some rooftop props and sign lettering pop in and out at a distance, and the large "LAS VEGAS
-  46" sign can show holes while the camera moves.
-- The watch screen and the slot machines have black bars at the sides on an ultrawide screen.
-
-`docs/open-items.md` has the full list.
+- Some rooftop props and signs pop in and out at a distance, and the "LAS VEGAS 46" sign can
+  show holes while the camera moves.
+- On an ultrawide screen, the watch and the slot machines have black bars at the sides.
 
 ## Features
 
 - The **whole game**, start to finish, with the Xbox 360's own audio.
-- **60 fps**, the game's own hidden mode, with 30 and higher caps as settings. The caps offered
-  are the ones your screen can show evenly, and **F6** shows a live graph.
+- **60 fps**, or any other cap your screen can show evenly. **F6** shows a live graph.
 - **Level cap raised to 50**, from the original 5, with all fifteen skills.
-- **The restored PC options screen**, dormant in the Xbox version: resolution from 720p to 5K,
-  display mode, VSync and shadow quality.
+- **PC settings**, in the launcher and in the game: resolution from 720p to 5K, display mode,
+  VSync, shadows, MSAA, field of view, and language.
 - **ZOMBIE DETAIL, WORLD DETAIL and SHADOW BIAS**, which show distant zombies, buildings and
   shadows from much further away than the Xbox did.
-- **MSAA** and an adjustable **field of view**.
-- **21:9 ultrawide.** Raise Field of View to at least **+10**, or the wider picture stretches
-  Chuck.
+- **21:9 ultrawide.** Set Field of View to at least **+10**, or Chuck looks stretched.
 - **MetalFX upscaling** and full Retina resolution on Macs.
 
 ## Controls
@@ -126,11 +112,9 @@ built-in map, so it needs the full list of `COMMAND_...` lines from
 
 ## Online play
 
-**There are no plans to implement online functionality in this project.** For online co-op,
-use wivi514's original v1.1.3 through the
-[XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher). JOIN CO-OP GAME,
-LEADERBOARDS and ACHIEVEMENTS are not on this version's main menu, because none of them could
-work here.
+**There are no plans to implement online functionality in this project**, so JOIN CO-OP GAME,
+LEADERBOARDS and ACHIEVEMENTS are not on the main menu. For online co-op, use the original
+v1.1.3 through the [XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher).
 
 ## Debug menu (optional)
 
@@ -154,10 +138,9 @@ turns it on for good.
 
 ## For speedrunners
 
-The game publishes its loading and cutscene state at a fixed address, so a load remover or
-autosplitter does not have to chase pointers. **[`docs/speedrunning.md`](docs/speedrunning.md)**
-is the complete interface. The layout is unchanged since v1.1.3, so a tool written for the
-original port works here.
+The game publishes its loading and cutscene state at a fixed address, for load removers and
+autosplitters: see [`docs/speedrunning.md`](docs/speedrunning.md). Tools written for v1.1.3
+work here.
 
 ## For developers and other porters
 
@@ -174,10 +157,8 @@ cmake --build runtime/build
 - `docs/windows-build-setup.md` and `docs/macos-build-setup.md`: each system's toolchain.
 - `docs/releasing.md`: how a release is made.
 - `docs/final-state.md`: the original project's hand-off, and what this one changed.
-
-The rest of `docs/` is written for someone porting a *different* Xbox 360 game with the same
-tools: findings, file formats, renderer and audio records, and how things were measured. Start
-with `docs/xenia-capture-analysis.md` and `docs/gotchas.md`.
+- `docs/xenia-capture-analysis.md` and `docs/gotchas.md`: where to start if you are porting a
+  *different* Xbox 360 game with the same tools.
 
 ## Credits and licensing
 
