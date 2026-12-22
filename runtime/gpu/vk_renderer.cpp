@@ -31729,21 +31729,6 @@ bool VkRenderer_RtAvailable()
            (R->rtVariants || !rtshadow::RouteB());
 }
 
-// Why the ladder stops, for the panel footer: 0 = it does not, 1 = no ray query,
-// 2 = ray query but no shader variants, 3 = PARKED (part 71). The order matters: park
-// first, because on a machine that can run RT perfectly well the honest answer is "we
-// turned it off", not "your device cannot".
-int VkRenderer_RtUnavailableReason()
-{
-    if (!rtshadow::MenuOffersRt())
-        return 3;
-    if (!R || !R->rtEnabled)
-        return 1;
-    if (!R->rtVariants && rtshadow::RouteB())
-        return 2;
-    return 0;
-}
-
 bool VkRenderer_Active() { return g_active; }
 
 // D.4's enqueue seam, called by pm4.cpp's BindShader once per distinct hash per run

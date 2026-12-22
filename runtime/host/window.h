@@ -318,11 +318,6 @@ void Host_ShowRendererFailure(const char* why);
 // every consumer treats that as "no clamp" rather than refusing.
 bool Host_DisplaySize(uint32_t* w, uint32_t* h);
 
-// The display's usable MODE LIST: distinct WxH pairs the display reports AND the
-// renderer can produce (Settings_ValidInternalRes), ascending, written as w,h pairs
-// into `wh` (2*maxPairs u32 capacity). Returns the pair count; 0 when headless or
-// not yet published — the caller falls back to a synthesized list.
-int Host_DisplayModeList(uint32_t* wh, int maxPairs);
 
 // What the in-game settings panel needs to know about the screen and this run
 // (host/settings_menu.h). Callable from any thread.

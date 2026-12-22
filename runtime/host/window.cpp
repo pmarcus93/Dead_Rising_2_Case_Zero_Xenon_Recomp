@@ -180,7 +180,6 @@ bool Host_VulkanCreateSurface(void*, uint64_t*) { return false; }
 void Host_VulkanDrawableSize(uint32_t* w, uint32_t* h) { if (w) *w = 0; if (h) *h = 0; }
 void Host_ShowRendererFailure(const char*) {}
 bool Host_DisplaySize(uint32_t* w, uint32_t* h) { if (w) *w = 0; if (h) *h = 0; return false; }
-int Host_DisplayModeList(uint32_t*, int) { return 0; }
 SettingsMenu::Machine Host_PanelMachine() { SettingsMenu::Machine m; m.inGame = true; return m; }
 
 #else
@@ -3037,21 +3036,6 @@ bool Host_DisplaySize(uint32_t* w, uint32_t* h)
     if (w) *w = dw;
     if (h) *h = dh;
     return dw && dh;
-}
-
-int Host_DisplayModeList(uint32_t* wh, int maxPairs)
-{
-    std::lock_guard<std::mutex> lock(g_displayModesMutex);
-    int n = 0;
-    for (const auto& [w, h] : g_displayModes)
-    {
-        if (n >= maxPairs)
-            break;
-        wh[n * 2] = w;
-        wh[n * 2 + 1] = h;
-        ++n;
-    }
-    return n;
 }
 
 SettingsMenu::Machine Host_PanelMachine()
