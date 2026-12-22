@@ -1,0 +1,195 @@
+#pragma once
+// THE SETTINGS MENU: one list of rows, shown by both the launcher and the in-game panel.
+//
+// WHY ONE LIST. The two menus were written separately and drifted: the launcher had ten
+// rows and the panel twelve, the same setting had two names (FPS CAP / FRAME CAP), and
+// FIELD OF VIEW went 0..20 in steps of 5 in one and -10..+30 in steps of 1 in the other,
+// so opening the launcher and pressing right on a saved +30 cut it to +20. Here a row's
+// name, range, step, default, help text and "what is it running at" exist once.
+//
+// WHAT IS IN HERE. The rows (settings_menu.cpp), and where they are drawn and clicked
+// (settings_menu_draw.cpp). Both are plain computation over the settings store: no SDL, no
+// Vulkan, no guest memory, so tools/settings_menu_test.cpp drives the whole menu without a
+// window. The two front ends do the rest:
+//   * the launcher (host/window.cpp, Host_RunLauncher) on the main thread;
+//   * the in-game panel: cpu/pc_options.cpp presses its buttons on the guest thread that
+//     polls the pad, host/window.cpp draws it and turns the mouse into actions.
+//
+// Rows are drawn with the 5x7 font (host/ui_font.h) in the SUBTITLES row's language.
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace SettingsMenu
+{
+// Buttons are XInput's bits, because the in-game panel receives the guest's pad word. The
+// keyboard is mapped onto them (NativeKbm_PanelKeyLevel; the launcher's own table).
+enum Button : uint32_t
+{
+    kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008,
+    kStart = 0x0010,
+    kLB = 0x0100,   // previous tab, Q
+    kRB = 0x0200,   // next tab, E
+    kA = 0x1000,    // Enter
+    kB = 0x2000,    // Esc
+    kX = 0x4000,    // X: applies a pending resolution, as it always did
+    kY = 0x8000,    // R: puts the row back to its default
+};
+
+// The button a key stands for, 0 for none: arrows, Enter or Space = A, Esc = B, X, R = Y,
+// Q / E = LB / RB. `vk` is a Windows virtual-key code, on every platform.
+uint32_t ButtonForKey(uint16_t vk);
+
+enum class Tab : int { Display, Graphics, Game, Count };
+
+enum class Row : int
+{
+    Resolution, DisplayMode, VSync, FrameCap, FieldOfView, MetalFx,
+    Shadows, ShadowBias, Msaa, Brightness, ZombieDetail, WorldDetail,
+    MouseSensitivity, Subtitles, SkipIntroLogos,
+    Count   // also "no row"
+};
+
+// What the menu has to know about the machine it is on. Filled by the front end.
+struct Machine
+{
+    bool inGame = false;         // the panel; false = the launcher
+    bool padPrompts = false;     // name pad buttons rather than keys
+    uint32_t screenW = 0, screenH = 0;                    // 0 = unknown
+    std::vector<std::pair<uint32_t, uint32_t>> sizes;     // the Resolution row's list
+    uint64_t refreshNs = 0;      // the screen's refresh period (host/refresh_caps.h)
+    uint32_t runningW = 0, runningH = 0;                  // 0 in the launcher
+    int runningMsaa = 0;         // sample count this run renders with, 0 in the launcher
+    bool metalFx = false;        // offer the METALFX row (macOS, once the renderer is up)
+    bool rayTracing = false;     // offer the RT shadow values (parked, normally false)
+};
+
+// Where the player is. `pending` is a resolution stepped to in game and not applied yet.
+struct Cursor
+{
+    Tab tab = Tab::Display;
+    int row = 0;                 // index into Rows(tab)
+    uint32_t pendingW = 0, pendingH = 0;
+};
+
+std::vector<Row> Rows(Tab tab, const Machine& m);
+Row Selected(const Machine& m, const Cursor& c);
+const char* RowName(Row r);      // a fixed English name for log lines
+
+// What a row looks like now.
+struct View
+{
+    const char* label = "";
+    std::string value;
+    const char* tag = nullptr;        // NOT APPLIED / NEXT LAUNCH / LOCKED
+    bool canLeft = false, canRight = false;
+    std::string help, detail;         // the two lines under the list
+};
+View Look(Row r, const Machine& m, const Cursor& c);
+
+// What a press did, for the front end to act on.
+struct Outcome
+{
+    Row changed = Row::Count;    // this row's saved value changed
+    uint32_t applyW = 0, applyH = 0;   // the resolution to hand to the renderer
+    bool close = false;          // B / Esc
+    bool primary = false;        // the launcher's main button: PLAY, or install
+};
+Outcome Press(uint32_t button, const Machine& m, Cursor& c);
+
+// Whether holding a direction on this row repeats: only ladders. A list that wraps
+// (window mode, on/off, language) takes one step per press, because repeating it only
+// spins through the same few values, and a display-mode change can block the window
+// thread long enough for a tap to look like a hold.
+bool Repeats(Row r, const Machine& m);
+
+// TURNS "HELD" INTO "PRESSED": an edge, then after 400 ms a repeat every 100 ms while a
+// direction stays down. `debounceMs` drops an edge that follows another too closely.
+class Repeater
+{
+public:
+    explicit Repeater(uint32_t debounceMs = 0) : debounceMs_(debounceMs) {}
+    uint32_t Update(uint32_t held, uint64_t nowMs, bool leftRightRepeats);
+    // Everything held right now is old news until it is released: the press that opened
+    // the menu must not act in it.
+    void Swallow();
+
+    static constexpr uint32_t kDelayMs = 400, kPeriodMs = 100;
+
+private:
+    uint32_t debounceMs_;
+    uint32_t prev_ = 0;
+    uint64_t lastEdge_ = 0;
+    uint64_t next_ = UINT64_MAX;
+};
+
+// ---- drawing and the mouse -------------------------------------------------------
+
+struct Fill
+{
+    int x, y, w, h;
+    uint8_t r, g, b, a;
+};
+
+// Something the pointer can do. Hovering a row selects it; the rest needs a click.
+struct Action
+{
+    int row = -1;                // select this row first
+    int tab = -1;                // switch to this tab
+    uint32_t button = 0;         // then press this
+};
+
+struct Target
+{
+    Action action;
+    int x, y, w, h;
+};
+
+struct Picture
+{
+    int x = 0, y = 0, w = 0, h = 0;   // the menu's own rectangle on the canvas
+    std::vector<Fill> fills;          // back to front
+    std::vector<Target> targets;      // a later one lies on top of an earlier one
+    std::vector<std::string> overflow;   // text that did not fit, for the test
+};
+
+// The in-game panel, centred on a canvas (1280x720 for the swapchain overlay).
+Picture DrawPanel(const Machine& m, const Cursor& c, int canvasW, int canvasH);
+
+// The launcher's big box: PLAY, or how to install, or why that failed, or a progress bar.
+struct LauncherBox
+{
+    enum Kind { Play, Install, Problem, Busy } kind = Play;
+    std::string title, line, line2;   // Play and Install fill these in themselves
+    float progress = 0.0f;            // Busy
+};
+constexpr int kLauncherW = 720, kLauncherH = 530;
+Picture DrawLauncher(const Machine& m, const Cursor& c, const LauncherBox& box);
+
+// What lies under the pointer, if anything.
+bool Hit(const Picture& p, int x, int y, Action& out);
+// The pointer moved onto (click = false) or was pressed on (click = true) an action.
+Outcome Point(const Action& a, bool click, const Machine& m, Cursor& c);
+// One wheel notch over an action's row; up is right, towards more.
+Outcome Wheel(const Action& a, int notches, const Machine& m, Cursor& c);
+
+// ---- the in-game panel's shared state ---------------------------------------------
+// The guest thread moves the cursor, the renderer thread draws it and the window thread
+// hit-tests the mouse against it, so it lives here behind a lock. Mouse input is queued
+// and applied by the guest thread's pump, which stays the only writer.
+Cursor PanelCursor();
+void SetPanelCursor(const Cursor& c);
+
+struct PanelInput
+{
+    enum Kind { Hover, Click, WheelNotch } kind;
+    Action action;
+    int notches = 0;
+};
+void QueuePanelInput(const PanelInput& in);
+std::vector<PanelInput> TakePanelInput();
+// Opening or closing the panel: back to the first row, nothing pending, queue emptied.
+void ResetPanel();
+} // namespace SettingsMenu

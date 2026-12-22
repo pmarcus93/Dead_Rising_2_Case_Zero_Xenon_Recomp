@@ -100,6 +100,7 @@
 #include "../kernel/klog.h"
 #include "../kernel/memory.h"
 #include "../host/host_paths.h"
+#include "../host/settings_menu.h"
 #include "../host/settings.h"
 #include "kbm_default_map.h"
 #include "native_kbm.h"
@@ -1693,8 +1694,16 @@ void NativeKbm_NoteStringBank(const std::string& hostPath)
     g_servedBank = hostPath;
 }
 
+static std::atomic<bool> g_lastInputPad{ false };
+
+bool NativeKbm_LastInputIsPad()
+{
+    return g_lastInputPad.load(std::memory_order_relaxed);
+}
+
 void NativeKbm_NoteDeviceInput(bool pad)
 {
+    g_lastInputPad.store(pad, std::memory_order_relaxed);
     if (!NativeKbm_Active())
         return;
     static const bool promptsOff = getenv("CZ_NO_KB_PROMPTS") != nullptr;
@@ -1825,18 +1834,9 @@ void NativeKbm_PanelKeyLevel(uint16_t vk, bool down)
     // lived inside PushKey, whose gating suppressed the release of the very
     // ENTER that opened the panel: the A bit stuck on and the selected row
     // stepped by itself (the operator's report).
-    uint32_t bit = 0;
-    switch (vk)
-    {
-        case 0x26: bit = 0x0001; break;   // up    -> XI_DPAD_UP
-        case 0x28: bit = 0x0002; break;   // down  -> XI_DPAD_DOWN
-        case 0x25: bit = 0x0004; break;   // left  -> XI_DPAD_LEFT
-        case 0x27: bit = 0x0008; break;   // right -> XI_DPAD_RIGHT
-        case 0x0D: bit = 0x1000; break;   // enter -> XI_A
-        case 0x1B: bit = 0x2000; break;   // esc   -> XI_B
-        case 0x58: bit = 0x4000; break;   // X     -> XI_X (the panel's save+apply)
-        default: return;
-    }
+    const uint32_t bit = SettingsMenu::ButtonForKey(vk);
+    if (!bit)
+        return;
     if (down)
         g_panelButtons.fetch_or(bit, std::memory_order_relaxed);
     else
@@ -1900,7 +1900,7 @@ void NativeKbm_MoveKeys(uint32_t wasdMask)
 
 uint32_t NativeKbm_PanelButtons()
 {
-    return NativeKbm_Active() ? g_panelButtons.load(std::memory_order_relaxed) : 0;
+    return g_panelButtons.load(std::memory_order_relaxed);
 }
 
 void NativeKbm_CameraSurplus(float sx, float sy)

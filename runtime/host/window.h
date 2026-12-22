@@ -33,6 +33,8 @@
 #include <string>
 #include <vector>
 
+#include "settings_menu.h"
+
 // Bring up the window, the renderer and the game-controller subsystem.
 //
 // Returns false when the runtime is deliberately headless (CZ_NO_WINDOW=1) or when
@@ -69,7 +71,9 @@ void Host_ProgressEnd();
 // double-click gets it while every dev recipe stays exactly as it was. Headless,
 // CZ_NO_WINDOW or a failed SDL init return true immediately: the launcher must
 // never be able to take a gate run hostage.
-bool Host_RunLauncher();
+// `xexPath` is what PLAY would boot: PLAY only starts the game when that file is there, or
+// when it is the default location and a package is waiting to be unpacked into it.
+bool Host_RunLauncher(const std::string& xexPath);
 
 // True once Host_WindowInit has succeeded. The input path asks this rather than
 // assuming, because "no window" and "window with nothing pressed" are different
@@ -299,6 +303,10 @@ bool Host_DisplaySize(uint32_t* w, uint32_t* h);
 // into `wh` (2*maxPairs u32 capacity). Returns the pair count; 0 when headless or
 // not yet published — the caller falls back to a synthesized list.
 int Host_DisplayModeList(uint32_t* wh, int maxPairs);
+
+// What the in-game settings panel needs to know about the screen and this run
+// (host/settings_menu.h). Callable from any thread.
+SettingsMenu::Machine Host_PanelMachine();
 
 // The debug overlay, rasterised into an RGBA8 buffer for a caller that has no
 // SDL_Renderer — i.e. the Vulkan swapchain present path, which is the default since part

@@ -53,11 +53,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 
 #include "../kernel/memory.h"
 #include "../host/settings.h"
+#include "../host/settings_menu.h"
 #include "../host/window.h"
-#include "../host/refresh_caps.h"
 #include "../gpu/vd.h"
 #include "../gpu/vk_renderer.h"
 #include "pc_options.h"
@@ -407,6 +408,66 @@ static void PcOptionsTrySetup(PPCContext& ctx, uint8_t* base, uint32_t stateObj)
     g_pcState.store(stateObj, std::memory_order_release);
 }
 
+// ---- THE HOST SETTINGS PANEL'S INPUT (host/settings_menu.h has the rows) -------------
+//
+// 50 ms is a debounce against a bouncing switch. It was 180 ms while users 1-3 also
+// pumped and cleared the shared previous-state word, which made a held key read as new
+// presses; imports.cpp pumps user 0 only since 2026-12-16, and with that gone a longer
+// gate only swallowed quick taps. Holding a direction repeats since 2026-12-22: it was
+// one step per press, so FIELD OF VIEW took forty of them end to end.
+SettingsMenu::Repeater g_panelKeys(50);
+
+// The settings that need telling: everything else is re-read by its consumer every frame
+// (or, for the window mode, by the window thread's own poll).
+void ApplyPanelOutcome(const SettingsMenu::Outcome& o, const SettingsMenu::Machine& m,
+                       const SettingsMenu::Cursor& c)
+{
+    using SettingsMenu::Row;
+    if (o.changed == Row::VSync)
+        VkRenderer_RequestSwapchainRebuild();   // the present mode is the swapchain's
+    if (o.changed == Row::FrameCap)
+        Vd_SetFpsCapLive(Settings_FpsCap());    // applies within one pump tick
+    if (o.applyW)
+        VkRenderer_RequestInternalRes(o.applyW, o.applyH);   // at the frame boundary
+    // One line per change: a press that steps twice shows as two.
+    if (o.changed != Row::Count)
+        fprintf(stderr, "[pcopt] %s = %s\n", SettingsMenu::RowName(o.changed),
+                SettingsMenu::Look(o.changed, m, c).value.c_str());
+    if (o.close)
+    {
+        // The hub underneath never saw any of this input; it resumes untouched, and a
+        // resolution that was not applied is discarded by SetOverlayVisible itself.
+        Settings_SetOverlayVisible(false);
+        fprintf(stderr, "[pcopt] settings panel closed\n");
+    }
+}
+
+void PumpPanel(uint32_t buttons)
+{
+    using namespace SettingsMenu;
+    // The title polls the pad from more than one thread.
+    static std::mutex pumpMutex;
+    std::lock_guard<std::mutex> lock(pumpMutex);
+    const uint64_t nowMs = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+    const Machine m = Host_PanelMachine();
+    Cursor c = PanelCursor();
+    const uint32_t pressed = g_panelKeys.Update(buttons, nowMs, Repeats(Selected(m, c), m));
+    const std::vector<PanelInput> mouse = TakePanelInput();
+    auto done = [&](const Outcome& o) {
+        SetPanelCursor(c);       // before the outcome: closing resets it
+        ApplyPanelOutcome(o, m, c);
+        return o.close;
+    };
+    for (const PanelInput& in : mouse)
+        if (done(in.kind == PanelInput::WheelNotch ? Wheel(in.action, in.notches, m, c)
+                 : Point(in.action, in.kind == PanelInput::Click, m, c)))
+            return;
+    for (uint32_t bit = 1; bit <= kY; bit <<= 1)
+        if ((pressed & bit) && done(Press(bit, m, c)))
+            return;
+}
+
 } // namespace
 
 bool PcOptions_FilterScreenTransition(PPCContext& ctx, uint8_t* base)
@@ -426,7 +487,7 @@ bool PcOptions_FilterScreenTransition(PPCContext& ctx, uint8_t* base)
         // counts as already-pressed: without this the panel's first poll sees
         // that A as a fresh edge and instantly closes itself — measured in the
         // headless repro, where the synthetic press outlives the transition.
-        g_prevButtons = ~0u;
+        g_panelKeys.Swallow();
         static uint64_t opens = 0;
         uint32_t rw = 0, rh = 0;
         Settings_InternalRes(rw, rh);
@@ -696,300 +757,7 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
     if (Settings_OverlayVisible())
     {
         (void)ctx;
-        const uint32_t pressed = buttons & ~g_prevButtons;
-        g_prevButtons = buttons;
-        if (!pressed)
-            return;
-        // A COOLDOWN on top of edge detection. The title polls this import many
-        // times per frame and from more than one thread, and pure edge detection
-        // against one shared previous-state word misfires across those polls —
-        // the operator measured it as "one press jumps five values". 180 ms is
-        // the classic menu repeat gate; holding a direction is NOT auto-repeat
-        // here on purpose, one step per press.
-        //
-        // 50 ms SINCE 2026-12-16. The misfire's cause was found: users 1-3 also
-        // called the pump with 0 buttons and cleared the shared previous-state
-        // word, so a held key re-edged on user 0's next poll (imports.cpp now pumps
-        // user 0 only). With that gone a hold cannot repeat, and 180 ms only
-        // swallowed quick taps — a press inside the window is consumed and lost
-        // (the operator: "if I press the arrow keys faster it's kinda slow to
-        // register"). 50 ms is kept as a debounce against a bouncing switch.
-        static std::chrono::steady_clock::time_point lastAction{};
-        const auto now = std::chrono::steady_clock::now();
-        if (now - lastAction < std::chrono::milliseconds(50))
-            return;
-        lastAction = now;
-        constexpr uint32_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004,
-                           kRight = 0x0008, kB = 0x2000, kA = 0x1000, kX = 0x4000;
-        // One applier for both input styles (Left/Right and the console-style A
-        // step): the first version was two hand-copied switch blocks, which is how
-        // a fifth row lands in one and not the other. `dir` is +1 or -1.
-        auto applyRow = [](int row, int dir) {
-            switch (row)
-            {
-                case 0:
-                {
-                    // THE DISPLAY'S OWN MODE LIST (operator revision 3): step
-                    // through every distinct size the monitor reports that the
-                    // renderer can produce — 1920x1080 and friends included, which
-                    // no integer multiple of 1280x720 could express. Fallback when
-                    // no display list exists (headless, or SDL said nothing): the
-                    // synthesized 16:9 ladder, so the row still steps.
-                    //
-                    // STEPPING MOVES ONLY THE PENDING VALUE (part 91, the
-                    // operator's spec: "do not change resolution live every time
-                    // the player changes it — only when they apply"). The X press
-                    // below persists it and hands it to the renderer's live-apply
-                    // seam; leaving the panel discards it. The live path's part-60
-                    // freeze was the mid-frame apply placement, fixed with the
-                    // relocation to the frame boundary (BeginFrame's note).
-                    uint32_t modes[64];
-                    int count = Host_DisplayModeList(modes, 32);
-                    if (count == 0)
-                        for (uint32_t sc = 1; sc <= 4; ++sc)
-                        {
-                            modes[count * 2] = 1280 * sc;
-                            modes[count * 2 + 1] = 720 * sc;
-                            ++count;
-                        }
-                    uint32_t cw = 0, ch = 0;
-                    Settings_PendingInternalRes(cw, ch);
-                    if (!cw)
-                        Settings_InternalRes(cw, ch);
-                    int at = 0;
-                    for (int i = 0; i < count; ++i)
-                        if (modes[i * 2] == cw && modes[i * 2 + 1] == ch)
-                            at = i;
-                    // CLAMPED at the ends, no wrap — the operator's "it always
-                    // shows 720p when I open it": their resolution was the LAST
-                    // list entry, so the first right-press wrapped to the smallest
-                    // every time, three sessions running. An ordered ladder clamps.
-                    at += dir;
-                    if (at < 0)
-                        at = 0;
-                    if (at >= count)
-                        at = count - 1;
-                    Settings_SetPendingInternalRes(modes[at * 2], modes[at * 2 + 1]);
-                    fprintf(stderr, "[pcopt] resolution %ux%u PENDING — X applies\n",
-                            modes[at * 2], modes[at * 2 + 1]);
-                    break;
-                }
-                case 1:
-                {
-                    const int n = Settings_DisplayModeCount();
-                    const int m = (int(Settings_DisplayMode()) + dir + n) % n;
-                    Settings_SetDisplayMode(CzDisplayMode(m));
-                    // One line per STEP: a press that steps twice shows as two.
-                    fprintf(stderr, "[pcopt] display mode %d -> %d (%s)\n",
-                            (m - dir + n) % n, m,
-                            Settings_DisplayModeName(CzDisplayMode(m)));
-                    break;
-                }
-                case 2:
-                    Settings_SetVSync(!Settings_VSync());
-                    VkRenderer_RequestSwapchainRebuild();
-                    break;
-                case 3:
-                {
-                    // THE SINGLE SHADOW ROW (part 64, operator's revision):
-                    // LOW/MEDIUM/HIGH then RT LOW/MEDIUM/HIGH, where an RT value
-                    // REPLACES the raster cascade. The ladder stops at HIGH on a
-                    // device without ray query rather than offering values that
-                    // cannot engage.
-                    // PARKED as of part 71 (operator instruction): the RT rungs are
-                    // not offered unless CZ_VK_RT_MENU=1, so the span is normally 3.
-                    // STEP FROM THE RASTER TIER when they are not offered — stepping
-                    // from Settings_ShadowRow() would start at `2 + rtShadows` for any
-                    // cz_settings.txt that still carries an RT choice, and the first
-                    // press would land somewhere unrelated. The stored RT value is left
-                    // alone so unparking restores it.
-                    const bool rt = VkRenderer_RtAvailable();
-                    const int span = rt ? 6 : 3;
-                    const int from = rt ? Settings_ShadowRow() : Settings_ShadowTier();
-                    const int r = (from + dir + span) % span;
-                    Settings_SetShadowRow(r);
-                    // Applied live on both halves: the renderer re-reads the raster
-                    // tier once per frame (ShadowScaleThisFrame) and the RT tier the
-                    // same way (rtshadow::TierThisFrame).
-                    fprintf(stderr, "[pcopt] shadow row %d — live\n", r);
-                    break;
-                }
-                case 4:
-                {
-                    // MSAA (part 108): OFF / 2X / 4X, an ordered ladder clamped at
-                    // the ends (gotcha 377). NEXT LAUNCH ONLY: the persistent EDRAM
-                    // is one image created with its sample count and every draw
-                    // pipeline states it (part 93), so a live change would mean
-                    // rebuilding both — the footer says so, and the row shows a
-                    // star while the setting differs from what this run renders
-                    // with. For a 1050 Ti-class card 1080p without MSAA is the
-                    // difference between 53 and 60 fps (part 107's sessions).
-                    static const int kMsaa[] = { 0, 2, 4 };
-                    int at = 1;
-                    for (int i = 0; i < 3; ++i)
-                        if (kMsaa[i] == Settings_Msaa())
-                            at = i;
-                    at += dir;
-                    if (at < 0)
-                        at = 0;
-                    if (at > 2)
-                        at = 2;
-                    Settings_SetMsaa(kMsaa[at]);
-                    fprintf(stderr, "[pcopt] msaa %s — applies at next launch (this "
-                                    "run renders at %dx)\n",
-                            kMsaa[at] ? (kMsaa[at] == 2 ? "2x" : "4x") : "off",
-                            VkRenderer_MsaaSamples());
-                    break;
-                }
-                case 5:
-                {
-                    // The frame cap ladder: OFF, then only the caps this screen's
-                    // refresh divides (host/refresh_caps.h; 144 Hz: 21 24 29 36 48 72
-                    // 144), so every frame is held a whole number of refreshes.
-                    // Clamped like the resolution ladder — wrapping an ordered list is
-                    // the same first-press surprise.
-                    const int cap = RefreshCaps::Step(Settings_FpsCap(),
-                                                      Host_DisplayRefreshNs(), dir, false);
-                    Settings_SetFpsCap(cap);
-                    Vd_SetFpsCapLive(cap);   // applies within one pump tick
-                    break;
-                }
-                case 6:
-                {
-                    // FIELD OF VIEW (part 61): degrees of adjustment, -10..+30,
-                    // one degree per press, clamped at the ends (ordered ladder —
-                    // gotcha 377). Applies LIVE: the renderer re-reads the value
-                    // once per frame and patches recognized scene projections.
-                    int fov = Settings_Fov() + dir;
-                    if (fov < -10)
-                        fov = -10;
-                    if (fov > 30)
-                        fov = 30;
-                    Settings_SetFov(fov);
-                    fprintf(stderr, "[pcopt] fov %+d — live\n", fov);
-                    break;
-                }
-                // (the MOUSE CAMERA toggle that sat between FOV and SENS is
-                // retired — the mouse camera is always on, operator instruction)
-                case 7:
-                {
-                    // 1..10, clamped like every ordered ladder here (gotcha 377).
-                    int sv = Settings_MouseSens() + dir;
-                    if (sv < 1)
-                        sv = 1;
-                    if (sv > 10)
-                        sv = 10;
-                    Settings_SetMouseSens(sv);
-                    fprintf(stderr, "[pcopt] mouse sensitivity %d — live\n", sv);
-                    break;
-                }
-                case 8:
-                {
-                    // EXPOSURE (operator's spec, 2026-09-23): 1.0..5.0 in steps of
-                    // 0.5, clamped at the ends like every ordered ladder here
-                    // (gotcha 377). Stored in tenths, so one press is 5.
-                    //
-                    // A LARGER value reports MORE light to the title's own exposure
-                    // controller, which settles the picture DARKER. It is a player
-                    // choice rather than a constant because no single value is right
-                    // everywhere and that is measured: the operator preferred ~3.0 in
-                    // daylight, while the 19:00 safehouse verified in part 120 reads
-                    // mean luma 32.1 at 1.0 and 10.8 at 3.0 (phase5-notes §6fe §8).
-                    // The real defect is upstream — our scene carries about half the
-                    // luminance the engine expects, in the highlights — and when that
-                    // is found this row should be re-examined, not kept for ever.
-                    const int tenths = Settings_ExposureX10() + dir * 5;
-                    Settings_SetExposureX10(tenths);   // clamps and snaps
-                    fprintf(stderr, "[pcopt] exposure %.1f — live\n",
-                            double(Settings_ExposureX10()) * 0.1);
-                    break;
-                }
-                case 9:
-                {
-                    // ZOMBIE DETAIL (operator's spec, 2026-10-08): the crowd LOD
-                    // scale, 0.5..5.0 in steps of 0.5, clamped (gotcha 377). 1.0 is
-                    // the title's own; 2.0 the default. LIVE: the crowd renderer
-                    // reads it every frame (cpu/crowd_lod.cpp).
-                    Settings_SetCrowdLodX10(Settings_CrowdLodX10() + dir * 5);
-                    fprintf(stderr, "[pcopt] zombie detail %.1f — live\n",
-                            double(Settings_CrowdLodX10()) * 0.1);
-                    break;
-                }
-                case 10:
-                {
-                    // WORLD DETAIL (operator's spec, 2026-10-08): the scale on every
-                    // static-geometry LOD switch distance, 1.0..4.0 in steps of 0.5,
-                    // clamped (gotcha 377). 1.0 is the title's own; 2.0 the default.
-                    // LIVE: the zone streamer's vote reads it (cpu/world_lod.cpp).
-                    Settings_SetWorldLodX10(Settings_WorldLodX10() + dir * 5);
-                    fprintf(stderr, "[pcopt] world detail %.1f — live\n",
-                            double(Settings_WorldLodX10()) * 0.1);
-                    break;
-                }
-                case 11:
-                {
-                    // SHADOW BIAS (2026-10-10): the scale on the title's per-cascade
-                    // shadow depth bias, 0.25..1.00 in steps of 0.25, clamped
-                    // (gotcha 377). 1.00 is the title's own; 0.25 the default. LIVE:
-                    // the renderer re-reads it once a frame (gpu/vk_renderer.cpp).
-                    Settings_SetShadowBiasX100(Settings_ShadowBiasX100() + dir * 25);
-                    fprintf(stderr, "[pcopt] shadow bias %.2f — live\n",
-                            double(Settings_ShadowBiasX100()) * 0.01);
-                    break;
-                }
-                case 12:
-                {
-                    // METALFX UPSCALING (macOS; the row exists only where MetalFX can
-                    // run): OFF or ON. LIVE: the renderer reads it once a frame, and ON
-                    // upscales whenever the window is larger than the Resolution row.
-                    const int m = dir > 0 ? 1 : 0;
-                    Settings_SetMetalFxMode(m);
-                    fprintf(stderr, "[pcopt] metalfx %s — live\n",
-                            Settings_MetalFxModeName(m));
-                    break;
-                }
-            }
-        };
-        int sel = Settings_OverlaySelection();
-        if (pressed & (kUp | kDown))
-        {
-            const int nRows = Settings_OverlayRowCount();
-            sel = (sel + ((pressed & kDown) ? 1 : nRows - 1)) % nRows;
-            Settings_SetOverlaySelection(sel);
-        }
-        else if (pressed & (kLeft | kRight))
-            applyRow(sel, (pressed & kRight) ? 1 : -1);
-        else if (pressed & kA)
-            applyRow(sel, 1);   // A steps the selected value forward, console-style
-        else if (pressed & kX)
-        {
-            // X APPLIES the pending resolution (part 91): persist it (every setter
-            // saves, so a crash after this loses nothing) and hand it to the
-            // renderer's frame-boundary live-apply seam. A press with nothing
-            // pending says so instead of doing nothing silently.
-            uint32_t pw = 0, ph = 0;
-            Settings_PendingInternalRes(pw, ph);
-            uint32_t cw = 0, ch = 0;
-            Settings_InternalRes(cw, ch);
-            if (pw && (pw != cw || ph != ch) && Settings_ValidInternalRes(pw, ph))
-            {
-                Settings_SetInternalRes(pw, ph);
-                VkRenderer_RequestInternalRes(pw, ph);
-                Settings_SetPendingInternalRes(0, 0);
-                fprintf(stderr, "[pcopt] resolution %ux%u APPLIED LIVE (and saved)\n",
-                        pw, ph);
-            }
-            else
-                fprintf(stderr, "[pcopt] X: nothing pending to apply\n");
-        }
-        else if (pressed & kB)
-        {
-            // B closes. The hub underneath never saw any of this input; it
-            // resumes untouched — and an unapplied pending resolution is
-            // discarded by SetOverlayVisible itself.
-            Settings_SetOverlayVisible(false);
-            fprintf(stderr, "[pcopt] settings panel closed\n");
-        }
+        PumpPanel(buttons);
         return;
     }
 

@@ -36364,6 +36364,13 @@ void VkRenderer_RequestInternalRes(uint32_t w, uint32_t h)
         g_resWHPending.store((uint64_t(w) << 32) | h, std::memory_order_release);
 }
 
+void VkRenderer_RunningInternalRes(uint32_t* w, uint32_t* h)
+{
+    const uint64_t next = g_resWHPending.load(std::memory_order_acquire);
+    *w = next ? uint32_t(next >> 32) : g_internalW.load(std::memory_order_relaxed);
+    *h = next ? uint32_t(next) : g_internalH.load(std::memory_order_relaxed);
+}
+
 namespace
 {
 

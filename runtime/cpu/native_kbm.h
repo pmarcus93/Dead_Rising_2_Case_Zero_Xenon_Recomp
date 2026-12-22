@@ -54,6 +54,8 @@ void NativeKbm_MoveKeys(uint32_t wasdMask);
 // chips, by swapping the decoded glyph texels in guest memory (the renderer's
 // content guard re-uploads). Cheap when the device is unchanged.
 void NativeKbm_NoteDeviceInput(bool pad);
+// Whether the last real input was the pad's, for the settings panel's button names.
+bool NativeKbm_LastInputIsPad();
 
 // The VFS reports which str_<lang>.bcs it served from the KB-PROMPT overlay, so
 // the string device-follow can read THAT bank's offsets rather than str_en's:
@@ -65,8 +67,9 @@ void NativeKbm_NoteStringBank(const std::string& hostPath);
 // Synthetic pad-button bits for the PC-options panel pump (imports.cpp): the
 // guest Visuals screen is driven by pad-0 BUTTON bits, which the reduced merge
 // no longer produces from keys — this returns the keyboard equivalents
-// (arrows=dpad, Enter=A, Esc=B, X=X) from live key state, consumed ONLY by the
-// panel pump so nothing reaches the game twice.
+// (arrows=dpad, Enter/Space=A, Esc=B, X=X, Q/E=LB/RB, R=Y) from live key state,
+// consumed ONLY by the panel pump so nothing reaches the game twice. It answers with
+// the native keyboard off as well: the panel has one keyboard path in every arm.
 uint32_t NativeKbm_PanelButtons();
 
 // Key level for the panel bits, called for EVERY key event (no overlay/focus

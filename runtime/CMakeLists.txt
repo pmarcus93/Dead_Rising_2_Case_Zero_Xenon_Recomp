@@ -419,6 +419,8 @@ add_executable(cz_runtime
     host/pacing_graph.cpp            # the F6 real-time frame pacing graph
     host/settings.cpp                # part 60: the PC options screen's persistent store
     host/ui_font.cpp                 # the 5x7 glyphs every host-drawn screen shares
+    host/settings_menu.cpp           # one list of settings rows for the launcher and the in-game panel
+    host/settings_menu_draw.cpp      # its layout, as rectangles and clickable places
     host/ui_strings.cpp              # the launcher's and settings panel's strings in the subtitle language
     host/window.cpp                  # phase 3; compiles to stubs without CZ_HAVE_SDL
     host/png_icon.cpp                # the window icon from the player's own X_IMAGEID_GAME.PNG
@@ -835,3 +837,12 @@ add_executable(refresh_caps_test
     ${CMAKE_CURRENT_SOURCE_DIR}/../tools/refresh_caps_test.cpp
     host/refresh_caps.cpp)
 target_include_directories(refresh_caps_test PRIVATE host)
+
+# THE SETTINGS MENU'S CHECK (tools/settings_menu_test.cpp): the rows, their stepping and
+# defaults, held keys, and every string laid out on every tab in all four languages of both
+# menus. Needs no window. Exit 1 = a prediction failed; `--dump DIR` writes the pictures.
+add_executable(settings_menu_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tools/settings_menu_test.cpp
+    host/settings_menu.cpp host/settings_menu_draw.cpp host/settings.cpp
+    host/ui_strings.cpp host/ui_font.cpp host/refresh_caps.cpp)
+target_include_directories(settings_menu_test PRIVATE host)
