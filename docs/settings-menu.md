@@ -1,0 +1,86 @@
+# The launcher and the in-game settings panel
+
+Two places change the same settings: the launcher, before the game starts, and the panel
+opened from the game's PC options screen. Until 2026-12-22 each had its own rows, its own
+stepping and its own drawing. This is how they became one, what that found, and what is
+still untested.
+
+## One list, two frames
+
+`runtime/host/settings_menu.*` holds every row once: its name, values, default, help line,
+what the running game is using, and which environment variable pins it. `settings_menu_draw.cpp`
+turns a selection into rectangles and clickable places on a fixed canvas (720x530 for the
+launcher, 1280x720 for the panel). Neither includes SDL, Vulkan or guest memory.
+
+| | launcher | panel |
+|---|---|---|
+| draws the rectangles | `SDL_Renderer`, `window.cpp` | the overlay the renderer blits, `EmitDebugOverlay` |
+| turns input into presses | `Host_RunLauncher`'s event loop | `cpu/pc_options.cpp`, on the guest's pad poll |
+| the mouse | same loop | looked up on the window thread, queued to the guest side |
+| Enter | PLAY, from any row | step the row, or apply a waiting resolution |
+
+A press returns an `Outcome` (what changed, a resolution to apply, close, play) and the
+caller acts on it. Only the guest side changes a setting while the game runs.
+
+What keeping two lists had cost, all of it found by reading them side by side:
+
+- FIELD OF VIEW was 0 to 20 by 5 in the launcher and -10 to +30 by 1 in the panel. One
+  press in the launcher cut a saved +30 to +20.
+- EXPOSURE got darker as its number rose. It is now BRIGHTNESS, 1 to 9. The saved key
+  `exposure_x10` and its meaning are unchanged: `brightness = (50 - exposure_x10) / 5 + 1`.
+- The launcher offered resolutions larger than the screen. A saved size that does not fit
+  now runs as the largest standard one that does, and the file keeps what was saved.
+- The panel's thirteenth row (macOS) left it two rows from running off the canvas.
+- The footer said RT shadows had no effect whichever row was selected.
+
+## What each row says about itself
+
+`NOT APPLIED` (a resolution stepped in game and waiting for Enter), `NEXT LAUNCH` (saved,
+but the running game still uses the old value) and `LOCKED` (an environment variable or
+`cz_defaults.env` decides it, and the line below names which). A locked row shows the
+variable's value and refuses a step.
+
+Ladders (field of view, brightness, detail) stop at their ends and repeat while held, after
+400 ms and then every 100 ms. Lists without an order (display mode, language, on/off) wrap
+and never repeat: a held key on DISPLAY MODE would flip the window ten times a second.
+
+## Checking it without a window
+
+`settings_menu_test` drives every row and lays out every tab, in four languages, for keys
+and for a pad, in both frames: 2,432 pictures, each checked for text or boxes past their
+edge and for characters the 5x7 font does not have. `--dump DIR` writes them as PPM files.
+It was run against four deliberate faults (a longer label, a wrong brightness step, a slower
+repeat, a click area moved 37 pixels) and each failed the prediction that covers it.
+
+For another port: a menu drawn as rectangles from plain data can be checked in every
+language in seconds, and the faults it finds are the ones nobody sees on their own screen.
+
+`package_install_test` does the same for the install, on made-up packages. The launcher's
+event loop is driven by `CZ_LAUNCHER_PAD_TEST` (`instruments.md`).
+
+## A trap: two keyboard paths
+
+The panel reads the keyboard itself (`NativeKbm_PanelButtons`). While it was up, the older
+keyboard-to-pad merge in `ReadKeyboard` was active too, and there E is the pad's X and Q its
+Y. With Q and E on the tabs, each switch would also have pressed APPLY or RESET. `ReadKeyboard`
+returns early while the panel is open.
+
+## Installing
+
+PLAY without a game used to close the launcher and do nothing else. The big button now
+reads INSTALL THE GAME until there is one, and opens the system's file window
+(`host/file_picker.*`); a dropped file or folder works too. `host/package_install.*` accepts
+only this title (title ID `58410A8D` at 0x360, content type `000D0000` at 0x344 of the
+package header), copies under a `.part` name that is dropped when the copy is whole, and
+says in the box why anything was refused.
+
+If the game still cannot start after PLAY, a message box says why
+(`Host_ShowBootFailure`). The console refusal is unchanged.
+
+## Not tested
+
+Measured on Windows 11 at 125% scale only. On **macOS** and **Linux** nothing here has been
+run. The files without SDL compile for both with a cross compiler; `window.cpp`,
+`pc_options.cpp` and `file_picker_mac.mm` have not been compiled there. The **Steam Deck** build has no
+launcher, so it gets the panel only, also untested. No physical pad was used: pad input was
+pushed as SDL events.

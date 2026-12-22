@@ -49,6 +49,7 @@ Then, by subject (all under `docs/`):
 | detail settings (ZOMBIE / WORLD DETAIL, LOD census) | `lod-and-quality-options.md` |
 | lighting / exposure | `lighting-plan-part120.md`, `phase5-notes.md` §6fb-§6fe |
 | RT shadows (parked) | `rt-remix-plan.md`, `rtx-remix-prior-art.md` |
+| the launcher and the in-game settings panel | `settings-menu.md` |
 | speedrun interface | `speedrunning.md` (the handout), `speedrun-block.md` (the record) |
 | Steam Deck | `steam-deck-plan.md`, `steam-deck-testing.md` |
 | formats | `big-archive-format.md`, `xtr-decoder.md` |

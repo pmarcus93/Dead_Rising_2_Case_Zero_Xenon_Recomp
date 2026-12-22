@@ -71,14 +71,16 @@ project is not affiliated with, or endorsed by, Capcom or Microsoft.
    Content/0000000000000000/58410A8D/000D0000/<a long string of letters and numbers>
    ```
    Copy that file into the `assets/package/` folder inside the game folder you
-   just unpacked (copying the whole `58410A8D` folder in also works — or just
-   drag the file onto the launcher window in step 4).
+   just unpacked (copying the whole `58410A8D` folder in also works). Or leave it
+   where it is and install it from the launcher in step 4: press Enter on
+   **INSTALL THE GAME** to browse for it, or drag the file, or a folder it is in,
+   onto the window.
 4. **Run the game** — `cz_runtime.exe` on Windows, `./cz_runtime` on Linux,
    `CaseZeroRecomp.app` on a Mac (keep it in the same folder as `assets`).
    The first run sets everything up by itself under a progress bar: it unpacks
    your package, prepares the game's 1,367 shaders (~10 seconds), and generates
    the menu and prompt assets from your data. Later launches go straight into
-   the game. The launcher's **SUBTITLES** row picks the game's language, and the
+   the game. The **SUBTITLES** row (GAME tab) picks the game's language, and the
    launcher and the in-game PC settings panel follow it (English, French,
    Italian, Spanish; Japanese and Korean menus stay in English — the game's own
    text is localized either way).

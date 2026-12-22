@@ -151,6 +151,9 @@ an M4 Pro, not on the original M1.
 - **Drawing the tiled scene once** (`CZ_PM4_TILE_ONCE`, ON by default since 2026-12-21,
   `tile-once.md`) is still owed its picture check here, and
   `python3 tools/crowd_bench.py tile-once` again on AC and an idle machine.
+- **The launcher and settings panel rework** (2026-12-22, `settings-menu.md`) has not been
+  compiled on macOS. It adds `host/file_picker_mac.mm` and links AppKit. Check the launcher
+  at 2x, the file window, MetalFX and ON/OFF on the DISPLAY tab, and a click in the panel.
 
 ## Closed from the original owed list (end of project, 2026-10-14)
 
