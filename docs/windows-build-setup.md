@@ -209,7 +209,10 @@ through to old code gave it away (gotcha 502).
 Deliberate: the two platforms then differ in their toolchain and in nothing else.
 
 * **SDL2 2.32.10**, `cl`, shared. Not `sdl2-compat` — see gotcha 485.
-* **ffmpeg 8.1.2**, LGPL, `xma1,xma2` only, via MSYS2 with `--toolchain=msvc`.
+* **ffmpeg 8.1.2**, LGPL, `xma1,xma2` only: `tools/build_ffmpeg_lgpl.sh`, run under MSYS2
+  (`pacman -S make nasm diffutils pkgconf`) from the vcvars wrapper. The script adds
+  `--toolchain=msvc` there and its header has the exact command. An unpacked MSYS2 base
+  archive does; nothing has to be installed.
   `MSYS2_PATH_TYPE=inherit` is load-bearing: without it `bash -l` resets PATH, `cl.exe`
   vanishes, and configure reports "C compiler test failed" as though the compiler were
   broken. **This build HAS its x86 assembly** (MSYS2 supplies `nasm`) where the Linux one

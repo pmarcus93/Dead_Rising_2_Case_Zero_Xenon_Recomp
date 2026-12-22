@@ -39,12 +39,35 @@
 # are the same file. A different major version would be a second variable in the one
 # artifact nobody re-tests.
 #
+# ON WINDOWS this runs under MSYS2 (packages: make nasm diffutils pkgconf) with MSVC's cl.
+# The MSVC environment has to reach the MSYS2 shell, so start it from the vcvars wrapper
+# with MSYS2_PATH_TYPE=inherit: without that, `bash -l` resets PATH, cl.exe vanishes and
+# configure reports "C compiler test failed" as though the compiler were broken.
+#
+#   set MSYS2_PATH_TYPE=inherit
+#   vc.bat <msys64>\usr\bin\bash.exe -lc "cd /c/<repo> && tools/build_ffmpeg_lgpl.sh /c/<prefix>"
+#
 # Usage:  tools/build_ffmpeg_lgpl.sh [prefix]     (default: thirdparty/ffmpeg-lgpl)
 set -euo pipefail
 
 VERSION=8.1.2
 PREFIX=${1:-$(cd "$(dirname "$0")/.." && pwd)/thirdparty/ffmpeg-lgpl}
 WORK=${CZ_FFMPEG_WORK:-/var/tmp/cz-ffmpeg-build}
+
+# MSVC's DLLs, not a MinGW build: the runtime links the import library with lld-link.
+WINDOWS=""
+TOOLCHAIN=""
+case "$(uname -s)" in
+    MSYS*|MINGW*)
+        WINDOWS=1
+        TOOLCHAIN="--toolchain=msvc"
+        command -v cl >/dev/null || {
+            echo "FAIL: no cl.exe on PATH. Start this through the vcvars wrapper with" >&2
+            echo "      MSYS2_PATH_TYPE=inherit (see the top of this script)." >&2
+            exit 1
+        }
+        ;;
+esac
 
 mkdir -p "$WORK"
 cd "$WORK"
@@ -85,6 +108,7 @@ else
     release artifact:
         sudo dnf install nasm        (Fedora)
         sudo apt install nasm        (Debian/Ubuntu)
+        pacman -S nasm               (MSYS2)
 WARN
 fi
 
@@ -94,7 +118,7 @@ echo "==> configuring (LGPL, xma1+xma2 only)"
 # it configure links whatever happens to be installed on the BUILD machine, which is
 # exactly how a bundle acquires dependencies nobody chose (and how a GPL-only external
 # library could sneak back in).
-"$SRC/configure" \
+"$SRC/configure" $TOOLCHAIN \
     --prefix="$PREFIX" \
     --enable-shared --disable-static \
     --disable-everything \
@@ -135,6 +159,27 @@ make install >>"$BUILD/make.log" 2>&1
 # The system build's closure is 120 objects. If ours is anywhere near that, the
 # --disable-autodetect did not take and the whole point of this script is lost.
 echo "==> result"
+if [ -n "$WINDOWS" ]; then
+    # The same check against what the DLL imports. dumpbin is MSVC's, so it is on PATH
+    # whenever cl is. Everything listed must be Windows' own or the MSVC runtime, which the
+    # packager bundles; a third-party name here means --disable-autodetect did not take.
+    for dll in "$PREFIX"/bin/avcodec-*.dll "$PREFIX"/bin/avutil-*.dll; do
+        [ -f "$dll" ] || { echo "FAIL: no $dll" >&2; exit 1; }
+        printf '    %-28s %8s KB\n' "$(basename "$dll")" "$(( $(stat -c%s "$dll") / 1024 ))"
+    done
+    deps=$(dumpbin -nologo -dependents "$(cygpath -w "$PREFIX"/bin/avcodec-*.dll)" \
+        | tr -d '\r' | sed -n 's/^ \{4\}\([^ ]*\.[dD][lL][lL]\)$/\1/p')
+    [ -n "$deps" ] || { echo "FAIL: dumpbin listed no imports; the check did not run" >&2; exit 1; }
+    echo "$deps" | sed 's/^/      /'
+    if echo "$deps" | grep -viE '^(avutil-[0-9]+|kernel32|user32|bcrypt|ole32|psapi|advapi32|shell32|vcruntime140(_1)?|ucrtbase|api-ms-win-.*)\.dll$'; then
+        echo "FAIL: the import above is not Windows' -- --disable-autodetect did not take." >&2
+        exit 1
+    fi
+    echo "    source: $WORK/$TARBALL"
+    sha256sum "$WORK/$TARBALL" | sed 's/^/    /'
+    echo "OK: $PREFIX"
+    exit 0
+fi
 for so in "$PREFIX"/lib/libavcodec.so.*.* "$PREFIX"/lib/libavutil.so.*.*; do
     [ -f "$so" ] || continue
     printf '    %-28s %8s KB\n' "$(basename "$so")" "$(( $(stat -Lc%s "$so") / 1024 ))"
