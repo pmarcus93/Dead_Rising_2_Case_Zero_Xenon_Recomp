@@ -82,6 +82,7 @@
 // be a known function start. Any mismatch declines the whole feature loudly.
 
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -1282,7 +1283,59 @@ struct SwapString
     const char* what;
     uint32_t off;                    // offset of the region inside the bank file
     std::vector<uint8_t> kb, pad;    // both variants, same region length
+    std::vector<uint8_t> other[kPadLayouts - 1];   // PlayStation, Nintendo; empty = as pad
+    const std::vector<uint8_t>& Text(int device) const
+    {
+        if (device == DEV_KB)
+            return kb;
+        if (device > DEV_PAD && !other[device - DEV_PAD - 1].empty())
+            return other[device - DEV_PAD - 1];
+        return pad;
+    }
+    bool Is(const uint8_t* region) const
+    {
+        for (int d = DEV_KB; d <= DEV_KB + kPadLayouts; ++d)
+            if (memcmp(region, Text(d).data(), Text(d).size()) == 0)
+                return true;
+        return false;
+    }
 };
+
+// THE TEXTS THAT NAME A BUTTON, on a pad that is not an Xbox pad. Three in the whole bank
+// (a census of all six languages): PRESS START, "Click LS button" (English only, the others
+// say "left stick") and "press A to continue" after a pad is unplugged. A new text has to
+// fit in the old one's bytes, which is why PlayStation keeps START: OPTIONS is longer. Its
+// cross is written X, as players call it. LS stays on Nintendo, which has no short name.
+std::vector<uint8_t> ForLayout(std::vector<uint8_t> text, CzPadLayout layout)
+{
+    const bool nintendo = layout == CzPadLayout::Nintendo;
+    const size_t len = text.size();
+    auto isLetter = [&](size_t i) { return i < len && isalpha(text[i]) && text[i] < 0x80; };
+    // `from` standing alone, not inside a word: RESTART, or the A of "And".
+    auto swap = [&](const std::string& from, const std::string& to) {
+        for (size_t i = 0; i + from.size() <= text.size(); ++i)
+            if (memcmp(text.data() + i, from.data(), from.size()) == 0 &&
+                (i == 0 || !isLetter(i - 1)) && !isLetter(i + from.size()))
+            {
+                text.erase(text.begin() + i, text.begin() + i + from.size());
+                text.insert(text.begin() + i, to.begin(), to.end());
+                text.resize(len, 0);      // the region keeps its size, NULs at the end
+                return;
+            }
+    };
+    if (nintendo)
+        swap("START", "+");
+    else
+        swap("LS button", "L3 button");
+    swap("A", nintendo ? "B" : "X");
+    return text;
+}
+
+void AddLayouts(SwapString& s)
+{
+    s.other[0] = ForLayout(s.pad, CzPadLayout::PlayStation);
+    s.other[1] = ForLayout(s.pad, CzPadLayout::Nintendo);
+}
 std::vector<SwapString> g_swapStrings;
 std::vector<uint8_t> g_bankFp;       // first 64 bytes: the in-memory locator
 std::vector<uint8_t> g_bankHdr;      // first 4096: hit confirmation / stale check
@@ -1364,6 +1417,7 @@ bool LoadStrSwap()
         s.off = uint32_t(hit - bank.data());
         s.kb.assign(p.kb, p.kb + p.len);
         s.pad.assign(p.pad, p.pad + p.len);
+        AddLayouts(s);
         g_swapStrings.push_back(std::move(s));
     }
 
@@ -1392,6 +1446,30 @@ bool LoadStrSwap()
                                     "the bank — the label stays as booted\n");
                 break;
             }
+
+        // The texts that name a button and have no keyboard wording of their own. In
+        // English 10015 and 10611 do have one, and are the pairs above.
+        for (uint32_t k = 0; k < n; ++k)
+        {
+            const uint32_t id = ids[k];
+            const bool start = id == 10015 || id == 10611;
+            if (!(start && !isEnglish) && id != 2154 && id != 2204 && id != 39600)
+                continue;
+            const auto* end = offs[k] < bank.size()
+                ? static_cast<const uint8_t*>(
+                      memchr(bank.data() + offs[k], 0, bank.size() - offs[k]))
+                : nullptr;
+            if (!end)
+                continue;
+            SwapString s;
+            s.what = "a text that names a button";
+            s.off = offs[k];
+            s.pad.assign(static_cast<const uint8_t*>(bank.data()) + offs[k], end + 1);
+            s.kb = s.pad;
+            AddLayouts(s);
+            if (s.other[0] != s.pad || s.other[1] != s.pad)
+                g_swapStrings.push_back(std::move(s));
+        }
     }
     if (g_swapStrings.empty())
         return false;
@@ -1676,10 +1754,9 @@ void DeviceWorker(uint8_t* base)
                 for (const SwapString& s : g_swapStrings)
                 {
                     uint8_t* region = base + *ba + s.off;
-                    if (memcmp(region, s.kb.data(), s.kb.size()) != 0 &&
-                        memcmp(region, s.pad.data(), s.pad.size()) != 0)
+                    if (!s.Is(region))
                         continue;      // not our model — refuse the write
-                    const auto& text = want != DEV_KB ? s.pad : s.kb;
+                    const auto& text = s.Text(want);
                     memcpy(region, text.data(), text.size());
                     ++strWrote;
                 }

@@ -3979,7 +3979,9 @@ The same swap shows the other pads' buttons (`controller_layout`, `settings-menu
 `tools/gen_pad_icons.py` draws them into `tools/release/pad_chips/<layout>/`, and
 `native_kbm.cpp` writes them over the glyphs it has located. They are finished texels read
 at run time, so the player's generated banks do not change. A glyph with no file keeps the
-Xbox art. The log names what is on screen: `[kbm] prompt art -> PAD (Nintendo)`. Both
+Xbox art. The log names what is on screen: `[kbm] prompt art -> PAD (Nintendo)`. The
+few texts that name a button follow as well, within the bytes of the text they replace
+(`ForLayout`), so PlayStation keeps PRESS START: OPTIONS is longer. Both
 variables above that keep the pad art (`CZ_NO_KB_PROMPTS`, `CZ_NO_NATIVE_KBM`) also keep it
 Xbox.
 
