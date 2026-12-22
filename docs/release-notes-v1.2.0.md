@@ -54,7 +54,7 @@ The Mac app is built for macOS 15 but has only been tested on a newer version. I
 start on yours, please open an issue.
 
 **You need your own copy of the game**, as its Xbox 360 package. No game data is
-included. Unpack the download, open it, and choose **INSTALL THE GAME**.
+included. Unpack the download, open it, and choose **Install the Game**.
 [How to install](https://github.com/pmarcus93/Dead_Rising_2_Case_Zero_Xenon_Recomp/blob/v1.2.0/README.md#how-to-install)
 has every step.
 
@@ -78,8 +78,8 @@ nearest one that does. 60 on a 144 Hz screen becomes 48.
 
 There are no plans to implement online functionality in this project. For online co-op, use
 wivi514's original v1.1.3 through the
-[XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher). JOIN CO-OP GAME and
-LEADERBOARDS are gone from the main menu, and so is ACHIEVEMENTS, which opened a screen that
+[XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher). Join Co-op Game and
+Leaderboards are gone from the main menu, and so is Achievements, which opened a screen that
 only an Xbox 360 has.
 
 ## If something goes wrong

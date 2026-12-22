@@ -60,9 +60,9 @@ macOS; Linux and Steam Deck downloads will follow once this version has been tes
 
 - The launcher and the in-game settings show the same settings, in three tabs, and both take
   keyboard, controller and mouse.
-- **INSTALL THE GAME** opens a file window. You can also drop the package, or a folder that
+- **Install the Game** opens a file window. You can also drop the package, or a folder that
   holds it, on the launcher. It accepts only this game and says why when it refuses a file.
-- EXPOSURE, which got darker as its number rose, is now BRIGHTNESS. Your setting carries over.
+- Exposure, which got darker as its number rose, is now Brightness. Your setting carries over.
 - One press no longer moves a setting twice.
 - If the game cannot start, a window says why.
 - The launcher is sharp on high-resolution screens.
@@ -98,8 +98,8 @@ macOS; Linux and Steam Deck downloads will follow once this version has been tes
 - The Mac app needs macOS 15 or later.
 - The launcher, the first line of `cz_runtime.log` and `--diag` show the version.
 - There are no plans to implement online functionality in this project. Online co-op stays
-  with the original v1.1.3, and JOIN CO-OP GAME and LEADERBOARDS are gone from the main menu.
-- ACHIEVEMENTS is gone from the main menu too. It opened a screen that only an Xbox 360 has,
+  with the original v1.1.3, and Join Co-op Game and Leaderboards are gone from the main menu.
+- Achievements is gone from the main menu too. It opened a screen that only an Xbox 360 has,
   so it did nothing here.
 - F9 bug reports are now for this project's GitHub issues.
 
