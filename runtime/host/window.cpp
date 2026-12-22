@@ -920,6 +920,38 @@ void PrintKeyMap()
                     "reach the guest.\n");
 }
 
+// What SDL knows the open pad to be. Written on the window thread, read by whoever draws
+// a prompt. Xbox while there is no pad, or one SDL cannot name: it is what the game ships.
+std::atomic<int> g_detectedLayout{ int(CzPadLayout::Xbox) };
+
+CzPadLayout LayoutOf(SDL_GameControllerType type)
+{
+    switch (type)
+    {
+        case SDL_CONTROLLER_TYPE_PS3:
+        case SDL_CONTROLLER_TYPE_PS4:
+        case SDL_CONTROLLER_TYPE_PS5:
+            return CzPadLayout::PlayStation;
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+            return CzPadLayout::Nintendo;
+        default:
+            return CzPadLayout::Xbox;
+    }
+}
+
+// EVERY PAD IS READ BY POSITION: the bottom face button is the game's A, whatever is
+// printed on it. By default SDL goes by the letter for pads it knows to be Nintendo's and
+// by position for all others, so a Switch Pro pad and an 8BitDo with the same lettering
+// played differently, and attack sat on the top button of one of them. The prompts follow
+// the lettering instead (CONTROLLER LAYOUT). Must run before SDL opens its first pad.
+void ReadPadsByPosition()
+{
+    SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
+}
+
 void OpenController(int deviceIndex)
 {
     if (g_controller || !SDL_IsGameController(deviceIndex))
@@ -933,8 +965,12 @@ void OpenController(int deviceIndex)
     }
     g_controllerId =
         SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_controller));
-    fprintf(stderr, "[host] controller attached: %s (instance %d)\n",
-            SDL_GameControllerName(g_controller), int(g_controllerId));
+    const SDL_GameControllerType type = SDL_GameControllerGetType(g_controller);
+    const CzPadLayout layout = LayoutOf(type);
+    g_detectedLayout.store(int(layout), std::memory_order_relaxed);
+    fprintf(stderr, "[host] controller attached: %s (instance %d, SDL type %d, %s layout)\n",
+            SDL_GameControllerName(g_controller), int(g_controllerId), int(type),
+            Settings_PadLayoutName(layout));
 }
 
 void CloseController(SDL_JoystickID which)
@@ -945,6 +981,7 @@ void CloseController(SDL_JoystickID which)
     SDL_GameControllerClose(g_controller);
     g_controller = nullptr;
     g_controllerId = -1;
+    g_detectedLayout.store(int(CzPadLayout::Xbox), std::memory_order_relaxed);
 }
 
 // DRIVE THE MOTORS (part 108). Window thread only — SDL_GameControllerRumble writes
@@ -2040,6 +2077,7 @@ bool Host_RunLauncher(const std::string& xexPath)
     // Host_WindowInit runs its enumeration, whose OpenController early-returns. The
     // subsystem init is tolerated-on-failure — a missing controller subsystem must
     // cost the keyboard nothing.
+    ReadPadsByPosition();
     const bool padSubsys = SDL_WasInit(SDL_INIT_GAMECONTROLLER)
                            || SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0;
     if (padSubsys)
@@ -2437,6 +2475,7 @@ bool Host_WindowInit()
     // The signal-handler hint is set at the top of this function, above the headless
     // early return, so that a run with no window still gets it — see the comment there.
 
+    ReadPadsByPosition();
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0)
     {
         fprintf(stderr,
@@ -3068,6 +3107,14 @@ SettingsMenu::Machine Host_PanelMachine()
     m.metalFx = VkRenderer_MetalFxAvailable();
     m.rayTracing = VkRenderer_RtAvailable();
     return m;
+}
+
+CzPadLayout Host_PadLayout()
+{
+    const CzPadLayout chosen = Settings_PadLayout();
+    return chosen != CzPadLayout::Auto
+               ? chosen
+               : CzPadLayout(g_detectedLayout.load(std::memory_order_relaxed));
 }
 
 bool Host_PadState(uint32_t userIndex, HostPadState& out)

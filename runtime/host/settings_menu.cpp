@@ -122,6 +122,7 @@ Range RangeOf(Row r, const Machine& m)
         case Row::DisplayMode:      return { 0, Settings_DisplayModeCount() - 1, 1, true };
         case Row::VSync:            return { 0, 1, 1, true };
         case Row::MetalFx:          return { 0, 1, 1, true };
+        case Row::PadLayout:        return { 0, 3, 1, true };
         case Row::Subtitles:        return { 0, 5, 1, true };
         case Row::SkipIntroLogos:   return { 0, 1, 1, true };
         // Degrees from the game's own camera (part 61).
@@ -146,6 +147,7 @@ int Get(Row r, const Machine& m)
         case Row::DisplayMode:      return int(Settings_DisplayMode());
         case Row::VSync:            return Settings_VSync() ? 1 : 0;
         case Row::MetalFx:          return Settings_MetalFx() ? 1 : 0;
+        case Row::PadLayout:        return int(Settings_PadLayout());
         case Row::Subtitles:        return LanguageIndex(Settings_Language());
         case Row::SkipIntroLogos:   return Settings_SkipIntroLogos() ? 1 : 0;
         case Row::FieldOfView:      return Settings_Fov();
@@ -170,6 +172,7 @@ void Set(Row r, int v)
         case Row::DisplayMode:      Settings_SetDisplayMode(CzDisplayMode(v)); break;
         case Row::VSync:            Settings_SetVSync(v != 0); break;
         case Row::MetalFx:          Settings_SetMetalFxMode(v); break;
+        case Row::PadLayout:        Settings_SetPadLayout(CzPadLayout(v)); break;
         case Row::Subtitles:        Settings_SetLanguage(kLanguageIds[v]); break;
         case Row::SkipIntroLogos:   Settings_SetSkipIntroLogos(v != 0); break;
         case Row::FieldOfView:      Settings_SetFov(v); break;
@@ -192,6 +195,7 @@ int Default(Row r)
         case Row::DisplayMode:      return int(d.displayMode);
         case Row::VSync:            return d.vsync ? 1 : 0;
         case Row::MetalFx:          return d.metalfx;
+        case Row::PadLayout:        return int(d.padLayout);
         case Row::Subtitles:        return LanguageIndex(d.language);
         case Row::SkipIntroLogos:   return d.skipIntroLogos ? 1 : 0;
         case Row::FieldOfView:      return d.fov;
@@ -217,6 +221,7 @@ std::string Text(Row r, int v)
         case Row::VSync:
         case Row::MetalFx:
         case Row::SkipIntroLogos: return UiText(v ? UiStr::On : UiStr::Off);
+        case Row::PadLayout: return Settings_PadLayoutName(CzPadLayout(v));
         case Row::Subtitles: return kLanguageNames[std::clamp(v, 0, 5)];
         case Row::Shadows: return UiText(kShadow[std::clamp(v, 0, 5)]);
         case Row::Msaa: return v == 0 ? UiText(UiStr::Off) : v == 1 ? "2X" : "4X";
@@ -387,6 +392,7 @@ UiStr LabelOf(Row r)
         case Row::ZombieDetail:     return UiStr::ZombieDetail;
         case Row::WorldDetail:      return UiStr::WorldDetail;
         case Row::MouseSensitivity: return UiStr::MouseSensitivity;
+        case Row::PadLayout:        return UiStr::PadLayout;
         case Row::Subtitles:        return UiStr::Subtitles;
         default:                    return UiStr::SkipIntroLogos;
     }
@@ -409,6 +415,7 @@ UiStr HelpOf(Row r)
         case Row::ZombieDetail:     return UiStr::HelpZombieDetail;
         case Row::WorldDetail:      return UiStr::HelpWorldDetail;
         case Row::MouseSensitivity: return UiStr::HelpMouseSensitivity;
+        case Row::PadLayout:        return UiStr::HelpPadLayout;
         case Row::Subtitles:        return UiStr::HelpSubtitles;
         default:                    return UiStr::HelpSkipIntroLogos;
     }
@@ -439,7 +446,7 @@ const char* RowName(Row r)
     static constexpr const char* kNames[] = {
         "resolution", "display mode", "vsync", "frame cap", "field of view", "metalfx",
         "shadows", "shadow bias", "msaa", "brightness", "zombie detail", "world detail",
-        "mouse sensitivity", "subtitles", "skip intro logos", "the tabs"
+        "controller layout", "mouse sensitivity", "subtitles", "skip intro logos", "the tabs"
     };
     static_assert(sizeof(kNames) / sizeof(kNames[0]) == size_t(Row::Count) + 1);
     return kNames[size_t(r)];
@@ -461,7 +468,8 @@ std::vector<Row> Rows(Tab tab, const Machine& m)
                      Row::ZombieDetail, Row::WorldDetail };
             break;
         default:
-            rows = { Row::MouseSensitivity, Row::Subtitles, Row::SkipIntroLogos };
+            rows = { Row::PadLayout, Row::MouseSensitivity, Row::Subtitles,
+                     Row::SkipIntroLogos };
             break;
     }
     return rows;

@@ -189,6 +189,11 @@ struct HostPadState
 // the keyboard. False when there is no window or the index is not one of those two.
 bool Host_PadState(uint32_t userIndex, HostPadState& out);
 
+// Whose button names the prompts should carry: the CONTROLLER LAYOUT setting, or for AUTO
+// the pad that is plugged in. Never Auto. Callable from any thread.
+enum class CzPadLayout : int;
+CzPadLayout Host_PadLayout();
+
 // One-shot F2 edge used by the title's explicit DebugJump bridge. Consuming the
 // edge keeps the frontend request independent of the guest's controller polling
 // rate and prevents a held key from requesting the screen every frame.

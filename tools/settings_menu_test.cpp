@@ -66,7 +66,8 @@ static void Load(const std::string& lines)
         << d.exposureX10 << "\ncrowd_lod_x10=" << d.crowdLodX10 << "\nworld_lod_x10="
         << d.worldLodX10 << "\nshadow_bias_x100=" << d.shadowBiasX100 << "\nmetalfx="
         << d.metalfx << "\nmouse_sens=" << d.mouseSens << "\nlanguage=" << d.language
-        << "\nskip_intro_logos=" << d.skipIntroLogos << "\n" << lines;
+        << "\nskip_intro_logos=" << d.skipIntroLogos << "\ncontroller_layout="
+        << int(d.padLayout) << "\n" << lines;
     Settings_Load(g_file.string());
 }
 

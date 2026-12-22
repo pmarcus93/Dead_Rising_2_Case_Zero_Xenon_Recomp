@@ -58,7 +58,15 @@ below gives the variable and what it is set to, because that is often in another
 
 B asks in the launcher because pads are read by position. On one with Nintendo's lettering
 the button marked A is B, and the first person to try one pressed it to play and saw the
-launcher vanish. SDL swaps the letters only for pads it knows to be Nintendo's.
+launcher vanish.
+
+**CONTROLLER LAYOUT** (`controller_layout`, 0 auto, 1 Xbox, 2 PlayStation, 3 Nintendo) says whose
+button names the prompts carry; it never moves a button. SDL's own default goes by the letter
+for pads it knows to be Nintendo's and by position for the rest, so two pads with the same
+lettering played differently. `ReadPadsByPosition` (`host/window.cpp`) turns that off. Checked
+with SDL's virtual pads: a Switch Pro id's first button reads as B by default and as A with the
+hint at 0, and Xbox, PS4, PS5 and 8BitDo ids read as A both ways. AUTO asks
+`SDL_GameControllerGetType`; a pad SDL cannot name counts as Xbox, which is why the row exists.
 
 Ladders (field of view, brightness, detail) stop at their ends and repeat while held, after
 400 ms and then every 100 ms. Lists without an order (display mode, language, on/off) wrap
@@ -69,7 +77,7 @@ down together with left or right only moves.
 ## Checking it without a window
 
 `settings_menu_test` drives every row and lays out every tab, in four languages, for keys
-and for a pad, in both frames: 2,880 pictures, each checked for text or boxes past their
+and for a pad, in both frames: 3,008 pictures, each checked for text or boxes past their
 edge and for characters the 5x7 font does not have. `--dump DIR` writes them as PPM files.
 It was run against four deliberate faults (a longer label, a wrong brightness step, a slower
 repeat, a click area moved 37 pixels) and each failed the prediction that covers it; so did
