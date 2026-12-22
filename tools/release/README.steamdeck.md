@@ -1,4 +1,8 @@
-# Dead Rising 2: Case Zero — native PC recompilation (Steam Deck build)
+# Case Zero Recomp Forward (Steam Deck build)
+
+**Case Zero Recomp Forward** continues
+[wivi514's original port](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp),
+which ended at v1.1.3. `CHANGELOG.md` says what has changed since.
 
 This is a native port of the Xbox 360 XBLA title *Dead Rising 2: Case Zero*
 (Capcom / Blue Castle Games, 2010), produced by static recompilation. It is not an
@@ -10,8 +14,8 @@ run turns it into everything else it needs.
 
 ## What is different about this build
 
-It is v1.1.0 with three changes, all of them for the Deck (the same three the v1.0.2
-Steam Deck build made):
+It is the Linux build with three changes, all of them for the Deck (the same three every
+Steam Deck build since v1.0.2 has made):
 
 * **No launcher.** The desktop build opens a small settings/install window first. On
   SteamOS that window is where the v1.0.2 crash a player reported happened, so this build skips it and
@@ -39,14 +43,14 @@ the three mattered, and the fix goes into the next release for everyone.
 
 ## Online and co-op on the Deck
 
-The game goes online — gamertag, achievements, friends, two-player co-op — only when
+The game goes online (gamertag, achievements, friends, two-player co-op) only when
 it is started by the [XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher),
 which is a separate program (not the small settings window this build removes).
 Started from Steam or a terminal as described below, it is the offline default
 profile: the full single-player game, nothing online. Saves are per profile, under
-`~/.local/share/Dead Rising 2 Case Zero/`. In co-op, the military arrival at the end
-of the game is single-player for now: the second player is dropped there rather than
-crash the host (a fix is in progress).
+`~/.local/share/Dead Rising 2 Case Zero/`. The launcher installs the
+original v1.1.3; the "Online play" section of this project's README on GitHub says how to
+start this version from it.
 
 ## Requirements
 
@@ -144,13 +148,13 @@ steps run again — your saves are unaffected, they live in the saved-games loca
 above. Deleting THAT folder removes your saves and settings; the game never does this
 itself.
 
-**Reporting a bug from inside the game: press F9.** The game writes a capture — the
-frame on screen, the log for the 60 s before and 15 s after, and your machine (OS, CPU,
-GPU, driver, settings) — that the XenonLive launcher's **Issues** tab lists. Open the
-launcher, write what happened, and Send; or Delete it. Nothing leaves your machine
-until you press Send. F8 does the same with three frames a half-second apart, for
-something that moves. The folder is bounded (the oldest captures are deleted when it
-passes 256 MB), and `CZ_BUG_REPORTS=0` turns the keys off.
+**Reporting a bug from inside the game: press F9.** The game saves a report: the picture on
+screen, the log for the 60 s before and 15 s after, and your machine (OS, CPU, GPU, driver,
+settings). The last `[bugreport]` line of `cz_runtime.log` says which folder it is in. Open an
+issue at <https://github.com/pmarcus93/Dead_Rising_2_Case_Zero_Xenon_Recomp/issues>, say what
+happened, and attach those files. Nothing is sent by itself. F8 does the same with several
+frames in a row, for something that moves. The oldest reports are deleted past 256 MB, and
+`CZ_BUG_REPORTS=0` turns the keys off.
 
 **A log of everything** is written to `cz_runtime.log` next to the game folder's
 `assets/`, and the previous run's log

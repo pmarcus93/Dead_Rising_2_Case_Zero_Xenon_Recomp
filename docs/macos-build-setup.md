@@ -87,7 +87,9 @@ resolution above 720p; only the colour of the garbage differed. Fixed by clampin
 the image and clearing the cube at creation. **Operator-verified: "reflections are fine
 now"; and on Linux at 3440x1440 the same day: "reflection looks fine".** For Case West: same engine, same cube path — check the clamp.
 
-## Release (v1.1.3, 2026-10-14) — the first and only macOS artifact
+## Release (v1.1.3, 2026-10-14) — the original project's macOS artifact
+
+The current procedure is `releasing.md`; the traps below still apply.
 
 `CaseZeroRecomp-macos-arm64.zip`, built at `bcaed0d`. The Release tree links **real SDL2**
 and the **LGPL xma-only ffmpeg**, built on the Mac with the same flags as

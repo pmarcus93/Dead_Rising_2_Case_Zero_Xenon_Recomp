@@ -1,5 +1,8 @@
 # Release programme — Windows, Linux, macOS (Apple Silicon)
 
+> **To make a release now, follow `releasing.md`.** This is the original project's plan and
+> record; its archives were named `CaseZeroRecomp-*`.
+
 > **THE DECISION, taken 2026-08-27.** *"We'll make it already recompiled for release to make
 > it easiest for the player. Just drop in the game."* — **shape (A)**: ship a compiled
 > `cz_runtime` per platform containing the recompiled image; the player supplies their own

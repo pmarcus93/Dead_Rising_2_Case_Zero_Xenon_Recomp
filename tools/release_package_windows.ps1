@@ -1,5 +1,5 @@
 # Assemble the Windows release artifact (docs/release-plan.md E.2) — the sibling of
-# tools/release_package_linux.sh, run ON the Windows box (ssh czwin; see
+# tools/release_package_linux.sh, run ON the Windows box (see
 # docs/windows-build-setup.md for the tree it assumes under C:\cz).
 #
 # The one structural difference from Linux, stated rather than left to be rediscovered:
@@ -14,16 +14,24 @@
 # build machine cannot see missing. ucrtbase is NOT bundled: it ships with Windows 10+.
 #
 # Usage (through the vcvars wrapper so VCToolsRedistDir is set):
-#   C:\cz\vc.bat powershell -ExecutionPolicy Bypass -File tools\release_package_windows.ps1
+#   C:\cz\vc.bat powershell -ExecutionPolicy Bypass -File tools\release_package_windows.ps1 `
+#       [-BuildDir D] [-OutDir D] [-Sdl2 D] [-Ffmpeg D] [-Xenos D] [-Curl D]
 param(
     [string]$BuildDir = "",
-    [string]$OutDir = ""
+    [string]$OutDir = "",
+    # Where each bundled library was built or unpacked. The defaults are the original
+    # maintainer's layout (windows-build-setup.md section 5); pass your own.
+    [string]$Sdl2 = "C:\cz\thirdparty\sdl2",
+    [string]$Ffmpeg = "C:\cz\thirdparty\ffmpeg-lgpl",
+    [string]$Xenos = "C:\cz\XenosRecomp",
+    [string]$Curl = "C:\cw\curl"
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 if (-not $BuildDir) { $BuildDir = Join-Path $Root "runtime\build" }
 if (-not $OutDir) { $OutDir = Join-Path $Root "dist" }
-$Name = "CaseZeroRecomp"
+$Name = "CaseZeroRecompForward"
+$Version = (Get-Content (Join-Path $Root "VERSION") -TotalCount 1).Trim()
 $Stage = Join-Path $OutDir $Name
 
 function Fail($msg) { Write-Error "FAIL: $msg"; exit 1 }
@@ -31,7 +39,7 @@ function Fail($msg) { Write-Error "FAIL: $msg"; exit 1 }
 $exe = Join-Path $BuildDir "cz_runtime.exe"
 if (-not (Test-Path $exe)) { Fail "no executable at $exe - build the runtime first (windows-build-setup.md section 6)" }
 
-Write-Host "==> staging $Stage"
+Write-Host "==> Case Zero Recomp Forward $Version, staging $Stage"
 # PRESERVE PLAYER DATA ACROSS A REPACKAGE. The staged folder doubles as a play copy
 # on this machine (the operator's sessions run from it), so assets\ can hold their
 # package, extracted game, save and grown shader cache. Part 85 lost exactly that:
@@ -46,7 +54,7 @@ if (Test-Path $stageAssets) {
     $pkgFiles = @(Get-ChildItem (Join-Path $stageAssets "package") -Recurse -File `
         -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 1MB })
     if ($player -or $pkgFiles) {
-        $keep = Join-Path $OutDir "CaseZeroRecomp.assets.keep"
+        $keep = Join-Path $OutDir "$Name.assets.keep"
         if (Test-Path $keep) { Fail "leftover $keep exists - a previous repackage did not restore it; resolve by hand" }
         Move-Item $stageAssets $keep
         Write-Host "    preserving play-copy assets ($((Get-ChildItem $keep -Directory | ForEach-Object Name) -join ', '))"
@@ -62,15 +70,15 @@ Copy-Item $exe $Stage
 # trustworthy from a script — and the gate below RUNS the staged exe, which is the
 # check that cannot lie about what resolves.
 $dlls = @(
-    @{ src = "C:\cz\thirdparty\sdl2\bin\SDL2.dll";                          why = "SDL2 (real, not sdl2-compat)" },
-    @{ src = "C:\cz\thirdparty\ffmpeg-lgpl\bin\avcodec-62.dll";             why = "ffmpeg LGPL, xma only" },
-    @{ src = "C:\cz\thirdparty\ffmpeg-lgpl\bin\avutil-60.dll";              why = "ffmpeg LGPL" },
-    @{ src = "C:\cz\XenosRecomp\thirdparty\dxc-bin\bin\x64\dxcompiler.dll"; why = "DXC - the shader translator dlopens it" },
+    @{ src = (Join-Path $Sdl2 "bin\SDL2.dll");                          why = "SDL2 (real, not sdl2-compat)" },
+    @{ src = (Join-Path $Ffmpeg "bin\avcodec-62.dll");             why = "ffmpeg LGPL, xma only" },
+    @{ src = (Join-Path $Ffmpeg "bin\avutil-60.dll");              why = "ffmpeg LGPL" },
+    @{ src = (Join-Path $Xenos "thirdparty\dxc-bin\bin\x64\dxcompiler.dll"); why = "DXC - the shader translator dlopens it" },
     # libxlive's HTTPS (co-op, the account, achievements): curl-for-win's single DLL
     # (schannel TLS, its own dependencies static). Without it beside the exe the process
     # exits at start with 0xC0000135 and an empty log - co-op plan part 3 found that on
     # this very machine. The build is configured against C:\cw\curl (build_cz_xlive.ps1).
-    @{ src = "C:\cw\curl\bin\libcurl-x64.dll";                           why = "libcurl (curl-for-win), libxlive's HTTPS" }
+    @{ src = (Join-Path $Curl "bin\libcurl-x64.dll");                           why = "libcurl (curl-for-win), libxlive's HTTPS" }
 )
 foreach ($d in $dlls) {
     if (-not (Test-Path $d.src)) { Fail "missing $($d.src) ($($d.why))" }
@@ -78,8 +86,16 @@ foreach ($d in $dlls) {
     $kb = [math]::Round((Get-Item $d.src).Length / 1KB)
     Write-Host ("    {0,-20} {1,8} KB  {2}" -f (Split-Path -Leaf $d.src), $kb, $d.why)
 }
-$curlLicence = Get-ChildItem -Recurse "C:\cw\curl\unz" -Filter COPYING.txt | Select-Object -First 1
-if (-not $curlLicence) { Fail "no COPYING.txt under C:\cw\curl\unz (the curl-for-win archive's licence)" }
+# THE LICENCE CHECK the Linux and macOS scripts make from link paths. ffmpeg embeds its
+# configure line in the DLL, so ask the DLL. A prebuilt ffmpeg, LGPL or not, is not what
+# THIRD_PARTY.md below describes: that is the XMA-only build of tools/build_ffmpeg_lgpl.sh.
+$ffText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $Stage "avcodec-62.dll")))
+if ($ffText -match "--enable-(gpl|nonfree)") { Fail "$Ffmpeg holds a GPL or non-free ffmpeg; it must not ship" }
+if ($ffText -notmatch "--disable-everything") {
+    Fail "$Ffmpeg is not the XMA-only build (no --disable-everything): tools/build_ffmpeg_lgpl.sh, windows-build-setup.md section 7"
+}
+$curlLicence = Get-ChildItem -Recurse $Curl -Filter COPYING.txt | Select-Object -First 1
+if (-not $curlLicence) { Fail "no COPYING.txt under $Curl (the curl-for-win archive's licence)" }
 Copy-Item $curlLicence.FullName (Join-Path $Stage "LICENSE.CURL")
 
 # The MSVC runtime, from the toolchain's redist directory (vc.bat sets
@@ -137,6 +153,7 @@ Write-Host ("    {0,-20}          26 key-cap prompt icons (our art)" -f "kbm_chi
 
 Copy-Item (Join-Path $Root "tools\extract_stfs.py") (Join-Path $Stage "tools")
 Copy-Item (Join-Path $Root "LICENSE") $Stage
+Copy-Item (Join-Path $Root "CHANGELOG.md") $Stage
 Copy-Item (Join-Path $Root "tools\release\README.md") $Stage
 Copy-Item (Join-Path $Root "tools\licenses\LICENSE.DXC.txt") (Join-Path $Stage "LICENSE.DXC")
 

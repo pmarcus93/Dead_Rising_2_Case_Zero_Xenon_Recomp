@@ -1,4 +1,8 @@
-# Dead Rising 2: Case Zero — native PC recompilation
+# Case Zero Recomp Forward
+
+**Case Zero Recomp Forward** continues
+[wivi514's original port](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp),
+which ended at v1.1.3. `CHANGELOG.md` says what has changed since.
 
 This is a native port of the Xbox 360 XBLA title *Dead Rising 2: Case Zero*
 (Capcom / Blue Castle Games, 2010), produced by static recompilation. It is not an
@@ -16,7 +20,7 @@ console); none block progress.
 ## Requirements
 
 * An x86-64 PC (Windows 10+ or Linux) with a working **Vulkan** driver (on Linux: if
-  `vulkaninfo` works, you are fine).
+  `vulkaninfo` works, you are fine), or an Apple Silicon Mac on macOS 13 or later.
 * Your own copy of the **Dead Rising 2: Case Zero** XBLA package (title ID `58410A8D`).
   It is the ~825 MB file your Xbox 360 downloaded; on the console's storage it lives at
   `Content/0000000000000000/58410A8D/000D0000/<a long hash, no file extension>`.
@@ -29,14 +33,19 @@ console); none block progress.
 
 ## Quick start
 
-1. Run the game — `cz_runtime.exe` on Windows, `./cz_runtime` on Linux. The
+1. **On a Mac, once, before the first start:** run
+   `xattr -dr com.apple.quarantine <this folder>` in Terminal. Apple has not notarised the
+   app, and without this macOS blocks it or hides its `assets` folder from it. Keep the app
+   and `assets` in the same folder.
+2. Run the game: `cz_runtime.exe` on Windows, `./cz_runtime` on Linux,
+   `CaseZeroRecompForward.app` on a Mac. The
    **launcher** opens. Press Enter on **INSTALL THE GAME** to browse for your XBLA package
    file, or drag it (or a folder it is in) onto the window. Putting it in `assets/package/`
    by hand works too.
-2. Pick your settings and press PLAY. The arrow keys (or D-pad) reach everything: left and
+3. Pick your settings and press PLAY. The arrow keys (or D-pad) reach everything: left and
    right on the tabs switch section, down goes to its settings. Q and E (LB and RB) switch
    section from anywhere, R (Y) puts a row back to its default, and the mouse works too.
-3. The first run sets everything up, once, with progress shown as it goes:
+4. The first run sets everything up, once, with progress shown as it goes:
    * unpacks the package (825 MB in, ~832 MB out),
    * prepares the game's shaders from its own disc data (1,367 of them, ~10 s),
    * generates the patched menu and key-prompt assets from your own game data,
@@ -44,7 +53,7 @@ console); none block progress.
      the first session plays like the second. A place no one has recorded yet may
      still translate a shader on the fly (a fraction of a second, in the
      background; the log says `first-sight translation` when it happens).
-4. Subsequent launches skip all of that and start straight into the game.
+5. Subsequent launches skip all of that and start straight into the game.
 
 The launcher's settings are also in the in-game settings menu, on the same three tabs. Your
 save games and settings live **outside this folder**, so reinstalling or deleting the
@@ -52,6 +61,7 @@ game can never touch them:
 
 * Windows: `Saved Games\Dead Rising 2 Case Zero\` (next to your Documents folder)
 * Linux: `~/.local/share/Dead Rising 2 Case Zero/`
+* Mac: `~/Library/Application Support/Dead Rising 2 Case Zero/`
 
 A build that finds saves in the old in-folder location (`assets/save/`) copies them
 over automatically on its first launch and leaves the originals as a backup.
@@ -94,13 +104,13 @@ steps run again — your saves are unaffected, they live in the saved-games loca
 above. Deleting THAT folder removes your saves and settings; the game never does this
 itself.
 
-**Reporting a bug from inside the game: press F9.** The game writes a capture — the
-frame on screen, the log for the 60 s before and 15 s after, and your machine (OS, CPU,
-GPU, driver, settings) — that the XenonLive launcher's **Issues** tab lists. Open the
-launcher, write what happened, and Send; or Delete it. Nothing leaves your machine
-until you press Send. F8 does the same with three frames a half-second apart, for
-something that moves. The folder is bounded (the oldest captures are deleted when it
-passes 256 MB), and `CZ_BUG_REPORTS=0` turns the keys off.
+**Reporting a bug from inside the game: press F9.** The game saves a report: the picture on
+screen, the log for the 60 s before and 15 s after, and your machine (OS, CPU, GPU, driver,
+settings). The last `[bugreport]` line of `cz_runtime.log` says which folder it is in. Open an
+issue at <https://github.com/pmarcus93/Dead_Rising_2_Case_Zero_Xenon_Recomp/issues>, say what
+happened, and attach those files. Nothing is sent by itself. F8 does the same with several
+frames in a row, for something that moves. The oldest reports are deleted past 256 MB, and
+`CZ_BUG_REPORTS=0` turns the keys off.
 
 **A log of everything** is written to `cz_runtime.log` next to the game folder's
 `assets/` (for the AppImage: next to the `.AppImage` file), and the previous run's log
@@ -123,7 +133,7 @@ until you turn it on. Three ways, all equivalent:
 **Properties**, and add a space and `--debug-menu` at the end of **Target**:
 
 ```
-"C:\Games\CaseZeroRecomp\cz_runtime.exe" --debug-menu
+"C:\Games\CaseZeroRecompForward\cz_runtime.exe" --debug-menu
 ```
 
 Now the original icon starts the game normally and this one starts it with the menu,
@@ -155,7 +165,7 @@ you care about first.
 ## What is in this bundle
 
 * `cz_runtime` / `cz_runtime.exe` — the game: recompiled code plus the host runtime.
-* `lib/` — bundled libraries (SDL2, an LGPL ffmpeg build for the 360's XMA audio, the
+* `lib/` (Windows: beside the executable; Mac: inside the app) — bundled libraries (SDL2, an LGPL ffmpeg build for the 360's XMA audio, the
   DirectX Shader Compiler used to translate shaders). Licenses are alongside, and
   `THIRD_PARTY.md` lists everything with provenance.
 * `tools/extract_stfs.py` — a reference unpacker; the runtime normally unpacks your

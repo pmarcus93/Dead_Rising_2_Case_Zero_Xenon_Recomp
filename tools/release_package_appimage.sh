@@ -34,9 +34,9 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-STAGE=${1:-$ROOT/dist/CaseZeroRecomp}
+STAGE=${1:-$ROOT/dist/CaseZeroRecompForward}
 OUT=${2:-$ROOT/dist}
-NAME=CaseZeroRecomp
+NAME=CaseZeroRecompForward
 APPDIR=$OUT/$NAME.AppDir
 IMG=$OUT/$NAME-linux-x86_64.AppImage
 RUNTIME=${CZ_APPIMAGE_RUNTIME:-$ROOT/thirdparty/appimage/runtime-x86_64}
@@ -90,7 +90,7 @@ cp "$STAGE/assets/package/PUT_YOUR_GAME_HERE.txt" "$APPDIR/usr/PUT_YOUR_GAME_HER
 
 cat > "$APPDIR/AppRun" <<'SH'
 #!/bin/sh
-# AppRun for CaseZeroRecomp. The runtime resolves its data root from $APPIMAGE (the
+# AppRun for CaseZeroRecompForward. The runtime resolves its data root from $APPIMAGE (the
 # directory beside this file) on its own; this script's one job is to seed that
 # directory's assets/package/ with the marker file on the first launch, so that the
 # first-run refusal points at a directory that exists. CZ_ROOT, if set, wins and nothing
@@ -109,8 +109,8 @@ chmod +x "$APPDIR/AppRun"
 cat > "$APPDIR/cz_runtime.desktop" <<'DESK'
 [Desktop Entry]
 Type=Application
-Name=Dead Rising 2: Case Zero Recomp
-Comment=Static recompilation of the Xbox 360 XBLA title, for PC
+Name=Case Zero Recomp Forward
+Comment=Dead Rising 2: Case Zero, recompiled for PC
 Exec=cz_runtime
 Icon=cz_runtime
 Terminal=false

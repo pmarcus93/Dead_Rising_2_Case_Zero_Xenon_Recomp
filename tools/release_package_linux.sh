@@ -32,7 +32,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD=${1:-$ROOT/runtime/build-release}
 OUT=${2:-$ROOT/dist}
-NAME=CaseZeroRecomp
+NAME=CaseZeroRecompForward
+VERSION=$(cat "$ROOT/VERSION")
 STAGE=$OUT/$NAME
 # Where the ffmpeg source and the SDL2 prefix are: the host scripts' defaults, or wherever
 # tools/release_build_oldbase.sh put them for a container build (it exports both).
@@ -82,7 +83,7 @@ if ldd "$BUILD/cz_runtime" | grep -qE 'libcurl|libssl|libcrypto'; then
     tools/release_build_oldbase.sh   (builds the static curl and configures with it)"
 fi
 
-echo "==> staging $STAGE"
+echo "==> Case Zero Recomp Forward $VERSION, staging $STAGE"
 # PRESERVE PLAYER DATA ACROSS A REPACKAGE (part 85, and the Windows script carries the
 # same guard with the story of why): a staged folder that has been PLAYED holds the
 # player's package, extracted game, save and grown shader cache under assets/, and an
@@ -184,7 +185,7 @@ This build ships no game data and cannot supply it. Nothing else goes in this
 directory; the unpacked files are written to ../game/ on first run.
 TXT
 
-cp "$ROOT/LICENSE" "$STAGE/"
+cp "$ROOT/LICENSE" "$ROOT/CHANGELOG.md" "$STAGE/"
 cp "${CZ_PKG_README:-$ROOT/tools/release/README.md}" "$STAGE/README.md"
 
 # THE PRE-WARM SEED (part 85): pipeline keys from an operator playthrough, read by
@@ -326,7 +327,7 @@ if [ -n "${CZ_PKG_TARGZ:-}" ]; then
 else
     tar --zstd -cf "$TAR" -C "$OUT" "$NAME"
 fi
-sha256sum "$TAR" > "$TAR.sha256"
+(cd "$OUT" && sha256sum "$(basename "$TAR")" > "$(basename "$TAR").sha256")
 
 printf '    %s  %s MB\n' "$(basename "$TAR")" "$(( $(stat -c%s "$TAR") / 1024 / 1024 ))"
 cat "$TAR.sha256" | sed 's/^/    /'

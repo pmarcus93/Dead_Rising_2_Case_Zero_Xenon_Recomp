@@ -27,14 +27,14 @@ folder is simply visible. The tarball also has one less moving part: an AppImage
 itself with FUSE, and where FUSE is missing the fallback re-extracts 27 MB on every
 launch. The unpacked build needs only Vulkan, libm and libc from the system.
 
-1. In Desktop Mode, make a folder, e.g. `~/Games/CaseZeroRecomp/` (the SD card is fine —
+1. In Desktop Mode, make a folder, e.g. `~/Games/CaseZeroRecompForward/` (the SD card is fine —
    budget ~3 GB for the package plus what the first run unpacks).
-2. Unpack **`CaseZeroRecomp-linux-x86_64.tar.zst`** into it. In Konsole:
+2. Unpack **`CaseZeroRecompForward-linux-x86_64.tar.zst`** into it. In Konsole:
    ```
-   tar --zstd -xf CaseZeroRecomp-linux-x86_64.tar.zst
+   tar --zstd -xf CaseZeroRecompForward-linux-x86_64.tar.zst
    ```
    (If you would rather use the AppImage, put it in the folder and `chmod +x` it; every
-   step below is the same with `./CaseZeroRecomp-linux-x86_64.AppImage` in place of
+   step below is the same with `./CaseZeroRecompForward-linux-x86_64.AppImage` in place of
    `./cz_runtime`.)
 3. Put your package file in **`assets/package/`** inside that folder. If the folder is not
    there yet, the first launch makes it — or drag the package onto the launcher window.
@@ -64,7 +64,7 @@ launch. The unpacked build needs only Vulkan, libm and libc from the system.
 
 ## The Windows build under Proton (second — only if you also want to)
 
-1. Unzip `CaseZeroRecomp-windows-x86_64.zip` into `~/Games/CaseZeroRecomp-win/`, put the
+1. Unzip `CaseZeroRecompForward-windows-x86_64.zip` into `~/Games/CaseZeroRecompForward-win/`, put the
    package in its `assets/package/`.
 2. Add `cz_runtime.exe` as a non-Steam game, set Properties → Compatibility → force
    Proton (say which version — Proton 9, 10, Experimental, GE).

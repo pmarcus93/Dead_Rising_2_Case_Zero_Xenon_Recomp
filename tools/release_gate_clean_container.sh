@@ -28,7 +28,7 @@
 # Usage:  tools/release_gate_clean_container.sh [stageDir] [image]
 set -uo pipefail
 
-STAGE=${1:-$(cd "$(dirname "$0")/.." && pwd)/dist/CaseZeroRecomp}
+STAGE=${1:-$(cd "$(dirname "$0")/.." && pwd)/dist/CaseZeroRecompForward}
 IMAGE=${2:-registry.fedoraproject.org/fedora-minimal:latest}
 
 # THE APPIMAGE MODE (part 104). Given a .AppImage instead of a stage directory, the file
@@ -215,7 +215,7 @@ else
 fi
 
 echo "--- the bundle carries the release files:"
-for f in README.md THIRD_PARTY.md LICENSE cz_defaults.env prewarm.keys vs_recipes.bin lib/libdxcompiler.so lib/LICENSE.DXC; do
+for f in README.md CHANGELOG.md THIRD_PARTY.md LICENSE cz_defaults.env prewarm.keys vs_recipes.bin lib/libdxcompiler.so lib/LICENSE.DXC; do
     if [ -e "$APP/$f" ]; then echo "    $f present"; else echo "    $f MISSING"; fi
 done
 

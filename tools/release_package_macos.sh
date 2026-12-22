@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Assemble the macOS (Apple Silicon) release artifact — release-plan milestone C.4, the
-# sibling of tools/release_package_linux.sh. Run ON the Mac (ssh czmac; see
+# sibling of tools/release_package_linux.sh. Run ON the Mac (see
 # docs/macos-build-setup.md), against a Release tree configured with the LGPL ffmpeg and
 # the real SDL2 built there (that doc's "Release" section has the exact cmake line).
 #
@@ -10,7 +10,7 @@
 # player's game package and everything first run unpacks from it live in that `assets/`,
 # so it must sit BESIDE the bundle: writing inside a signed .app would break its seal, and
 # a bundle with no `assets/` anywhere above it resolves the root to its own MacOS dir. So
-# the archive is CaseZeroRecomp/{CaseZeroRecomp.app, assets/package/, README...} — the
+# the archive is CaseZeroRecompForward/{CaseZeroRecompForward.app, assets/package/, README...} — the
 # same shape as the Linux tarball, with the .app where the Linux executable is.
 #
 # WHAT GOES INSIDE THE BUNDLE, and why each one:
@@ -40,6 +40,7 @@
 #
 # Usage:  tools/release_package_macos.sh [BUILD_DIR] [OUT_DIR]
 #   CZ_FFMPEG_PREFIX / CZ_SDL2_PREFIX  where the LGPL ffmpeg and SDL2 were installed
+#                                      (default: this repo's thirdparty/)
 #   CZ_DXC_LIB                         the arm64 libdxcompiler.dylib
 #   CZ_FFMPEG_TARBALL                  the ffmpeg source tarball, hashed into THIRD_PARTY.md
 set -euo pipefail
@@ -47,17 +48,18 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD=${1:-$ROOT/runtime/build-release}
 OUT=${2:-$ROOT/dist}
-NAME=CaseZeroRecomp
+NAME=CaseZeroRecompForward
+VERSION=$(cat "$ROOT/VERSION")
 STAGE=$OUT/$NAME
 APP=$STAGE/$NAME.app
-FFPFX=${CZ_FFMPEG_PREFIX:-$HOME/cz/thirdparty/ffmpeg-lgpl}
-SDL2PFX=${CZ_SDL2_PREFIX:-$HOME/cz/thirdparty/sdl2}
-DXC_SRC=${CZ_DXC_LIB:-$HOME/cz/XenosRecomp/thirdparty/dxc-bin/lib/arm64/libdxcompiler.dylib}
-FFTAR=${CZ_FFMPEG_TARBALL:-$HOME/cz/tp-work/ffmpeg-8.1.2.tar.xz}
+FFPFX=${CZ_FFMPEG_PREFIX:-$ROOT/thirdparty/ffmpeg-lgpl}
+SDL2PFX=${CZ_SDL2_PREFIX:-$ROOT/thirdparty/sdl2}
+DXC_SRC=${CZ_DXC_LIB:-${XENOS_ROOT:-$HOME/GithubRepo/XenosRecomp}/thirdparty/dxc-bin/lib/arm64/libdxcompiler.dylib}
+FFTAR=${CZ_FFMPEG_TARBALL:-/var/tmp/cz-ffmpeg-build/ffmpeg-8.1.2.tar.xz}
 BREW=$(brew --prefix 2>/dev/null || echo /opt/homebrew)
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
-[ "$(uname -s)" = Darwin ] || fail "this script runs on the Mac (ssh czmac)"
+[ "$(uname -s)" = Darwin ] || fail "this script runs on a Mac"
 [ -x "$BUILD/cz_runtime" ] || fail "no executable at $BUILD/cz_runtime"
 [ -f "$DXC_SRC" ] || fail "no libdxcompiler.dylib at $DXC_SRC (set CZ_DXC_LIB)"
 
@@ -81,7 +83,7 @@ if [ -d "$STAGE/assets" ] && { [ -d "$STAGE/assets/game" ] || [ -d "$STAGE/asset
     echo "    preserving play-copy assets ($(ls "$KEEP" | tr '\n' ' '))"
 fi
 
-echo "==> staging $STAGE"
+echo "==> Case Zero Recomp Forward $VERSION, staging $STAGE"
 rm -rf "$STAGE"
 MACOS=$APP/Contents/MacOS
 LIB=$APP/Contents/Frameworks
@@ -170,18 +172,18 @@ CHIPS=$(ls "$ROOT/tools/release/kbm_chips"/*.dxt | wc -l | tr -d ' ')
 mkdir -p "$RES/kbm_chips" && cp "$ROOT/tools/release/kbm_chips"/*.dxt "$RES/kbm_chips/"
 printf 'CZ_VKDRAW=1\nCZ_LAUNCHER=1\n' > "$RES/cz_defaults.env"
 
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key><string>cz_runtime</string>
-    <key>CFBundleIdentifier</key><string>io.github.wivi514.casezerorecomp</string>
-    <key>CFBundleName</key><string>Case Zero Recomp</string>
-    <key>CFBundleDisplayName</key><string>Dead Rising 2: Case Zero (Recomp)</string>
+    <key>CFBundleIdentifier</key><string>io.github.pmarcus93.casezerorecompforward</string>
+    <key>CFBundleName</key><string>Case Zero Recomp Forward</string>
+    <key>CFBundleDisplayName</key><string>Case Zero Recomp Forward</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.1.3</string>
-    <key>CFBundleVersion</key><string>1.1.3</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$VERSION</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSArchitecturePriority</key><array><string>arm64</string></array>
     <key>NSHighResolutionCapable</key><true/>
@@ -202,10 +204,10 @@ runtime looks recursively.
 This build ships no game data and cannot supply it. Nothing else goes in this
 directory; the unpacked files are written to ../game/ on first run.
 
-Keep this assets folder next to CaseZeroRecomp.app: the app finds it by looking in the
+Keep this assets folder next to CaseZeroRecompForward.app: the app finds it by looking in the
 folder it sits in.
 TXT
-cp "$ROOT/LICENSE" "$STAGE/"
+cp "$ROOT/LICENSE" "$ROOT/CHANGELOG.md" "$STAGE/"
 cp "${CZ_PKG_README:-$ROOT/tools/release/README.md}" "$STAGE/README.md"
 
 mkdir -p "$RES/licenses"
@@ -218,7 +220,7 @@ echo "==> THIRD_PARTY.md"
     echo '| component | licence | how it is here |'
     echo '|---|---|---|'
     echo '| XenonRecomp / XenosRecomp (hedge-dev) | MIT | the recompiled image and the translated shaders are their output |'
-    echo '| SDL2 | zlib | `CaseZeroRecomp.app/Contents/Frameworks/` |'
+    echo '| SDL2 | zlib | `CaseZeroRecompForward.app/Contents/Frameworks/` |'
     echo '| ffmpeg — libavcodec, libavutil | LGPL 2.1 or later | `.../Frameworks/`; see below |'
     echo '| Vulkan loader | Apache 2.0 | `.../Frameworks/libvulkan.1.dylib` |'
     echo '| MoltenVK | Apache 2.0 | `.../Frameworks/libMoltenVK.dylib`, the Vulkan driver over Metal |'
@@ -269,7 +271,8 @@ rm -f "$ZIP"
 # exactly as Finder's own "Compress" does.
 (cd "$OUT" && ditto -c -k --sequesterRsrc --keepParent "$NAME" "$ZIP")
 printf '    %s  %s MB\n' "$(basename "$ZIP")" "$(( $(stat -f%z "$ZIP") / 1048576 ))"
-shasum -a 256 "$ZIP" | sed 's/^/    sha256 /'
+(cd "$OUT" && shasum -a 256 "$(basename "$ZIP")" > "$(basename "$ZIP").sha256")
+sed 's/^/    sha256 /' "$ZIP.sha256"
 
 if [ -n "$KEEP" ]; then
     rm -rf "$STAGE/assets" && mv "$KEEP" "$STAGE/assets"

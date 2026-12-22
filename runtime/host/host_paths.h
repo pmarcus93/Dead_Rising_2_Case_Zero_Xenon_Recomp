@@ -32,7 +32,7 @@
 //      the first directory that contains an `assets` subdirectory. This covers BOTH
 //      layouts with one rule:
 //         dev      <repo>/runtime/build/cz_runtime   -> <repo>          (2 levels up)
-//         release  CaseZeroRecomp/cz_runtime         -> CaseZeroRecomp  (0 levels up)
+//         release  CaseZeroRecompForward/cz_runtime  -> CaseZeroRecompForward  (0 levels up)
 //      The release tree ships assets/package/PUT_YOUR_GAME_HERE.txt precisely so that
 //      `assets` exists before the player has done anything (release-plan §2.2).
 //   3. Failing that, the executable's own directory. A first-run build whose `assets`

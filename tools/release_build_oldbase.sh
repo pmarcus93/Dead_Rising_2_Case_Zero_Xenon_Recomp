@@ -192,7 +192,7 @@ echo "==> tools/release_text_identity.sh (build type is a null on THIS toolchain
 tools/release_text_identity.sh "$MATCH" "$REL"
 
 echo "==> packaging (ldd resolved INSIDE the old base, so the bundled libstdc++ is the base's)"
-# A variant packages into its OWN dist directory: the stage is $OUT/CaseZeroRecomp in
+# A variant packages into its OWN dist directory: the stage is $OUT/CaseZeroRecompForward in
 # both cases (players should find the same folder name inside either archive), so sharing
 # an $OUT would have one build silently overwrite the other's staged tree.
 tools/release_package_linux.sh "$REL" "${CZ_PKG_OUT:-dist}"
@@ -200,10 +200,10 @@ IN
 
 echo
 echo "==> NEXT"
-echo "    tools/release_package_appimage.sh                     # wrap dist/CaseZeroRecomp"
+echo "    tools/release_package_appimage.sh                     # wrap dist/CaseZeroRecompForward"
 echo "    # AT THE FLOOR (ubuntu:22.04 = glibc 2.35, the base): both must print GATE PASSED"
-echo "    tools/release_gate_clean_container.sh dist/CaseZeroRecomp docker.io/library/ubuntu:22.04"
-echo "    tools/release_gate_clean_container.sh dist/CaseZeroRecomp-linux-x86_64.AppImage docker.io/library/ubuntu:22.04"
+echo "    tools/release_gate_clean_container.sh dist/CaseZeroRecompForward docker.io/library/ubuntu:22.04"
+echo "    tools/release_gate_clean_container.sh dist/CaseZeroRecompForward-linux-x86_64.AppImage docker.io/library/ubuntu:22.04"
 echo "    # BELOW the floor (Rocky 9 = glibc 2.34): expected to REFUSE with 'GLIBC_2.35 not found'"
 echo "    # (libavutil needs 2.35) — a demonstration of the documented floor, not a passing gate"
-echo "    tools/release_gate_clean_container.sh dist/CaseZeroRecomp quay.io/rockylinux/rockylinux:9-minimal"
+echo "    tools/release_gate_clean_container.sh dist/CaseZeroRecompForward quay.io/rockylinux/rockylinux:9-minimal"

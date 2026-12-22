@@ -1,0 +1,152 @@
+# Making a release of Case Zero Recomp Forward
+
+How one version goes from `master` to five downloads. `release-plan.md` is the original
+project's plan and execution record: read it for why a gate exists, and this for what to do.
+
+## The rules
+
+- **`VERSION` is the only place the number is written.** CMake, the launcher, the log and the
+  packagers read it. Versions are `MAJOR.MINOR.PATCH`, tags are `vMAJOR.MINOR.PATCH`, and the
+  original project's tags end at `v1.1.3`. PATCH is for fixes, MINOR for anything a player
+  would notice as new, MAJOR for something that breaks saves or the speedrun block.
+- **Every artifact is built from the tag.** `tools/release_check.sh` says whether a tree is
+  the release. Run it on every machine.
+- **Configure after the tag exists.** The build string is read by CMake at configure time, so
+  an old build directory reports an old commit until `cmake -S runtime -B <dir>` runs again.
+- **A published version is never rebuilt in place.** Raise PATCH.
+- **No CI runner can build a release**, because none may hold the game. CI compiles the host
+  code against a stub, and on this fork it skips even that (it wants a deploy key to clone
+  XenonLive, which has since become public).
+
+## What is built where
+
+| artifact (`CaseZeroRecompForward-...`) | machine | command |
+|---|---|---|
+| `macos-arm64.zip` | an Apple Silicon Mac | `tools/release_package_macos.sh` |
+| `windows-x86_64.zip` | a Windows PC | `tools\release_package_windows.ps1` |
+| `linux-x86_64.tar.zst` | x86-64 Linux with podman | `tools/release_build_oldbase.sh` |
+| `linux-x86_64.AppImage` | the same, after the tarball | `tools/release_package_appimage.sh` |
+| `steamdeck-x86_64.tar.gz` | the same | `tools/release_build_steamdeck.sh` |
+
+Every machine needs the game package unpacked, the four sibling checkouts (XenonRecomp and
+XenosRecomp with `patches/` applied, XenonLive, XenonLive_Launcher) and a **fresh `ppc/`**.
+
+## 1. Prepare, on any machine
+
+1. Move the changelog's entries under `## [X.Y.Z] - YYYY-MM-DD` and set `VERSION`.
+2. Write `docs/release-notes-vX.Y.Z.md`. Text below the first `---` becomes the GitHub page.
+3. Merge to `master`, then:
+
+```
+tools/release_check.sh --untagged
+git tag -a vX.Y.Z -m "Case Zero Recomp Forward vX.Y.Z"
+git push origin vX.Y.Z
+```
+
+Name `origin`. `upstream` is the original project.
+
+To try the artifacts first, build them before tagging. They work the same, but the log names
+a commit instead of the tag, and they must be rebuilt from the tag to ship.
+
+## 2. Build, on each machine
+
+First, everywhere:
+
+```
+git fetch --tags && git checkout vX.Y.Z
+tools/release_check.sh                 # Windows: from Git Bash
+cd config && <XenonRecomp>/build/XenonRecomp/XenonRecomp CaseZero.toml \
+    <XenonRecomp>/XenonUtils/ppc_context.h
+```
+
+The recompiler's log must have no `jump outside function` and no `ERROR:`.
+
+### macOS
+
+The first time, build SDL2 2.32.10 and the XMA-only ffmpeg 8.1.2 into `thirdparty/sdl2` and
+`thirdparty/ffmpeg-lgpl` with the flags in `tools/build_sdl2.sh` and
+`tools/build_ffmpeg_lgpl.sh` (the scripts themselves assume Linux). Homebrew's copies must
+not ship: its SDL2 is a shim over SDL3 and its ffmpeg is GPL. The packager refuses both.
+
+```
+cmake -S runtime -B runtime/build-release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DXENON_ROOT=... -DXENOS_ROOT=... -DXLIVE_ROOT=... -DXLIVE_LAUNCHER_ROOT=... \
+  -DCZ_FFMPEG_PREFIX=$PWD/thirdparty/ffmpeg-lgpl -DCZ_SDL2_PREFIX=$PWD/thirdparty/sdl2 \
+  -DCZ_BUNDLE_RPATH=OFF -DCZ_SPLIT_DEBUG=OFF
+ninja -C runtime/build-release
+tools/release_package_macos.sh
+```
+
+**Gate:** the script verifies the signature and runs `--smoke`. Then unzip the archive into
+an empty folder and start that copy, with a package and nothing else: it must install,
+reach the title and play. The app is ad-hoc signed; notarising it needs Apple's paid
+developer account.
+
+### Windows
+
+`windows-build-setup.md` has the toolchain. From its `vcvars` wrapper:
+
+```
+cmake -S runtime -B runtime\build-release -G Ninja -DCMAKE_BUILD_TYPE=Release ...
+cmake --build runtime\build-release
+powershell -ExecutionPolicy Bypass -File tools\release_package_windows.ps1 `
+  -BuildDir runtime\build-release -Sdl2 D:\... -Ffmpeg D:\... -Xenos D:\... -Curl D:\...
+```
+
+The four paths default to the original maintainer's folders. Two traps:
+
+- **ffmpeg must be the XMA-only build** (section 7 of that document, needs MSYS2). The script
+  reads the DLL's own configure line and refuses a prebuilt one, even an LGPL one.
+- **libcurl is required**: curl-for-win's `libcurl-x64.dll` with its `COPYING.txt`. A build
+  configured without it has no online play.
+
+**Gate:** the script runs `--smoke` on the staged copy. Then unzip it on a machine or an
+account without the development tree and go through the first run.
+
+### Linux and Steam Deck
+
+```
+tools/release_build_oldbase.sh          # Ubuntu 22.04 container: runs on glibc 2.35 and up
+tools/release_package_appimage.sh
+tools/release_build_steamdeck.sh        # writes to dist-steamdeck/
+```
+
+**Gates,** each must print `GATE PASSED`:
+
+```
+D=dist/CaseZeroRecompForward
+tools/release_gate_clean_container.sh $D docker.io/library/ubuntu:22.04
+tools/release_gate_clean_container.sh $D-linux-x86_64.AppImage docker.io/library/ubuntu:22.04
+CZ_GATE_SYSTEM_CXX=1 tools/release_gate_clean_container.sh \
+    dist-steamdeck/CaseZeroRecompForward docker.io/library/ubuntu:22.04
+```
+
+The container has no graphics card. Someone still has to play it, on a Deck for the Deck one.
+
+## 3. Publish
+
+Copy every archive **and its `.sha256`** into one folder on a machine with `gh`, and record
+each build in the table at the top of the release notes. Then:
+
+```
+tools/release_publish.sh FOLDER --dry-run
+tools/release_publish.sh FOLDER            # --partial if a platform is not ready
+```
+
+It checks the files against the machines that built them, writes `SHA256SUMS`, and opens a
+**draft** on `origin`. Do not use `gh release create` by hand: inside a fork, `gh` picks the
+original repository. Read the draft on GitHub, then press Publish.
+
+A platform left out can join later with `gh release upload vX.Y.Z FILE -R <repository>`.
+Upload the regenerated `SHA256SUMS` with it (`--clobber`).
+
+## What the name does not change
+
+- The executable is `cz_runtime` and the environment variables start with `CZ_`.
+- Saves stay in `Dead Rising 2 Case Zero`, so a player moves over without doing anything.
+- The speedrun block's address and layout (`speedrun-block.md`).
+- The bug-report folder and `capture.json`, which follow XenonLive's format.
+
+The XenonLive launcher finds games through a list compiled into it, which names the original
+repository and the archive name `CaseZeroRecomp`. It would need a change on its side to
+install this project. README, "Online play", has the way around.
