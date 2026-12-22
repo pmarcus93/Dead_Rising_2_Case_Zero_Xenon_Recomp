@@ -1,8 +1,11 @@
 // THE BUG-REPORT CAPTURE: F9 (one frame) or F8 (twenty consecutive frames) writes a
-// directory the XenonLive launcher's Issues tab lists — the picture, the log for the
+// directory a player attaches to a GitHub issue — the picture, the log for the
 // 60 s before the key and the 15 s after, and the machine (OS, CPU, GPU, driver, RAM,
 // the game's version and settings) — so a player's report arrives with everything a
 // developer needs, without the player collecting any of it.
+//
+// The XenonLive launcher's Issues tab lists the same directory, but what it sends goes to
+// the ORIGINAL port's maintainer, who has stopped; so the messages here point at GitHub.
 //
 // The contract is XenonLive's docs/bug-reports.md: <data dir>/captures/<name>/ with a
 // capture.json naming the files, written as <name>.partial/ and renamed when whole

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "project_version.h"
 #include "settings_menu.h"
 #include "ui_font.h"
 #include "ui_strings.h"
@@ -252,7 +253,11 @@ Picture DrawLauncher(const Machine& m, const Cursor& c, const LauncherBox& box)
     p.h = kLauncherH;
     Painter d{ p };
     d.Box(0, 0, p.w, p.h, kBack);
-    d.Text(24, 20, "DEAD RISING 2 - CASE ZERO", 3, kCream, p.w - 24);
+    // The game's name is the heading; which build of the port this is sits opposite it.
+    const std::string build = std::string("FORWARD ") + ProjectVersion();
+    const int buildX = p.w - 24 - Painter::Width(build, 2);
+    d.Text(24, 20, "DEAD RISING 2 - CASE ZERO", 3, kCream, buildX - 12);
+    d.Text(buildX, 24, build, 2, kDim, p.w - 24);
 
     const int bx = 24, by = 58, bw = p.w - 48, bh = 92;
     const int ix = bx + 12, iw = bw - 24;

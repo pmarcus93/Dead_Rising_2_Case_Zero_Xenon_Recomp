@@ -5016,8 +5016,9 @@ tools/part118_campaign.sh / part118_campaign2.sh <bin> [N]   campaign 1 (stock /
 
 ## The bug-report capture (co-op part 6 follow-up, 2026-09-13; `host/bug_report.cpp`)
 
-**F9** (one frame) and **F8** (twenty CONSECUTIVE presented frames — the report keeps what fits its 8 MiB, the whole burst lands full-size in `~/.config/XenonLive/bursts/<name>/`, for frame-to-frame diffs) write a capture the XenonLive
-launcher's Issues tab lists and can send: `screenshot.png` (+ `burst_2/3.png` for F8),
+**F9** (one frame) and **F8** (twenty CONSECUTIVE presented frames — the report keeps what fits its 8 MiB, the whole burst lands full-size in `~/.config/XenonLive/bursts/<name>/`, for frame-to-frame diffs) write a capture a player attaches to a GitHub issue. (The
+XenonLive launcher's Issues tab lists it too, but what it sends reaches the original
+port's maintainer, not this project.) The files: `screenshot.png` (+ `burst_2/3.png` for F8),
 `log.txt` (the stderr tee's ring — 60 s before the key, 15 s after; cut to its last
 3.5 MiB with a note), `system.txt` (OS, CPU, GPU + driver, Vulkan, RAM, resolution and
 settings, game version, signed-in), and `capture.json` per XenonLive's
@@ -5037,8 +5038,8 @@ CZ_BUG_REPORT_MAX_MB=N     the folder's cap (default 256; and at most 40 capture
 ```
 
 The log line `[bugreport] F9: wrote <dir> (N files, K KiB)` is the receipt; the same
-text is a toast when the overlay is up. `CZ_GAME_VERSION` (CMake, `git describe` at
-configure) is the version the capture names.
+text is a toast when the overlay is up. The version the capture names is
+`ProjectBuild()` (`host/project_version.h`: `git describe` at configure).
 
 ## The fall watch, and a slow load on purpose (player issue #7, 2026-09-14)
 

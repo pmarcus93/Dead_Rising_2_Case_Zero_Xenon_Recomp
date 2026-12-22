@@ -1174,7 +1174,7 @@ HostPadState ReadKeyboard()
             g_markPressed.store(true, std::memory_order_release);
         f7WasDown = f7Down;
         // F8/F9: the dev instruments (CZ_BURST_DUMP, CZ_CAPTURE_KEY) when armed, AND
-        // the bug-report capture for the launcher's Issues tab, always (bug_report.h).
+        // the bug-report capture, always (bug_report.h).
         const bool f8Down = keys[SDL_SCANCODE_F8] != 0;
         if (f8Down && !f8WasDown)
         {

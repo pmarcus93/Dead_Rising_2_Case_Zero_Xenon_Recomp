@@ -116,7 +116,7 @@ void SaveLocked()
         return;
     }
     fprintf(f,
-            "# Dead Rising 2: Case Zero recomp — graphics settings.\n"
+            "# Dead Rising 2: Case Zero — graphics settings (Case Zero Recomp Forward).\n"
             "# Written by the in-game PC Settings screen; safe to edit by hand.\n"
             "# Env vars (CZ_VK_RES, CZ_VK_SWAPCHAIN_FIFO, ...) always win over this file.\n"
             "display_mode=%d\n"     // 0 windowed, 1 borderless, 2 fullscreen

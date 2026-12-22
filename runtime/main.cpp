@@ -69,6 +69,7 @@ static int (*const __llvm_profile_write_file)(void) = nullptr;
 #include "host/bug_report.h"
 #include "host/log_file.h"
 #include "host/overlay_gen.h"
+#include "host/project_version.h"
 #include "host/stfs_extract.h"
 #include "host/settings.h"
 #include "host/window.h"
@@ -204,6 +205,7 @@ int RunSmoke()
 bool RunDiag()
 {
     const char* T = "[diag]";
+    fprintf(stderr, "%s %s %s (%s)\n", T, ProjectName(), ProjectVersion(), ProjectBuild());
     fprintf(stderr, "%s cz_runtime --diag (built %s %s, %s)\n", T, __DATE__, __TIME__,
 #if defined(__clang__)
             "clang " __clang_version__
@@ -496,6 +498,7 @@ int main(int argc, char** argv)
     // the data root — the bundle directory, or beside the .AppImage — rotated once.
     // A player who double-clicked has no console; this is what they attach instead.
     LogFile::Begin(HostPaths::Root(), "cz_runtime.log");
+    fprintf(stderr, "[version] %s %s (%s)\n", ProjectName(), ProjectVersion(), ProjectBuild());
     ReportOptionFlags();
 
     // Where everything is, decided once and printed once. It used to be
@@ -951,7 +954,7 @@ int main(int argc, char** argv)
     // has an account or a network.
     CzXlive_Start(XexTitleId());
     CallerLr_SelfTest();
-    // The bug-report capture (F8/F9 -> the launcher's Issues tab): after the account,
+    // The bug-report capture (F8/F9): after the account,
     // because the folder is the launcher's data dir, which libxlive resolves.
     BugReport_Init();
 
