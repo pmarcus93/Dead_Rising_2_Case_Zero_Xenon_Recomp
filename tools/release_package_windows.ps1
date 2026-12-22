@@ -9,7 +9,7 @@
 # the Linux script's RPATH note argues against. dxcompiler.dll is found by the shader
 # translator's own search, whose second candidate is the exe directory.
 #
-# The MSVC runtime (vcruntime140*.dll, msvcp140.dll) IS bundled, from the toolchain's
+# The MSVC runtime (vcruntime140*.dll, msvcp140*.dll) IS bundled, from the toolchain's
 # own redist directory — the one thing a player's machine is allowed to lack that the
 # build machine cannot see missing. ucrtbase is NOT bundled: it ships with Windows 10+.
 #
@@ -126,10 +126,35 @@ Write-Host ("    {0,-20}          curl and {1} libraries inside it" -f "LICENSE.
 if (-not $env:VCToolsRedistDir) { Fail "VCToolsRedistDir not set - run through C:\cz\vc.bat" }
 $crt = Join-Path $env:VCToolsRedistDir "x64\Microsoft.VC143.CRT"
 if (-not (Test-Path $crt)) { Fail "no CRT redist at $crt" }
-foreach ($f in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll") {
+# msvcp140_atomic_wait.dll is std::atomic's wait and notify, a file of its own.
+foreach ($f in "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_atomic_wait.dll") {
     Copy-Item (Join-Path $crt $f) $Stage
     Write-Host ("    {0,-20}          MSVC runtime redist" -f $f)
 }
+
+# THE IMPORTS --smoke CANNOT JUDGE HERE. A build machine has the whole MSVC runtime in
+# System32, so an exe that needs a runtime file missing from the stage starts here and dies
+# with 0xC0000135 on a PC without it (v1.2.0 nearly shipped so, without
+# msvcp140_atomic_wait.dll). Every staged binary's imports must be staged too, or be
+# Windows' own; vulkan-1.dll comes with the GPU driver. dumpbin is on PATH through vc.bat.
+if (-not (Get-Command dumpbin -ErrorAction SilentlyContinue)) { Fail "no dumpbin on PATH - run through C:\cz\vc.bat" }
+$missing = @(); $seen = 0
+foreach ($bin in Get-ChildItem $Stage -File | Where-Object { $_.Extension -in ".exe", ".dll" }) {
+    $imports = @(& dumpbin -nologo -dependents $bin.FullName | ForEach-Object { $_.Trim() } |
+        Where-Object { $_ -match "^[^\s]+\.dll$" })
+    if ($imports.Count -eq 0) { Fail "dumpbin listed no imports for $($bin.Name); the check did not run" }
+    $seen += $imports.Count
+    foreach ($i in $imports) {
+        if (Test-Path (Join-Path $Stage $i)) { continue }
+        if ($i -match "^(msvcp|vcruntime|concrt|vcomp|mfc)") { $missing += "$($bin.Name) needs $i, which is not staged" }
+        elseif ($i -notmatch "^(api-ms-win-|ext-ms-)" -and $i -ne "vulkan-1.dll" -and
+                -not (Test-Path (Join-Path "$env:SystemRoot\System32" $i))) {
+            $missing += "$($bin.Name) needs $i, which is neither staged nor part of Windows"
+        }
+    }
+}
+if ($missing) { Fail ($missing -join "; ") }
+Write-Host "    imports: $seen checked, none missing from the stage"
 
 # The pre-warm seed (part 85): pipeline keys from an operator playthrough, read only
 # when the player has no per-user key file yet — their first session. Header-checked
@@ -211,7 +236,7 @@ the executable. Do not edit by hand.
 | SDL2 | zlib | ``SDL2.dll`` beside the executable |
 | ffmpeg - libavcodec, libavutil | LGPL 2.1 or later | ``avcodec-62.dll`` / ``avutil-60.dll``; built from unmodified upstream 8.1.2 with GPL parts disabled, xma1+xma2 only (recipe: ``tools/build_ffmpeg_lgpl.sh``); dynamically linked and replaceable |
 | DirectX Shader Compiler (DXC) | University of Illinois/NCSA | ``dxcompiler.dll``, loaded at run time to translate shaders; licence in ``LICENSE.DXC`` |
-| MSVC runtime | Microsoft redistributable | ``vcruntime140*.dll``, ``msvcp140.dll`` from the build toolchain's redist |
+| MSVC runtime | Microsoft redistributable | ``vcruntime140*.dll``, ``msvcp140*.dll`` from the build toolchain's redist |
 | o1heap | MIT | compiled in (the guest heaps) |
 | SIMDe | MIT | compiled in (the guest VMX unit) |
 | miniz (Rich Geldreich, RAD Game Tools) | public domain / unlicense | compiled in (the PNG writer of the F8/F9 bug-report capture) |
