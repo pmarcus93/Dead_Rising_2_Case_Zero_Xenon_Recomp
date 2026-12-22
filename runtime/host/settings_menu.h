@@ -62,7 +62,7 @@ struct Machine
     uint64_t refreshNs = 0;      // the screen's refresh period (host/refresh_caps.h)
     uint32_t runningW = 0, runningH = 0;                  // 0 in the launcher
     int runningMsaa = 0;         // sample count this run renders with, 0 in the launcher
-    bool metalFx = false;        // offer the METALFX row (macOS, once the renderer is up)
+    bool metalFx = false;        // offer the METALFX row (macOS)
     bool rayTracing = false;     // offer the RT shadow values (parked, normally false)
 };
 

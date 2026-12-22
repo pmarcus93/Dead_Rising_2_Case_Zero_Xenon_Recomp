@@ -437,7 +437,7 @@ static void Layout(const char* dump)
                 const bool inGame = variant & 1, pinned = variant & 4;
                 Machine m = Screen(3840, 2160, inGame);
                 m.padPrompts = variant & 2;
-                m.metalFx = inGame;
+                m.metalFx = true;
                 if (variant & 8)     // everything differs from what is running
                 {
                     m.runningW = inGame ? 2560 : 0;
