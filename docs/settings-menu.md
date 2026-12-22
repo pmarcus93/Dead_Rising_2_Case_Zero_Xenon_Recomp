@@ -90,10 +90,23 @@ Run by hand on Windows with the real package: PLAY with nothing installed; a `.w
 game's package and a folder dropped; the file window cancelled and used; PLAY with a package
 never unpacked, through to the title screen; a package cut short; a `default.xex` cut short.
 
+## Run on macOS
+
+2026-12-22, M4 Pro, 5120x2160 display, macOS 27, together with the MoltenVK device pick
+(PR #30): it compiles, `--smoke` and the three test programs pass, and scripted input drove
+the launcher's tabs, steps, reset and saving. PLAY unpacked the real package (256 files,
+identical to an earlier unpack) and went on into the game. A person then used the launcher
+and played for about 7,200 frames, with a clean exit and no error in the log.
+
+`CZ_LAUNCHER_PAD_TEST=DROP:path` cannot be used there with Homebrew's `sdl2-compat`
+(2.32.76): it crashes converting any pushed `SDL_DROPFILE`, in a ten-line program too. A
+real drop brings its path from SDL3 and should not hit this, but is still to be tried.
+
 ## Not tested
 
-Measured on Windows 11 at 125% scale only. On **macOS** and **Linux** nothing here has been
-run. The files without SDL compile for both with a cross compiler; `window.cpp`,
-`pc_options.cpp` and `file_picker_mac.mm` have not been compiled there. The **Steam Deck** build has no
-launcher, so it gets the panel only, also untested. The launcher was tried with one physical
-pad (8BitDo Ultimate 2, Windows); the panel has only had pad input pushed as SDL events.
+The file window and a drop from Finder on **macOS**. On **Linux** nothing here has been
+run: the files without SDL compile with a cross compiler, `window.cpp` and `pc_options.cpp`
+have not been compiled. On Windows only 125% scale was measured. The **Steam Deck** build
+has no launcher, so it gets the panel only, also untested. The launcher was tried with one
+physical pad (8BitDo Ultimate 2, Windows); the panel has only had pad input pushed as SDL
+events.
