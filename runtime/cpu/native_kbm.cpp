@@ -90,6 +90,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <set>
 #include <string>
@@ -102,6 +103,7 @@
 #include "../host/host_paths.h"
 #include "../host/settings_menu.h"
 #include "../host/settings.h"
+#include "../host/window.h"
 #include "kbm_default_map.h"
 #include "native_kbm.h"
 #include "thread_budget.h"
@@ -1111,7 +1113,14 @@ PPC_FUNC(sub_828070E0)
 // re-verified before every write; a stale address is dropped for rescan).
 namespace
 {
+// What the prompts show: key caps, or a pad's buttons in one of the three layouts. The pad
+// values are DEV_KB + CzPadLayout, so Xbox (the game's own art) is 1.
 enum { DEV_KB = 0, DEV_PAD = 1 };
+constexpr int kPadLayouts = 3;
+constexpr const char* kArtNames[] = { "KEYBOARD", "PAD (Xbox)", "PAD (PlayStation)",
+                                      "PAD (Nintendo)" };
+int PadArt(CzPadLayout layout) { return DEV_KB + int(layout); }
+static_assert(int(CzPadLayout::Xbox) == DEV_PAD && int(CzPadLayout::Nintendo) == kPadLayouts);
 std::atomic<int> g_wantedDevice{ DEV_KB };
 
 // The direct-camera gate (forward-declared up by the helpers): scale the camera only
@@ -1132,11 +1141,62 @@ struct SwapGlyph
                                     // record beside them), so it cannot identify a
                                     // copy. Kept because the file format carries it.
     std::vector<uint8_t> padTex, kbTex;
+    // Our art for the other pads (tools/gen_pad_icons.py), by layout after Xbox. Empty
+    // where a layout has none: the Xbox art stays, which is right for a D-pad.
+    std::vector<uint8_t> otherTex[kPadLayouts - 1];
+    const std::vector<uint8_t>& Art(int device) const
+    {
+        if (device == DEV_KB)
+            return kbTex;
+        if (device > DEV_PAD && !otherTex[device - DEV_PAD - 1].empty())
+            return otherTex[device - DEV_PAD - 1];
+        return padTex;
+    }
+    // Whether these bytes are this glyph in any of its arts.
+    bool Is(const uint8_t* texels) const
+    {
+        for (int d = DEV_KB; d <= DEV_KB + kPadLayouts; ++d)
+            if (memcmp(texels, Art(d).data(), Art(d).size()) == 0)
+                return true;
+        return false;
+    }
     std::vector<uint32_t> addrs;
     bool kbShared = false;          // another entry has byte-identical keyboard art
 };
 size_t g_kbAmbiguousRefusals = 0;   // claims denied by the kbShared guard
 std::vector<SwapGlyph> g_swapGlyphs;
+
+// tools/release/pad_chips/<layout>/<glyph>.dxt: finished texels, ours, so nothing has to be
+// generated on the player's machine. Beside the executable in a release, like kbm_chips.
+void LoadPadArt()
+{
+    std::error_code ec;
+    std::filesystem::path root = HostPaths::ShippedDir() / "pad_chips";
+    if (!std::filesystem::is_directory(root, ec))
+        root = HostPaths::Root() / "tools" / "release" / "pad_chips";
+    constexpr const char* kDirs[kPadLayouts - 1] = { "playstation", "nintendo" };
+    for (int i = 0; i < kPadLayouts - 1; ++i)
+    {
+        size_t loaded = 0;
+        for (SwapGlyph& g : g_swapGlyphs)
+        {
+            std::ifstream f(root / kDirs[i] / (g.name + ".dxt"), std::ios::binary);
+            if (!f)
+                continue;
+            std::vector<uint8_t> tex{ std::istreambuf_iterator<char>(f), {} };
+            // A wrong size would write past the texture it replaces.
+            if (tex.size() != g.padTex.size())
+            {
+                fprintf(stderr, "[kbm] pad art %s/%s is %zu bytes, the glyph %zu: ignored\n",
+                        kDirs[i], g.name.c_str(), tex.size(), g.padTex.size());
+                continue;
+            }
+            g.otherTex[i] = std::move(tex);
+            ++loaded;
+        }
+        fprintf(stderr, "[kbm] pad art: %zu %s glyphs\n", loaded, kDirs[i]);
+    }
+}
 
 bool LoadGlyphSwap()
 {
@@ -1412,16 +1472,17 @@ size_t DiscriminatingOffset(const SwapGlyph& g)
 }
 
 // Confirm a candidate slice hit at `hit` (the slice sits `po` bytes into the
-// texture) by a FULL compare against either art set, and record it once.
+// texture) by a FULL compare against the glyph's arts, and record it once. The scan only
+// looks for the keyboard and Xbox arts, the two a texture can be loaded with; the others
+// exist only where this file wrote them, at addresses it already holds.
 bool ConfirmGlyphAt(uint8_t* base, SwapGlyph& g, size_t po, const uint8_t* hit)
 {
     if (size_t(hit - base) < po)
         return false;
     const uint8_t* texBase = hit - po;
-    const bool isPad = memcmp(texBase, g.padTex.data(), g.padTex.size()) == 0;
-    const bool isKb = !isPad && memcmp(texBase, g.kbTex.data(), g.kbTex.size()) == 0;
-    if (!isPad && !isKb)
+    if (!g.Is(texBase))
         return false;
+    const bool isKb = memcmp(texBase, g.kbTex.data(), g.kbTex.size()) == 0;
     if (isKb && g.kbShared)
     {
         ++g_kbAmbiguousRefusals;   // see LoadGlyphSwap: this art names two glyphs
@@ -1586,16 +1647,15 @@ void DeviceWorker(uint8_t* base)
                 auto it = g.addrs.begin();
                 while (it != g.addrs.end())
                 {
-                    // still one of the two art sets? anything else means the
+                    // still one of this glyph's arts? anything else means the
                     // allocation was reused — drop it for rescan.
-                    if (memcmp(base + *it, g.kbTex.data(), g.kbTex.size()) != 0 &&
-                        memcmp(base + *it, g.padTex.data(), g.padTex.size()) != 0)
+                    if (!g.Is(base + *it))
                     {
                         it = g.addrs.erase(it);
                         ++stale;
                         continue;
                     }
-                    const auto& tex = want == DEV_PAD ? g.padTex : g.kbTex;
+                    const auto& tex = g.Art(want);
                     memcpy(base + *it, tex.data(), tex.size());
                     ++wrote;
                     ++it;
@@ -1619,7 +1679,7 @@ void DeviceWorker(uint8_t* base)
                     if (memcmp(region, s.kb.data(), s.kb.size()) != 0 &&
                         memcmp(region, s.pad.data(), s.pad.size()) != 0)
                         continue;      // not our model — refuse the write
-                    const auto& text = want == DEV_PAD ? s.pad : s.kb;
+                    const auto& text = want != DEV_KB ? s.pad : s.kb;
                     memcpy(region, text.data(), text.size());
                     ++strWrote;
                 }
@@ -1682,7 +1742,7 @@ void DeviceWorker(uint8_t* base)
         applied = want;
         fprintf(stderr, "[kbm] prompt art -> %s (%zu texel copies, %zu strings "
                         "swapped%s)\n",
-                want == DEV_PAD ? "PAD" : "KEYBOARD", wrote, strWrote,
+                kArtNames[want], wrote, strWrote,
                 stale ? ", stale addresses dropped" : "");
     }
 }
@@ -1709,7 +1769,7 @@ void NativeKbm_NoteDeviceInput(bool pad)
     static const bool promptsOff = getenv("CZ_NO_KB_PROMPTS") != nullptr;
     if (promptsOff)
         return;
-    const int want = pad ? DEV_PAD : DEV_KB;
+    const int want = pad ? PadArt(Host_PadLayout()) : DEV_KB;
     if (g_wantedDevice.exchange(want, std::memory_order_release) != want ||
         !g_deviceWorkerUp.load(std::memory_order_acquire))
     {
@@ -1721,6 +1781,7 @@ void NativeKbm_NoteDeviceInput(bool pad)
                                 "stays as booted\n");
                 return;
             }
+            LoadPadArt();
             if (!LoadStrSwap())
                 fprintf(stderr, "[kbm] string-follow: kbm str_<lang>.bcs missing/bad "
                                 "— prompt WORDING stays as booted (art still "
