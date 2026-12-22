@@ -132,3 +132,8 @@ void D3dDraw_DumpStats();
 // classify. Returns false when phase C is off or no redirect is active here.
 bool D3dDraw_RedirectActive();
 void D3dDraw_ScratchRange(uint32_t& va, uint32_t& bytes);
+
+// d3d_hooks.cpp, for the fence wait's hook (cpu/fence_wait.cpp): under CZ_D3D_OBSERVE=1 the
+// [guestfence] line files every fence wait of a frame by its order in the frame.
+bool D3dHooks_Observing();
+void D3dHooks_NoteFenceWait(uint64_t ns, uint32_t target, uint32_t issued);

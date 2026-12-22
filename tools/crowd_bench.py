@@ -187,7 +187,7 @@ def run_once(args, run_dir, extra_env):
 
     env = dict(os.environ)
     # A variable left over in the shell reaches the game as surely as --env does, so it is
-    # recorded and printed the same way: a forgotten CZ_PM4_TILE_ONCE=1 is the wrong baseline.
+    # recorded and printed the same way: a forgotten CZ_PM4_TILE_ONCE=0 is the wrong baseline.
     shown = {k: v for k, v in env.items() if k.startswith("CZ_")}
     if shown:
         warnings.append("set in this shell and passed to the game: " + ", ".join(sorted(shown)))
@@ -383,7 +383,9 @@ def analyze_run(run_dir):
         r["frames"], r["fps"] = len(rows) - k, 1000 / r["mean"]
         # Draw-once issues about 57% of the draws for the same crowd, so only a run that has
         # it on may pass with fewer. For any other run that would be a quiet street.
-        once = meta["env"].get("CZ_PM4_TILE_ONCE", "0") not in ("", "0")
+        # It has been the default since 2026-12-21, so the variable cannot say; the log does,
+        # for older binaries too.
+        once = "drawn once, at full width" in log_text
         need_draws = MIN_DRAWS * (0.55 if once else 1)
         if r["draws"] < need_draws:
             warnings.append(f"INVALID: the soak has a median of {r['draws']:.0f} draws "

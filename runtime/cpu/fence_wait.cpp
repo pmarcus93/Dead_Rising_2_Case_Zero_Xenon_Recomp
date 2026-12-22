@@ -34,6 +34,7 @@
 
 #include "ppc_recomp_shared.h"
 #include "guest_thread.h"
+#include "../gpu/d3d_draw.h"
 
 // The recompiler emits every guest function as `__imp__sub_X` plus a weak `sub_X`, so a
 // strong `sub_X` here takes over every call site (gotcha 6; d3d_hooks.cpp is the worked
@@ -261,6 +262,18 @@ PPC_FUNC(sub_82845160)
     // entry in the per-thread wait census the [fps] line prints (part 116 item 4),
     // on both arms, so the Draw Thread's non-CPU time has a name.
     GuestThread::WaitScope ws(GuestThread::kWaitFence);
+    // CZ_D3D_OBSERVE=1: which of the frame's fence waits is the long one (d3d_hooks.cpp).
+    struct Note
+    {
+        uint8_t* base; uint32_t dev, target; uint64_t t0;
+        Note(uint8_t* b, uint32_t d, uint32_t t)
+            : base(b), dev(d), target(t), t0(D3dHooks_Observing() ? NowNs() : 0) {}
+        ~Note()
+        {
+            if (t0)
+                D3dHooks_NoteFenceWait(NowNs() - t0, target, LoadBE(base, dev + kDevIssued));
+        }
+    } note(base, ctx.r3.u32, ctx.r4.u32);
     if (!FenceWait_Enabled())
     {
         __imp__sub_82845160(ctx, base);

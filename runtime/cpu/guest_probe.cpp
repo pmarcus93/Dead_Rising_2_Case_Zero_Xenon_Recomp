@@ -61,6 +61,7 @@
 #include "chain_stats.h"
 #include "guest_thread.h"
 #include "ppc_recomp_shared.h"
+#include "../gpu/pump_split.h"
 
 // `ppc_recomp_shared.h` declares only the WEAK alias `sub_X`, never the real body
 // `__imp__sub_X`, so every hook has to declare the one it wraps. The `extern "C"` is
@@ -1074,6 +1075,7 @@ PPC_FUNC(sub_828455C0)
         }
     }
     __imp__sub_828455C0(ctx, base);
+    split::NoteKick();   // the ring write pointer has moved (CZ_PUMP_WAKE)
 }
 
 PPC_FUNC(sub_82846210)

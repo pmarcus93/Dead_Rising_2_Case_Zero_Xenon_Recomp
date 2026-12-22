@@ -1,7 +1,8 @@
 # Drawing the tiled scene once (`CZ_PM4_TILE_ONCE`)
 
-**State (2026-12-21): built, measured on Windows and macOS, OFF by default.** Not
-yet built or measured on Linux, and not yet played through by a person.
+**State (2026-12-21): ON by default on every platform, the user's call; `CZ_PM4_TILE_ONCE=0`
+is the control.** Measured on Windows and macOS. Not yet built or measured on Linux, and not
+yet played through by a person.
 
 ## The idiom
 
@@ -149,6 +150,6 @@ waiting for the GPU. 0 unexpected scenes. The two runs are not an A/B of paralle
 * ~~`CZ_PM4_TILE_ONCE` in `cz_defaults.env` does nothing~~ Fixed 2026-12-21: it was read in a
   static initialiser, before `main()` applies that file.
 * Interiors and cinematics, by the picture check or by eye.
-* A person playing it before it becomes the default.
+* A person playing it. It became the default before that, by the user's decision.
 * The PM4 oracles (`measurement.md`) need the `.xtr` captures, which the machine this was
-  built on does not have. With the variable unset the walk takes its old path.
+  built on does not have. `CZ_PM4_TILE_ONCE=0` takes the old path.

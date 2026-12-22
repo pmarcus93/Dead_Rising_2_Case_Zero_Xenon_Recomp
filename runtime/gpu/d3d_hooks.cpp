@@ -41,6 +41,9 @@
 #include <cstdlib>
 #include <mutex>
 #include <cstring>
+#if defined(__x86_64__) || defined(_M_X64)
+#include <x86intrin.h>
+#endif
 
 #include "ppc_recomp_shared.h"
 #include "pm4.h"
@@ -48,6 +51,8 @@
 #include "../cpu/chain_stats.h"
 #include "../cpu/caller_lr.h"
 #include "../cpu/fence_probe.h"
+#include "../cpu/guest_thread.h"
+#include "../cpu/thread_budget.h"
 #include "../host/window.h"
 
 // ---------------------------------------------------------------------------------
@@ -302,6 +307,243 @@ void SwapSummary()
 }
 
 // ---------------------------------------------------------------------------------
+// THE GUEST FRAME LINE, `[guestframe]`, every 5 s under CZ_D3D_OBSERVE=1.
+//
+// Under CZ_D3D=1 nothing is presented, so the renderer's [fps] line, which carries the
+// guest threads' CPU per frame, never prints. This line is keyed on the title's Swap
+// instead and so means the same thing in every arm. It answers two questions:
+//   * does the title do whole work per Swap? The calls per Swap of its update and render
+//     roots (names and addresses from archive/perf-plan-part116.md §4.1) and their ms;
+//   * what does the D3D library's encoder cost the guest? The time inside the content
+//     entries (draws, clears, resolves) and inside the state setters.
+//
+// Times are WALL time inside the function on its own thread, so a wait inside one counts.
+// Content entries are timed on every call; nested ones (Clear -> ClearF, Resolve -> its
+// rect draw) count once. Setters run ~20,000 times a frame, so one call in 16 is timed
+// and scaled: their figure includes one clock read each and is an upper bound.
+inline uint64_t Ticks()
+{
+#if defined(__x86_64__) || defined(_M_X64)
+    return __rdtsc();
+#else
+    return uint64_t(std::chrono::steady_clock::now().time_since_epoch().count());
+#endif
+}
+
+enum GuestPhase { kPhUpdate, kPhZombies, kPhAi, kPhPhysics, kPhRender, kPhDraw, kPhCount };
+const char* const kPhaseName[kPhCount] = { "update", "zombies", "ai", "physics", "render", "drawlist" };
+std::atomic<uint64_t> g_phaseTicks[kPhCount], g_phaseCalls[kPhCount];
+// Hybrid CPUs only: an update that starts and ends on one kind of core is filed under it,
+// [0] efficiency, [1] performance; one that changed kind is in neither. The Draw Thread's
+// kind is sampled at every timed setter. This separates "the thread was put on a slow core"
+// from "the same core ran it slower" when the guest's own code costs more in one arm.
+std::atomic<uint64_t> g_updTicksOn[2], g_updCallsOn[2], g_drawOn[2];
+std::atomic<uint64_t> g_contentTicks{0}, g_contentCalls{0}, g_setterTicks{0}, g_setterCalls{0};
+
+enum class CostKind { None, Content, Setter };
+constexpr CostKind CostKindOf(HookId id)
+{
+    switch (id) {
+    case kH_DrawIndexedVertices: case kH_DrawVerticesUP: case kH_DrawIndexedVerticesUP:
+    case kH_DrawUP_82842570_q: case kH_Resolve: case kH_Clear: case kH_ClearF:
+    case kH_PreSwapResolve:
+        return CostKind::Content;
+    case kH_SetRenderTarget: case kH_SetDepthStencilSurface: case kH_SetViewport:
+    case kH_SetViewportF: case kH_SetShaderConstantF_A_q: case kH_SetShaderConstantF_B_q:
+    case kH_SetTexture: case kH_SetStreamSource: case kH_SetVertexShader_q:
+    case kH_SetPixelShader_q: case kH_SetVertexDeclaration_q: case kH_SetClipPlane_q:
+        return CostKind::Setter;
+    default:
+        return CostKind::None;
+    }
+}
+
+thread_local int t_costDepth = 0;   // content and setters share it: no time counts twice
+thread_local uint32_t t_setterSeq = 0;
+
+struct CostScope
+{
+    CostKind kind = CostKind::None;
+    uint64_t start = 0;
+    explicit CostScope(CostKind k)
+    {
+        if (k == CostKind::None)
+            return;
+        if (t_costDepth++ == 0) {
+            if (k == CostKind::Content) {
+                g_contentCalls.fetch_add(1, std::memory_order_relaxed);
+                kind = k;
+            } else {
+                g_setterCalls.fetch_add(1, std::memory_order_relaxed);
+                if ((++t_setterSeq & 15) == 0) {
+                    kind = k;
+                    const int perf = ThreadBudget_OnPerformanceCore();
+                    if (perf >= 0)
+                        g_drawOn[perf].fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+        }
+        counted = true;
+        if (kind != CostKind::None)
+            start = Ticks();
+    }
+    ~CostScope()
+    {
+        if (kind == CostKind::Content)
+            g_contentTicks.fetch_add(Ticks() - start, std::memory_order_relaxed);
+        else if (kind == CostKind::Setter)
+            g_setterTicks.fetch_add((Ticks() - start) * 16, std::memory_order_relaxed);
+        if (counted)
+            --t_costDepth;
+    }
+    bool counted = false;
+};
+
+struct PhaseScope
+{
+    GuestPhase id; int core; uint64_t start;
+    explicit PhaseScope(GuestPhase p)
+        : id(p), core(p == kPhUpdate ? ThreadBudget_OnPerformanceCore() : -1), start(Ticks()) {}
+    ~PhaseScope()
+    {
+        const uint64_t dt = Ticks() - start;
+        g_phaseTicks[id].fetch_add(dt, std::memory_order_relaxed);
+        g_phaseCalls[id].fetch_add(1, std::memory_order_relaxed);
+        if (core >= 0 && core == ThreadBudget_OnPerformanceCore()) {
+            g_updTicksOn[core].fetch_add(dt, std::memory_order_relaxed);
+            g_updCallsOn[core].fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+};
+
+// THE FENCE WAITS OF A FRAME, `[guestfence]`. All of them go through one function, so the
+// census is by ORDER since the last Swap: which wait is long, inside which hooked call, how
+// far into the frame's draws, and how old its target is (behind = fences issued after it;
+// swaps = Swaps since it was issued). An old target means the title is throttling itself;
+// the newest fence means it is draining the GPU.
+constexpr int kFenceSlots = 8;
+struct FenceSlot { uint64_t ns = 0, n = 0, draws = 0, behind = 0, swaps = 0; int hook = -1; };
+FenceSlot g_fence[kFenceSlots];          // the swapping thread only
+int g_fenceOrdinal = 0;
+uint32_t g_swapIssued[8] = {};           // the newest fence at each of the last 8 Swaps
+uint32_t g_swapIndex = 0, g_lastIssued = 0;
+std::atomic<uint64_t> g_swapThread{0};
+thread_local int t_curHook = -1;
+uint64_t SelfId() { static thread_local char tag; return uint64_t(uintptr_t(&tag)); }
+
+struct HookName
+{
+    int saved;
+    explicit HookName(int id) : saved(t_curHook) { t_curHook = id; }
+    ~HookName() { t_curHook = saved; }
+};
+
+void FenceFrameEnd()
+{
+    g_swapThread.store(SelfId(), std::memory_order_relaxed);
+    g_swapIssued[g_swapIndex++ & 7] = g_lastIssued;
+    g_fenceOrdinal = 0;
+}
+
+void GuestFenceLine(double swaps)
+{
+    char line[1024];
+    int off = snprintf(line, sizeof line, "[guestfence]");
+    for (int i = 0; i < kFenceSlots; i++) {
+        FenceSlot& f = g_fence[i];
+        if (f.n && off < int(sizeof line) - 160)
+            off += snprintf(line + off, sizeof line - off,
+                            " #%d %.2f ms x%.2f in %s at draw %.0f behind %.1f swaps %.2f |", i,
+                            double(f.ns) * 1e-6 / swaps, double(f.n) / swaps,
+                            f.hook >= 0 ? kHookName[f.hook] : "(no hook)", double(f.draws) / double(f.n),
+                            double(f.behind) / double(f.n), double(f.swaps) / double(f.n));
+        f = FenceSlot{};
+    }
+    fprintf(stderr, "%s\n", line);
+}
+
+// Called at every Swap, on the one thread that swaps.
+void GuestFrameLine()
+{
+    using Clock = std::chrono::steady_clock;
+    struct Snap {
+        Clock::time_point t; uint64_t ticks = 0, draws = 0;
+        double mainCpu = -1, drawCpu = -1;
+        uint64_t ph[kPhCount] = {}, phc[kPhCount] = {}, ct = 0, cc = 0, st = 0, sc = 0;
+        uint64_t wait[2][GuestThread::kWaitKinds] = {};
+        uint64_t ut[2] = {}, uc[2] = {}, dn[2] = {};
+    };
+    static Snap last;
+    static uint64_t swaps = 0;
+    static bool have = false;
+    ++swaps;
+    const auto now = Clock::now();
+    if (have && now - last.t < std::chrono::seconds(5))
+        return;
+
+    Snap s;
+    s.t = now;
+    s.ticks = Ticks();
+    for (HookId d : { kH_DrawIndexedVertices, kH_DrawVerticesUP, kH_DrawIndexedVerticesUP,
+                      kH_DrawUP_82842570_q })
+        s.draws += g_count[d].load(std::memory_order_relaxed);
+    s.mainCpu = GuestThread::CpuSecondsOf("Main Thread");
+    s.drawCpu = GuestThread::CpuSecondsOf("Draw Thread");
+    for (int i = 0; i < kPhCount; i++) {
+        s.ph[i] = g_phaseTicks[i].load(std::memory_order_relaxed);
+        s.phc[i] = g_phaseCalls[i].load(std::memory_order_relaxed);
+    }
+    s.ct = g_contentTicks; s.cc = g_contentCalls; s.st = g_setterTicks; s.sc = g_setterCalls;
+    for (int i = 0; i < 2; i++) {
+        s.ut[i] = g_updTicksOn[i]; s.uc[i] = g_updCallsOn[i]; s.dn[i] = g_drawOn[i];
+    }
+    const char* threads[2] = { "Main Thread", "Draw Thread" };
+    for (int t = 0; t < 2; t++)
+        if (const GuestThread::WaitStats* w = GuestThread::WaitStatsOf(threads[t]))
+            for (int k = 0; k < GuestThread::kWaitKinds; k++)
+                s.wait[t][k] = w->ns[k].load(std::memory_order_relaxed);
+
+    if (have) {
+        const double n = double(swaps);
+        const double ms = std::chrono::duration<double, std::milli>(now - last.t).count();
+        const double perTick = ms / double(s.ticks - last.ticks) / n;   // ticks -> ms a swap
+        const bool cpu = last.mainCpu >= 0 && s.mainCpu >= 0 && last.drawCpu >= 0 && s.drawCpu >= 0;
+        char line[1024];
+        int off = snprintf(line, sizeof line,
+                           "[guestframe] swaps %llu wall %.2f draws %.0f | cpu main %.2f draw %.2f | "
+                           "content %.2f/%.0f setters %.2f/%.0f |",
+                           (unsigned long long)swaps, ms / n, double(s.draws - last.draws) / n,
+                           cpu ? (s.mainCpu - last.mainCpu) * 1e3 / n : -1.0,
+                           cpu ? (s.drawCpu - last.drawCpu) * 1e3 / n : -1.0,
+                           double(s.ct - last.ct) * perTick, double(s.cc - last.cc) / n,
+                           double(s.st - last.st) * perTick, double(s.sc - last.sc) / n);
+        for (int i = 0; i < kPhCount; i++)
+            off += snprintf(line + off, sizeof line - off, " %s %.2f/%.2f", kPhaseName[i],
+                            double(s.ph[i] - last.ph[i]) * perTick, double(s.phc[i] - last.phc[i]) / n);
+        for (int t = 0; t < 2; t++)
+            off += snprintf(line + off, sizeof line - off,
+                            " | %s wait single %.2f multi %.2f sleep %.2f fence %.2f", t ? "draw" : "main",
+                            double(s.wait[t][0] - last.wait[t][0]) * 1e-6 / n,
+                            double(s.wait[t][1] - last.wait[t][1]) * 1e-6 / n,
+                            double(s.wait[t][2] - last.wait[t][2]) * 1e-6 / n,
+                            double(s.wait[t][3] - last.wait[t][3]) * 1e-6 / n);
+        const double uc[2] = { double(s.uc[0] - last.uc[0]), double(s.uc[1] - last.uc[1]) };
+        const double dn[2] = { double(s.dn[0] - last.dn[0]), double(s.dn[1] - last.dn[1]) };
+        if (dn[0] + dn[1] > 0)   // a hybrid CPU: ms/swaps of the updates on each kind of core
+            off += snprintf(line + off, sizeof line - off,
+                            " | update on P %.2f/%.0f E %.2f/%.0f draw on P %.0f%%",
+                            uc[1] ? double(s.ut[1] - last.ut[1]) * perTick * n / uc[1] : 0.0, uc[1],
+                            uc[0] ? double(s.ut[0] - last.ut[0]) * perTick * n / uc[0] : 0.0, uc[0],
+                            100.0 * dn[1] / (dn[0] + dn[1]));
+        fprintf(stderr, "%s\n", line);
+        GuestFenceLine(n);
+    }
+    last = s;
+    have = true;
+    swaps = 0;
+}
+
+// ---------------------------------------------------------------------------------
 // REPLACE-mode services.
 //   CallThrough — not serviced, run the guest body as usual.
 //   Serviced    — handled here, do not run the guest body.
@@ -496,6 +738,27 @@ ServiceResult Service(HookId id, PPCContext& ctx, uint8_t* base)
 
 } // namespace
 
+bool D3dHooks_Observing() { return Observe(); }
+
+void D3dHooks_NoteFenceWait(uint64_t ns, uint32_t target, uint32_t issued)
+{
+    if (g_swapThread.load(std::memory_order_relaxed) != SelfId())
+        return;                          // another thread's wait: not this frame's
+    FenceSlot& f = g_fence[g_fenceOrdinal < kFenceSlots ? g_fenceOrdinal++ : kFenceSlots - 1];
+    uint64_t draws = 0;
+    for (HookId d : { kH_DrawIndexedVertices, kH_DrawVerticesUP, kH_DrawIndexedVerticesUP,
+                      kH_DrawUP_82842570_q })
+        draws += g_sinceSwap[d].load(std::memory_order_relaxed);
+    f.ns += ns;
+    f.n++;
+    f.draws += draws;
+    f.behind += issued - target;
+    for (uint32_t s : g_swapIssued)
+        f.swaps += s && int32_t(s - target) >= 0;
+    f.hook = t_curHook;
+    g_lastIssued = issued;
+}
+
 // Every hook wraps the real body; ppc_recomp_shared.h declares only the weak alias.
 #define X(addr, name) extern "C" PPC_FUNC(__imp__sub_##addr);
 CZ_D3D_HOOKS(X)
@@ -518,9 +781,14 @@ CZ_D3D_HOOKS(X)
             BinMaskNote(ctx);                                                        \
         if (Observe()) {                                                             \
             Note(kH_##name, ctx);                                                    \
-            if (kH_##name == kH_Swap)                                                \
+            if (kH_##name == kH_Swap) {                                              \
+                FenceFrameEnd();                                                     \
                 SwapSummary();                                                       \
+                GuestFrameLine();                                                    \
+            }                                                                        \
         }                                                                            \
+        HookName hookName(kH_##name);                                                \
+        CostScope cost(Observe() ? CostKindOf(kH_##name) : CostKind::None);          \
         if (Replace()) {                                                             \
             switch (Service(kH_##name, ctx, base)) {                                 \
             case ServiceResult::Serviced:                                            \
@@ -540,4 +808,27 @@ CZ_D3D_HOOKS(X)
         __imp__sub_##addr(ctx, base);                                                \
     }
 CZ_D3D_HOOKS(X)
+#undef X
+
+// The title's own frame roots, for the [guestframe] line only. Not D3D functions, so not
+// in the table above; off, each costs one predictable branch, a handful of times a frame.
+#define CZ_GUEST_PHASES(X)                                                           \
+    X(824A1EC8, kPhUpdate)    /* the game loop's UPDATE half */                      \
+    X(8243F010, kPhZombies)   /* cZombieManager::Update, inside it */                \
+    X(82230170, kPhAi)        /* cAIManager::Update, inside it */                    \
+    X(827E2178, kPhPhysics)   /* cLibPhysics::Update, inside it */                   \
+    X(8249AAA8, kPhRender)    /* the game loop's RENDER half (cull, draw cache) */   \
+    X(827D3898, kPhDraw)      /* Draw Thread: plays the draw cache */
+#define X(addr, phase)                                                               \
+    extern "C" PPC_FUNC(__imp__sub_##addr);                                          \
+    PPC_FUNC(sub_##addr)                                                             \
+    {                                                                                \
+        if (!Observe()) {                                                            \
+            __imp__sub_##addr(ctx, base);                                            \
+            return;                                                                  \
+        }                                                                            \
+        PhaseScope scope(phase);                                                     \
+        __imp__sub_##addr(ctx, base);                                                \
+    }
+CZ_GUEST_PHASES(X)
 #undef X
