@@ -43,7 +43,8 @@ def arc(cx, cy, rx, ry, a0, a1, n=24):
 
 # Strokes in a box 1 high and WIDTH[c] wide, y down.
 WIDTH = {"A": 0.84, "B": 0.66, "X": 0.76, "Y": 0.78, "L": 0.54, "R": 0.66, "Z": 0.70,
-         "+": 1.0, "-": 1.0}
+         "+": 1.0, "-": 1.0, "1": 0.30, "2": 0.62,
+         "cross": 1.0, "circle": 1.0, "square": 1.0, "triangle": 1.16}
 STROKES = {
     "A": [[(0, 1), (0.42, 0), (0.84, 1)], [(0.15, 0.66), (0.69, 0.66)]],
     "B": [[(0.40, 0), (0, 0), (0, 1), (0.42, 1)], [(0, 0.48), (0.42, 0.48)],
@@ -56,11 +57,18 @@ STROKES = {
     "Z": [[(0.02, 0), (0.70, 0), (0, 1), (0.70, 1)]],
     "+": [[(0, 0.5), (1, 0.5)], [(0.5, 0), (0.5, 1)]],
     "-": [[(0, 0.5), (1, 0.5)]],
+    "1": [[(0, 0.20), (0.28, 0), (0.28, 1)]],
+    "2": [arc(0.31, 0.29, 0.29, 0.29, -170, 35) + [(0.02, 1), (0.62, 1)]],
+    "cross": [[(0.03, 0.03), (0.97, 0.97)], [(0.97, 0.03), (0.03, 0.97)]],
+    "circle": [arc(0.5, 0.5, 0.54, 0.54, 0, 360, 72)],
+    "square": [[(0.04, 0.04), (0.96, 0.04), (0.96, 0.96), (0.04, 0.96), (0.04, 0.04)]],
+    # Raised a little: its middle is above the middle of its box.
+    "triangle": [[(0.58, -0.10), (1.16, 0.90), (0, 0.90), (0.58, -0.10)]],
 }
 
 
 def text(dr, s, cx, cy, height, weight, fill):
-    """Centre s on (cx, cy). Round joints and ends, so no corner of a stroke is notched."""
+    """Centre s, a string or a list of STROKES names, on (cx, cy). Round joints and ends, so no corner of a stroke is notched."""
     gap = 0.30
     x = cx - (sum(WIDTH[c] for c in s) + gap * (len(s) - 1)) * height / 2
     for c in s:
@@ -93,7 +101,8 @@ BLACK = (0, 0, 0)
 INK = (238, 238, 240, 255)
 
 
-def round_button(n, legend, small):
+def round_button(n, legend, small, face=((74, 76, 82), (36, 37, 41)),
+                 ring=((176, 178, 184), (112, 114, 120)), ink=INK, size=0.46, weight=0.085):
     """A face button, or + and -. The pale ring is what the pad has as a moulded edge; it
     also keeps a dark button readable on the game's dark HUD."""
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
@@ -103,36 +112,29 @@ def round_button(n, legend, small):
         fill_shape(img, lambda d: d.ellipse((e, e, n - e, n - e), fill=255), top, bottom)
 
     disc(0.02, BLACK, BLACK)
-    disc(0.06, (176, 178, 184), (112, 114, 120))
-    disc(0.115 if small else 0.10, (74, 76, 82), (36, 37, 41))
-    symbol = legend in "+-"
-    text(ImageDraw.Draw(img), legend, n / 2, n / 2, n * (0.44 if symbol else 0.46),
-         n * (0.105 if small else 0.085), INK)
+    disc(0.06, *ring)
+    disc(0.115 if small else 0.10, *face)
+    text(ImageDraw.Draw(img), [legend], n / 2, n / 2, n * size,
+         n * weight * (0.105 / 0.085 if small else 1), ink)
     return img
 
 
-def shoulder(n, legend, small, trigger):
-    """L/R: a low bar with its outer top corner swept away. ZL/ZR: a taller paddle that
-    narrows downwards, as they look from the front of the pad."""
+def shoulder(n, legend, small, shape, ring, face, ink, size, cy=0.51):
+    """A bumper or trigger: `shape` is the left one's outline, mirrored for the right."""
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    if trigger:
-        shape = [(0.06, 0.16), (0.94, 0.08), (0.94, 0.66), (0.74, 0.93), (0.24, 0.93),
-                 (0.06, 0.70)]
-    else:
-        shape = [(0.05, 0.50), (0.28, 0.23), (0.95, 0.20), (0.95, 0.79), (0.05, 0.79)]
-    if legend.endswith("R"):
+    if "R" in legend:
         shape = [(1 - x, y) for x, y in shape]
 
     def body(inset, top, bottom):
-        # A polygon with round corners: shrunk by the radius, then stroked back out.
+        # A polygon with round corners: shrunk by the radius, then stroked back out. Width
+        # and height shrink separately, which keeps a straight edge straight; pulling every
+        # point towards the middle bent the edges that have points along them.
         r = n * 0.07
-        cx, cy = 0.5 * n, sum(y for _, y in shape) / len(shape) * n
-        pts = []
-        for x, y in shape:
-            px, py = x * n, y * n
-            d = math.hypot(px - cx, py - cy)
-            k = (d - r - inset * n) / d
-            pts.append((cx + (px - cx) * k, cy + (py - cy) * k))
+        xs, ys = [x * n for x, _ in shape], [y * n for _, y in shape]
+        mx, my = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        kx = 1 - (r + inset * n) / (max(xs) - mx)
+        ky = 1 - (r + inset * n) / (max(ys) - my)
+        pts = [(mx + (x - mx) * kx, my + (y - my) * ky) for x, y in zip(xs, ys)]
 
         def mask(d):
             d.polygon(pts, fill=255)
@@ -142,26 +144,101 @@ def shoulder(n, legend, small, trigger):
         fill_shape(img, mask, top, bottom)
 
     body(0.0, BLACK, BLACK)
-    body(0.05, (236, 237, 240), (166, 168, 174))
-    text(ImageDraw.Draw(img), legend, n / 2, n * 0.51, n * (0.36 if trigger else 0.35),
-         n * (0.10 if small else 0.085), (30, 30, 34, 255))
+    if ring:
+        body(0.04, *ring)
+    body(0.08 if ring else 0.05, *face)
+    text(ImageDraw.Draw(img), legend, n / 2, n * cy, n * size,
+         n * (0.10 if small else 0.085), ink)
     return img
 
 
+# L/R: a low bar with its outer top corner swept away. ZL/ZR: a taller paddle that narrows
+# downwards, as they look from the front of the pad.
+NINTENDO_BUMPER = [(0.05, 0.50), (0.28, 0.23), (0.95, 0.20), (0.95, 0.79), (0.05, 0.79)]
+NINTENDO_TRIGGER = [(0.06, 0.16), (0.94, 0.08), (0.94, 0.66), (0.74, 0.93), (0.24, 0.93),
+                    (0.06, 0.70)]
+NINTENDO_GREY = (None, ((236, 237, 240), (166, 168, 174)), (30, 30, 34, 255))
+
+
 def nintendo():
-    glyphs = {"butback": (64, round_button, ("-", False)),
-              "butstart": (64, round_button, ("+", False))}
+    def symbol(n, legend):
+        return round_button(n, legend, False, size=0.44)
+
+    glyphs = {"butback": (64, symbol, ("-",)), "butstart": (64, symbol, ("+",))}
     for suffix, n in (("", 32), ("_ig", 64)):
         small = n == 32
         for xbox, legend in (("a", "B"), ("b", "A"), ("x", "Y"), ("y", "X")):
             glyphs[f"{xbox}_button{suffix}"] = (n, round_button, (legend, small))
-        for xbox, legend in (("LB", "L"), ("RB", "R"), ("LT", "ZL"), ("RT", "ZR")):
-            glyphs[f"{xbox}button{suffix}"] = (
-                n, shoulder, (legend, small, len(legend) == 2))
+        for side in "LR":
+            glyphs[f"{side}Bbutton{suffix}"] = (
+                n, shoulder, (side, small, NINTENDO_BUMPER, *NINTENDO_GREY, 0.31))
+            glyphs[f"{side}Tbutton{suffix}"] = (
+                n, shoulder, ("Z" + side, small, NINTENDO_TRIGGER, *NINTENDO_GREY, 0.31))
     return glyphs
 
 
-LAYOUTS = {"nintendo": nintendo}
+# ---- PlayStation: the DualSense's white buttons with grey symbols, black shoulders -------
+
+# The bumper is a low dome; the trigger under it hangs down to a rounded tip.
+PS_BUMPER = arc(0.5, 0.52, 0.45, 0.34, 180, 360) + [(0.95, 0.80), (0.05, 0.80)]
+PS_TRIGGER = [(0.07, 0.06), (0.93, 0.06)] + arc(0.5, 0.36, 0.43, 0.59, 0, 180)
+PS_BLACK = (((150, 152, 160), (96, 98, 106)), ((62, 63, 70), (28, 29, 34)), INK)
+
+
+def ps_face(n, symbol, small):
+    """The symbols are darker than on the pad, where they are barely tinted plastic: at 32
+    pixels they have to carry the whole meaning."""
+    return round_button(n, symbol, small, face=((255, 255, 255), (222, 224, 230)),
+                        ring=((196, 198, 206), (150, 152, 160)), ink=(84, 87, 98, 255),
+                        size=0.42, weight=0.078)
+
+
+def ps_pill(n, symbol):
+    """Create and Options: a small upright pill with its symbol above it, as on the pad.
+    White on a black edge, like the words on the game's own Back and Start."""
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+
+    def pill(inset, top, bottom):
+        e = inset * n
+        box = (0.33 * n + e, 0.40 * n + e, 0.67 * n - e, 0.98 * n - e)
+        fill_shape(img, lambda d: d.rounded_rectangle(box, radius=0.17 * n - e, fill=255),
+                   top, bottom)
+
+    pill(0, BLACK, BLACK)
+    pill(0.04, (196, 198, 206), (150, 152, 160))
+    pill(0.075, (255, 255, 255), (214, 216, 222))
+    if symbol == "options":
+        lines = [[(0.33, y), (0.67, y)] for y in (0.08, 0.19, 0.30)]
+    else:                        # create: three rays
+        lines = [[(0.5, 0.06), (0.5, 0.28)], [(0.29, 0.12), (0.37, 0.30)],
+                 [(0.71, 0.12), (0.63, 0.30)]]
+    dr = ImageDraw.Draw(img)
+    for weight, fill in ((0.13, BLACK + (255,)), (0.06, (255, 255, 255, 255))):
+        r = weight * n / 2
+        for line in lines:
+            pts = [(x * n, y * n) for x, y in line]
+            dr.line(pts, fill=fill, width=round(2 * r))
+            for x, y in pts:
+                dr.ellipse((x - r, y - r, x + r, y + r), fill=fill)
+    return img
+
+
+def playstation():
+    glyphs = {"butback": (64, ps_pill, ("create",)), "butstart": (64, ps_pill, ("options",))}
+    for suffix, n in (("", 32), ("_ig", 64)):
+        small = n == 32
+        for xbox, symbol in (("a", "cross"), ("b", "circle"), ("x", "square"),
+                             ("y", "triangle")):
+            glyphs[f"{xbox}_button{suffix}"] = (n, ps_face, (symbol, small))
+        for side in "LR":
+            glyphs[f"{side}Bbutton{suffix}"] = (
+                n, shoulder, (side + "1", small, PS_BUMPER, *PS_BLACK, 0.29, 0.51))
+            glyphs[f"{side}Tbutton{suffix}"] = (
+                n, shoulder, (side + "2", small, PS_TRIGGER, *PS_BLACK, 0.31, 0.41))
+    return glyphs
+
+
+LAYOUTS = {"nintendo": nintendo, "playstation": playstation}
 
 
 # ---- the preview: the game's own icon beside ours ----------------------------------------
