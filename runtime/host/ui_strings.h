@@ -58,6 +58,7 @@ enum class UiStr
     NoEffectHere,
     LockedBy,
     PressToApply,
+    PressAgainToQuit,
     // short tags beside a value
     TagNotApplied,
     TagNextLaunch,

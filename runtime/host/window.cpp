@@ -2374,6 +2374,7 @@ bool Host_RunLauncher(const std::string& xexPath)
             }
             }
         }
+        machine.padPrompts = pad;     // this very press may be the first from the pad
         const uint32_t pressed =
             keys.Update(keyHeld | padHeld | stickHeld, SDL_GetTicks(),
                         SettingsMenu::Repeats(SettingsMenu::Selected(machine, cur), machine));

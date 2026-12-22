@@ -17,6 +17,7 @@ launcher, 1280x720 for the panel). Neither includes SDL, Vulkan or guest memory.
 | draws the rectangles | `SDL_Renderer`, `window.cpp` | the overlay the renderer blits, `EmitDebugOverlay` |
 | turns input into presses | `Host_RunLauncher`'s event loop | `cpu/pc_options.cpp`, on the guest's pad poll |
 | the mouse | same loop | looked up on the window thread, queued to the guest side |
+| a pad's B | asks, then quits on a second B | closes |
 | Enter | PLAY, from any row | step the row, or apply a waiting resolution |
 
 A press returns an `Outcome` (what changed, a resolution to apply, close, play) and the
@@ -40,6 +41,10 @@ but the running game still uses the old value) and `LOCKED` (an environment vari
 `cz_defaults.env` decides it). A locked row refuses a step and shows no value: the line
 below gives the variable and what it is set to, because that is often in another unit
 (`CZ_VK_LUM_SCALE=5.0` is BRIGHTNESS 1).
+
+B asks in the launcher because pads are read by position. On one with Nintendo's lettering
+the button marked A is B, and the first person to try one pressed it to play and saw the
+launcher vanish. SDL swaps the letters only for pads it knows to be Nintendo's.
 
 Ladders (field of view, brightness, detail) stop at their ends and repeat while held, after
 400 ms and then every 100 ms. Lists without an order (display mode, language, on/off) wrap
@@ -90,5 +95,5 @@ never unpacked, through to the title screen; a package cut short; a `default.xex
 Measured on Windows 11 at 125% scale only. On **macOS** and **Linux** nothing here has been
 run. The files without SDL compile for both with a cross compiler; `window.cpp`,
 `pc_options.cpp` and `file_picker_mac.mm` have not been compiled there. The **Steam Deck** build has no
-launcher, so it gets the panel only, also untested. No physical pad was used: pad input was
-pushed as SDL events.
+launcher, so it gets the panel only, also untested. The launcher was tried with one physical
+pad (8BitDo Ultimate 2, Windows); the panel has only had pad input pushed as SDL events.

@@ -381,6 +381,18 @@ static void Mouse()
         Check(a.button == kB && Point(a, true, m, c).close, who + "the last hint closes");
     }
     m = Screen(1920, 1080, false);
+    c = {};
+    Check(Press(kB, m, c).close, "launcher: Esc quits at once");
+    m.padPrompts = true;
+    Check(!Press(kB, m, c).close && c.quitAsked, "launcher: a pad's B asks first");
+    Press(kDown, m, c);
+    Check(!c.quitAsked && !Press(kB, m, c).close, "launcher: another button withdraws it");
+    Check(Press(kB, m, c).close, "launcher: B again quits");
+    m.inGame = true;
+    c = {};
+    Check(Press(kB, m, c).close, "panel: B closes at once");
+    m = Screen(1920, 1080, false);
+    c = {};
     Action a = find(DrawLauncher(m, c, {}), [](const Action& x) { return x.button == kA; });
     Check(Point(a, true, m, c).primary, "launcher: clicking PLAY plays");
     m = Screen(2560, 1440, true);
@@ -462,6 +474,7 @@ static void Layout(const char* dump)
                             c.pendingW = 3440;
                             c.pendingH = 1440;
                         }
+                        c.quitAsked = (variant & 8) && !inGame && m.padPrompts;
                         const std::string name = std::string(inGame ? "panel" : "launcher") +
                             "_" + lang.name + "_tab" + std::to_string(t) + "_row" +
                             std::to_string(i) + "_v" + std::to_string(variant) +

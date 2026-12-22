@@ -171,7 +171,10 @@ void DrawFooter(Painter& d, int x, int y, int w, int hintGap, const Machine& m,
     const View v = Look(r, m, c);
     d.Box(x - 8, y, w + 16, 1, kRule);
     const bool waiting = r == Row::Resolution && c.pendingW;
-    d.Text(x, y + 14, v.help, 2, waiting ? kNotice : kCream, right);
+    if (c.quitAsked)
+        d.Text(x, y + 14, With(UiStr::PressAgainToQuit, KeyName(kB, m)), 2, kNotice, right);
+    else
+        d.Text(x, y + 14, v.help, 2, waiting ? kNotice : kCream, right);
     d.Text(x, y + 34, v.detail, 2, kDim, right);
 
     struct Prompt { uint32_t button; const char* what; };

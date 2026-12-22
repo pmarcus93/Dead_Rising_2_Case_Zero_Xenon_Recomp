@@ -579,6 +579,8 @@ Outcome Press(uint32_t button, const Machine& m, Cursor& c)
         c.pendingW = c.pendingH = 0;
         return true;
     };
+    const bool asked = c.quitAsked;
+    c.quitAsked = false;
     switch (button)
     {
         case kUp:    c.row = (c.row + rows - 1) % rows; break;
@@ -592,7 +594,15 @@ Outcome Press(uint32_t button, const Machine& m, Cursor& c)
             break;
         case kY: changed(Reset(r, m, c)); break;
         case kX: apply(); break;
-        case kB: out.close = true; break;
+        case kB:
+            // A pad's buttons are told apart by position. On one with Nintendo's lettering
+            // the button marked A is this one, so pressing A to play closed the launcher,
+            // which looks like the game crashing. Ask first; Esc has no such twin.
+            if (m.inGame || !m.padPrompts || asked)
+                out.close = true;
+            else
+                c.quitAsked = true;
+            break;
         case kStart: out.primary = !m.inGame; break;
         case kA:
             // The launcher's main button is PLAY from any row, as START always was. In
@@ -659,6 +669,8 @@ Outcome Point(const Action& a, bool click, const Machine& m, Cursor& c)
     }
     if (a.row >= 0 && a.row < int(Rows(c.tab, m).size()))
         c.row = a.row;
+    if (click && a.button == kB)
+        c.quitAsked = true;      // the pointer is on the word QUIT: no need to ask
     return click && a.button ? Press(a.button, m, c) : Outcome{};
 }
 

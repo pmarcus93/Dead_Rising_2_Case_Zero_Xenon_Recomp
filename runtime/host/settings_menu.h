@@ -72,6 +72,7 @@ struct Cursor
     Tab tab = Tab::Display;
     int row = 0;                 // index into Rows(tab)
     uint32_t pendingW = 0, pendingH = 0;
+    bool quitAsked = false;      // the launcher: a pad's B was pressed once
 };
 
 std::vector<Row> Rows(Tab tab, const Machine& m);

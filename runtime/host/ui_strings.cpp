@@ -149,6 +149,9 @@ constexpr Entry kTable[] = {
     {"LOCKED BY %s", "FIXE PAR %s", "BLOCCATO DA %s", "FIJADO POR %s"},
     // PressToApply
     {"PRESS %s TO APPLY", "%s POUR APPLIQUER", "%s PER APPLICARE", "%s PARA APLICAR"},
+    // PressAgainToQuit
+    {"PRESS %s AGAIN TO QUIT", "ENCORE %s POUR QUITTER", "ANCORA %s PER USCIRE",
+     "%s OTRA VEZ PARA SALIR"},
     // TagNotApplied
     {"NOT APPLIED", "NON APPLIQUE", "NON APPLICATA", "SIN APLICAR"},
     // TagNextLaunch

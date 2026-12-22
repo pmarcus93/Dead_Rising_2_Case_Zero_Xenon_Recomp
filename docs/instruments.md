@@ -4393,8 +4393,8 @@ CZ_LAUNCHER_PAD_TEST=IN,IN,...  **the launcher's positive control (part 108; the
                    Every step is SAVED as it is made, so point CZ_SETTINGS_FILE at a scratch
                    file. (This entry used to say a run ending in `B` left cz_settings.txt
                    untouched. The setters have always saved.) An install test also wants
-                   CZ_ROOT and CZ_SAVE_DIR on an empty folder. End with `B`, or the
-                   launcher waits for a person.
+                   CZ_ROOT and CZ_SAVE_DIR on an empty folder. End with `B,B` (a pad's
+                   first B only asks), or the launcher waits for a person.
 ```
 
 The menu's rows, stepping and layout have their own checks, which need no window:
