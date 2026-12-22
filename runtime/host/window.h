@@ -75,6 +75,12 @@ void Host_ProgressEnd();
 // when it is the default location and a package is waiting to be unpacked into it.
 bool Host_RunLauncher(const std::string& xexPath);
 
+// The game could not start after PLAY: say so in a message box and wait for it to be read.
+// A player who double-clicked an icon has no console, and until 2026-12-22 the launcher
+// closed and nothing else happened. Silent where the launcher itself would not open (no
+// window wanted, no real display), so a gate run never waits for a click.
+void Host_ShowBootFailure(const std::string& why);
+
 // True once Host_WindowInit has succeeded. The input path asks this rather than
 // assuming, because "no window" and "window with nothing pressed" are different
 // claims to make to the guest.

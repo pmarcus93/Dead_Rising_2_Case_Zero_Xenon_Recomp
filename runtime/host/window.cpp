@@ -156,6 +156,7 @@ bool Host_ProgressBegin(const char*) { return false; }
 void Host_ProgressUpdate(const char*, float) {}
 void Host_ProgressEnd() {}
 bool Host_RunLauncher(const std::string&) { return true; }
+void Host_ShowBootFailure(const std::string&) {}
 void Host_DiagVideo()
 {
     fprintf(stderr, "[diag] sdl: built with -DCZ_WINDOW=OFF — no SDL in this binary\n");
@@ -1940,6 +1941,24 @@ bool PushLauncherTestInput(SDL_Window* win, const std::string& in)
 }
 } // namespace
 
+static bool RealDisplay()
+{
+    const char* drv = SDL_GetCurrentVideoDriver();
+    return drv && strcmp(drv, "dummy") != 0 && strcmp(drv, "offscreen") != 0;
+}
+
+void Host_ShowBootFailure(const std::string& why)
+{
+    if (getenv("CZ_NO_WINDOW") || !RealDisplay())
+        return;
+    std::string msg = why;
+    if (const std::string log = LogFile::Path().string(); !log.empty())
+        msg += "\n\nLog: " + log;
+    fprintf(stderr, "[launcher] boot failure dialog shown\n");
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Dead Rising 2: Case Zero could not start",
+                             msg.c_str(), nullptr);
+}
+
 bool Host_RunLauncher(const std::string& xexPath)
 {
     if (getenv("CZ_NO_WINDOW"))
@@ -1958,11 +1977,10 @@ bool Host_RunLauncher(const std::string& xexPath)
     // the clean-container gate's first-run refusal step before this check existed:
     // the header's "must never take a gate run hostage" promise needs all THREE
     // guards, not two.
-    if (const char* drv = SDL_GetCurrentVideoDriver();
-        drv && (strcmp(drv, "dummy") == 0 || strcmp(drv, "offscreen") == 0))
+    if (!RealDisplay())
     {
         fprintf(stderr, "[launcher] SDL video driver is '%s' (no real display) — "
-                        "continuing without the launcher\n", drv);
+                        "continuing without the launcher\n", SDL_GetCurrentVideoDriver());
         return true;
     }
     // Open on the display under the mouse pointer: the player just clicked the app's icon
