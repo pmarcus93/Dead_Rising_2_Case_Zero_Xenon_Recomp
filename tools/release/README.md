@@ -22,8 +22,7 @@ distance); none block progress.
 * An x86-64 PC (Windows 10+ or Linux) with a working **Vulkan** driver (on Linux: if
   `vulkaninfo` works, you are fine), or an Apple Silicon Mac on macOS 15 or later.
 * Your own copy of the **Dead Rising 2: Case Zero** XBLA package (title ID `58410A8D`).
-  It is the ~825 MB file your Xbox 360 downloaded; on the console's storage it lives at
-  `Content/0000000000000000/58410A8D/000D0000/<a long hash, no file extension>`.
+  It is one file of about 825 MB with no extension.
 * **Keyboard/mouse or a controller — both are first-class.** The keyboard uses the
   Dead Rising 2 PC scheme (WASD + mouse look, left-click attack, right-click aim,
   Space jump, E use; a `kbmap.txt` in this folder, beside
@@ -33,15 +32,15 @@ distance); none block progress.
 
 ## Quick start
 
-1. **On a Mac, once, before the first start:** run
-   `xattr -dr com.apple.quarantine <this folder>` in Terminal. Apple has not notarised the
-   app, and without this macOS blocks it or hides its `assets` folder from it. Keep the app
-   and `assets` in the same folder.
-2. Run the game: `cz_runtime.exe` on Windows, `./cz_runtime` on Linux,
-   `CaseZeroRecompForward.app` on a Mac. The
-   **launcher** opens. Press Enter on **INSTALL THE GAME** to browse for your XBLA package
-   file, or drag it (or a folder it is in) onto the window. Putting it in `assets/package/`
-   by hand works too.
+1. **On a Mac, once, before the first start:** open Terminal, type
+   `xattr -dr com.apple.quarantine` and a space, drag this folder onto the Terminal window and
+   press Enter. Apple has not notarised the app, and without this macOS blocks it or hides its
+   `assets` folder from it. Always keep the app and `assets` in the same folder.
+2. Open `cz_runtime.exe` on Windows, `CaseZeroRecompForward.app` on a Mac, or run
+   `./cz_runtime` on Linux. If Windows says it protected your PC, choose **More info**, then
+   **Run anyway**: the program is not signed. The **launcher** opens. Choose **INSTALL THE
+   GAME** and pick your package file, or drag it (or a folder it is in) onto the window.
+   Putting it in `assets/package/` by hand works too.
 3. Pick your settings and press PLAY. The arrow keys (or D-pad) reach everything: left and
    right on the tabs switch section, down goes to its settings. Q and E (LB and RB) switch
    section from anywhere, R (Y) puts a row back to its default, and the mouse works too.

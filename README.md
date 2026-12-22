@@ -26,32 +26,45 @@ translated code. [CHANGELOG.md](CHANGELOG.md) has the full list, with measuremen
 
 ## How to install
 
-1. **Download** the file for your system from the [Releases](../../releases) page and unpack
-   it anywhere.
+You need:
 
-   | system | file |
-   |---|---|
-   | Windows 10 or later, x86-64 | `CaseZeroRecompForward-windows-x86_64.zip` |
-   | Mac, M1 or newer, macOS 15 or later | `CaseZeroRecompForward-macos-arm64.zip` |
-   | Linux and Steam Deck | not in v1.2.0: they will follow once tested. The [original v1.1.3](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp/releases) has both |
+- **your own copy of the game**, as its Xbox 360 package: one file of about 825 MB with no
+  extension;
+- a GPU and driver with **Vulkan 1.3** (the Mac app brings its own);
+- about 2 GB of free space.
 
-   You also need a GPU and driver with **Vulkan 1.3** (the Mac app brings its own) and about
-   2 GB of free space.
-2. **On a Mac**, run this once in Terminal. Apple has not notarised the app, and without this
-   macOS blocks it or hides its `assets` folder from it. Keep the app and `assets` together.
-   ```
-   xattr -dr com.apple.quarantine <the unpacked folder>
-   ```
-3. **Find your copy of the game**: the file your Xbox 360 downloaded, about 825 MB, with no
-   extension. On the console's storage it is at:
-   ```
-   Content/0000000000000000/58410A8D/000D0000/<a long string of letters and numbers>
-   ```
-4. **Run the game** (`cz_runtime.exe`, `CaseZeroRecompForward.app`, or `./cz_runtime` on
-   Linux) and press Enter on **INSTALL THE GAME** to browse for that file, or drag it onto the
-   window. Copying it into `assets/package/` works too.
-5. **Press PLAY.** The first run unpacks the game and prepares its shaders and menus under a
-   progress bar. Later runs go straight in.
+### 1. Download and unpack
+
+Get the file for your system from the [Releases](../../releases) page and unpack it anywhere.
+
+| system | file |
+|---|---|
+| Windows 10 or later, x86-64 | `CaseZeroRecompForward-windows-x86_64.zip` |
+| Mac, M1 or newer, macOS 15 or later | `CaseZeroRecompForward-macos-arm64.zip` |
+| Linux and Steam Deck | not in v1.2.0: they will follow once tested. The [original v1.1.3](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp/releases) has both |
+
+### 2. Open it
+
+**Windows:** open `cz_runtime.exe`. If Windows says it protected your PC, choose **More info**,
+then **Run anyway**: the program is not signed.
+
+**Mac:** Apple has not notarised the app, so macOS blocks it until you do this once:
+
+1. Open **Terminal**, type `xattr -dr com.apple.quarantine` and a space.
+2. Drag the unpacked `CaseZeroRecompForward` folder onto the Terminal window and press Enter.
+   It prints nothing when it works.
+3. Open `CaseZeroRecompForward.app`. Always keep it in the same folder as `assets`.
+
+### 3. Install the game and play
+
+1. In the launcher, choose **INSTALL THE GAME** and pick your game package, or drag it onto
+   the window.
+2. When it says **GAME INSTALLED**, choose **PLAY**.
+
+The first start unpacks the game and prepares it, with a progress bar. After that it goes
+straight in.
+
+### Good to know
 
 The **SUBTITLES** row (GAME tab) picks the game's language. The launcher and settings menu
 follow it in English, French, Italian and Spanish.

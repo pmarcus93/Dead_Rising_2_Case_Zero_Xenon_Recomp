@@ -53,15 +53,17 @@ has both.
 The Mac app is built for macOS 15 but has only been tested on a newer version. If it does not
 start on yours, please open an issue.
 
-**You need your own copy of the game**, the 825 MB package your Xbox 360 downloaded. No game
-data is included. Unpack the download, start it, and choose **INSTALL THE GAME**.
+**You need your own copy of the game**, as its Xbox 360 package. No game data is
+included. Unpack the download, open it, and choose **INSTALL THE GAME**.
+[How to install](https://github.com/pmarcus93/Dead_Rising_2_Case_Zero_Xenon_Recomp/blob/v1.2.0/README.md#how-to-install)
+has every step.
 
-**On a Mac**, run this once in Terminal before the first start, with the path to your folder.
-Apple has not notarised the app, and without this macOS blocks it or hides its files from it:
+**On a Mac**, before the first start, open Terminal, type `xattr -dr com.apple.quarantine` and a
+space, drag the unpacked folder onto the window and press Enter. Apple has not notarised the
+app, so macOS blocks it until you do.
 
-```
-xattr -dr com.apple.quarantine ~/Downloads/CaseZeroRecompForward
-```
+**On Windows**, if it says it protected your PC, choose **More info**, then **Run anyway**: the
+program is not signed.
 
 ## Coming from v1.1.3
 
