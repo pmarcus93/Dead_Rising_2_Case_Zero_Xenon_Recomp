@@ -217,6 +217,7 @@ SettingsMenu::Machine Host_PanelMachine() { SettingsMenu::Machine m; m.inGame = 
 #include "ui_font.h"
 #include "ui_strings.h"
 #include "../cpu/native_kbm.h"
+#include "file_picker.h"
 #include "first_run.h"
 #include "package_install.h"
 #include "stfs_extract.h"
@@ -2052,7 +2053,7 @@ bool Host_RunLauncher(const std::string& xexPath)
     bool installed = gameReady();
     uint32_t looked = 0;                    // when the screen was last asked about
     std::string lastSaid;
-    bool play = false, quit = false;
+    bool play = false, quit = false, browse = false;
 
     // Progress goes into the big box of this same window, 30 times a second at most: the
     // copy reports every 4 MB and a present can wait for a refresh.
@@ -2125,11 +2126,34 @@ bool Host_RunLauncher(const std::string& xexPath)
             break;
         }
     };
+    auto pickAndInstall = [&] {
+        void* owner = nullptr;
+#if defined(_WIN32)
+        SDL_SysWMinfo wm;
+        SDL_VERSION(&wm.version);
+        if (SDL_GetWindowWMInfo(win, &wm))
+            owner = wm.info.win.window;
+#endif
+        std::filesystem::path picked;
+        const auto answer = FilePicker::Open(owner, [&] {
+            PaintLauncher(win, ren, picture);
+            SDL_PumpEvents();
+        }, picked);
+        // Whatever was pressed meanwhile was meant for the other window.
+        SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP);
+        SDL_FlushEvents(SDL_MOUSEMOTION, SDL_MOUSEWHEEL);
+        SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
+        keyHeld = padHeld = stickHeld = 0;
+        if (answer == FilePicker::Answer::Picked)
+            install(picked);
+        else if (answer == FilePicker::Answer::NoPicker)
+            failed(UiStr::NoPicker, UiText(UiStr::DropInstead), "");
+    };
     auto act = [&](const SettingsMenu::Outcome& o) {
         if (o.close)
             quit = true;
-        if (o.primary && installed)
-            play = true;
+        if (o.primary)
+            (installed ? play : browse) = true;
         if (installed)
             problem.kind = SettingsMenu::LauncherBox::Install;   // read; back to PLAY
     };
@@ -2296,6 +2320,9 @@ bool Host_RunLauncher(const std::string& xexPath)
         for (uint32_t bit = 1; bit <= SettingsMenu::kY; bit <<= 1)
             if (pressed & bit)
                 act(SettingsMenu::Press(bit, machine, cur));
+        if (browse && !quit)
+            pickAndInstall();
+        browse = false;
     }
 
     if (play)

@@ -462,12 +462,12 @@ static void Layout(const char* dump)
                     continue;
                 // The launcher's box in every state it can be in.
                 using B = LauncherBox;
-                std::vector<B> boxes = { { B::Install } };
+                std::vector<B> boxes = { { B::Install, "", "", "" } };
                 for (const UiStr s : { UiStr::NotAPackage, UiStr::OtherGame, UiStr::NotInFolder,
                                        UiStr::CouldNotCopy, UiStr::InstallFailed })
                     boxes.push_back({ B::Problem, UiText(s), UiText(UiStr::RightPackage),
                                       "CONTENT / 58410A8D / 000D0000" });
-                boxes.push_back({ B::Problem, UiText(UiStr::NoPicker), UiText(UiStr::DropInstead) });
+                boxes.push_back({ B::Problem, UiText(UiStr::NoPicker), UiText(UiStr::DropInstead), "" });
                 for (const UiStr s : { UiStr::Copying, UiStr::Unpacking })
                 {
                     char line[64];

@@ -414,6 +414,7 @@ add_executable(cz_runtime
     gpu/d3d_draw.cpp                 # D3D pivot phase C; inert unless CZ_D3D_DRAW=1
     host/host_paths.cpp              # release A.1: every path anchored to the exe
     host/first_run.cpp               # release A.2: what is missing, where it goes
+    host/file_picker.cpp             # the launcher's Browse: the system's open-file window (macOS: file_picker_mac.mm)
     host/package_install.cpp         # the launcher's install: find, check, copy, unpack
     host/stfs_extract.cpp            # release E (§2.3 step 2): the in-process unpack
     host/overlay_gen.cpp             # release-github §0: first-run overlay generation
@@ -562,9 +563,9 @@ target_link_libraries(cz_runtime PRIVATE Vulkan::Vulkan)
 # VK_EXT_metal_objects, so Linux and Windows builds never see it.
 if(APPLE)
     enable_language(OBJCXX)
-    target_sources(cz_runtime PRIVATE gpu/metalfx_upscaler.mm)
+    target_sources(cz_runtime PRIVATE gpu/metalfx_upscaler.mm host/file_picker_mac.mm)
     target_link_libraries(cz_runtime PRIVATE
-        "-framework Foundation" "-framework Metal" "-framework MetalFX")
+        "-framework Foundation" "-framework AppKit" "-framework Metal" "-framework MetalFX")
 endif()
 
 # ffmpeg (libavcodec) — the XMA2 decoder for guest audio, phase A/V. REQUIRED, for
@@ -654,7 +655,8 @@ if(WIN32)
     # synchronization — WaitOnAddress / WakeByAddressSingle (cpu/fence_wait.cpp, the
     #            Draw Thread's parked fence wait). Also reachable through onecore, but
     #            named here so a future link-line edit cannot drop it silently.
-    target_link_libraries(cz_runtime PRIVATE onecore dbghelp synchronization)
+    # ole32    — COM, for the open-file window (host/file_picker.cpp).
+    target_link_libraries(cz_runtime PRIVATE onecore dbghelp synchronization ole32)
 
     # The compiler-rt builtins. The recompiled image does 128-bit arithmetic (the guest's
     # multiply-high and divide lower to __int128), and clang-cl does NOT link its own
