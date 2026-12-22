@@ -446,6 +446,11 @@ static void Mouse()
     Press(kDown, m, c);
     Check(!c.quitAsked && !Press(kB, m, c).close, "launcher: another button withdraws it");
     Check(Press(kB, m, c).close, "launcher: B again quits");
+    Check(std::string(PadButtonName(kA, CzPadLayout::Nintendo)) == "B" &&
+              std::string(PadButtonName(kB, CzPadLayout::Nintendo)) == "A" &&
+              std::string(PadButtonName(kLB, CzPadLayout::PlayStation)) == "L1" &&
+              std::string(PadButtonName(kA, CzPadLayout::Xbox)) == "A",
+          "a button is named by what the pad has in that place");
     m.inGame = true;
     c = {};
     Check(Press(kB, m, c).close, "panel: B closes at once");
@@ -502,11 +507,13 @@ static void Layout(const char* dump)
     for (const auto& lang : kLanguages)
         for (const std::string& file : { std::string(), wide })
             for (int variant = 0; variant < 16; ++variant)
+            for (int layout = 1; layout <= (variant & 2 ? 3 : 1); ++layout)
             {
                 Load(file + "language=" + std::to_string(lang.id) + "\n");
                 const bool inGame = variant & 1, pinned = variant & 4;
                 Machine m = Screen(3840, 2160, inGame);
                 m.padPrompts = variant & 2;
+                m.padLayout = CzPadLayout(layout);
                 m.metalFx = true;
                 if (variant & 8)     // everything differs from what is running
                 {
@@ -536,6 +543,7 @@ static void Layout(const char* dump)
                         const std::string name = std::string(inGame ? "panel" : "launcher") +
                             "_" + lang.name + "_tab" + std::to_string(t) +
                             (i < 0 ? "_top" : "_row" + std::to_string(i)) + "_v" + std::to_string(variant) +
+                            (layout > 1 ? "_pad" + std::to_string(layout) : "") +
                             (file.empty() ? "" : "_wide");
                         if (inGame)
                             look(DrawPanel(m, c, 1280, 720), 1280, 720, name, i <= 0);
@@ -564,7 +572,7 @@ static void Layout(const char* dump)
                 for (size_t b = 0; b < boxes.size(); ++b)
                     look(DrawLauncher(m, {}, boxes[b]), kLauncherW, kLauncherH,
                          std::string("box_") + lang.name + "_" + std::to_string(b) +
-                             (m.padPrompts ? "_pad" : ""), !variant);
+                             (m.padPrompts ? "_pad" + std::to_string(layout) : ""), !variant);
             }
     for (const std::string& s : bad)
         std::printf("       %s\n", s.c_str());

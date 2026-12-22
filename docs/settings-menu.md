@@ -67,6 +67,8 @@ lettering played differently. `ReadPadsByPosition` (`host/window.cpp`) turns tha
 with SDL's virtual pads: a Switch Pro id's first button reads as B by default and as A with the
 hint at 0, and Xbox, PS4, PS5 and 8BitDo ids read as A both ways. AUTO asks
 `SDL_GameControllerGetType`; a pad SDL cannot name counts as Xbox, which is why the row exists.
+The menu's own hints follow it too (`PadButtonName`); PlayStation's shapes are three extra
+characters of the 5x7 font.
 
 Ladders (field of view, brightness, detail) stop at their ends and repeat while held, after
 400 ms and then every 100 ms. Lists without an order (display mode, language, on/off) wrap
@@ -77,7 +79,7 @@ down together with left or right only moves.
 ## Checking it without a window
 
 `settings_menu_test` drives every row and lays out every tab, in four languages, for keys
-and for a pad, in both frames: 3,008 pictures, each checked for text or boxes past their
+and for a pad, in both frames: 6,016 pictures, each checked for text or boxes past their
 edge and for characters the 5x7 font does not have. `--dump DIR` writes them as PPM files.
 It was run against four deliberate faults (a longer label, a wrong brightness step, a slower
 repeat, a click area moved 37 pixels) and each failed the prediction that covers it; so did

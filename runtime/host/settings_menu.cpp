@@ -8,6 +8,7 @@
 
 #include "refresh_caps.h"
 #include "settings.h"
+#include "ui_font.h"
 #include "ui_strings.h"
 
 namespace SettingsMenu
@@ -441,6 +442,24 @@ uint32_t ButtonForKey(uint16_t vk)
     }
 }
 
+const char* PadButtonName(uint32_t button, CzPadLayout layout)
+{
+    struct Names { uint32_t button; const char *xbox, *playStation, *nintendo; };
+    static constexpr Names kNames[] = {
+        { kA, "A", kUiCross, "B" },
+        { kB, "B", kUiCircle, "A" },
+        { kY, "Y", kUiTriangle, "X" },
+        { kLB, "LB", "L1", "L" },
+        { kRB, "RB", "R1", "R" },
+    };
+    for (const Names& n : kNames)
+        if (n.button == button)
+            return layout == CzPadLayout::PlayStation ? n.playStation
+                   : layout == CzPadLayout::Nintendo  ? n.nintendo
+                                                      : n.xbox;
+    return "";
+}
+
 const char* RowName(Row r)
 {
     static constexpr const char* kNames[] = {
@@ -522,7 +541,7 @@ View Look(Row r, const Machine& m, const Cursor& c)
         {
             v.tag = UiText(UiStr::TagNotApplied);
             v.help = Format(UiText(UiStr::PressToApply),
-                            m.padPrompts ? "A" : UiText(UiStr::KeyEnter));
+                            m.padPrompts ? PadButtonName(kA, m.padLayout) : UiText(UiStr::KeyEnter));
         }
         else if (differs)
             v.tag = UiText(UiStr::TagNextLaunch);

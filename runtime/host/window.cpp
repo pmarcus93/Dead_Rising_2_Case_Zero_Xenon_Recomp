@@ -1881,6 +1881,7 @@ SettingsMenu::Machine LauncherMachine(SDL_Window* win, SDL_Renderer* ren, bool p
 {
     SettingsMenu::Machine m;
     m.padPrompts = pad;
+    m.padLayout = Host_PadLayout();
     m.refreshNs = WindowRefreshNs(win);
 #if defined(__APPLE__)
     // Whether this Mac's GPU has it is only known once the renderer is up. The builds need
@@ -2285,6 +2286,7 @@ bool Host_RunLauncher(const std::string& xexPath)
             looked = ticks | 1;
         }
         machine.padPrompts = pad;
+        machine.padLayout = Host_PadLayout();
         SettingsMenu::LauncherBox box = problem;
         if (installed && box.kind == SettingsMenu::LauncherBox::Install)
             box.kind = SettingsMenu::LauncherBox::Play;
@@ -3093,6 +3095,7 @@ SettingsMenu::Machine Host_PanelMachine()
     SettingsMenu::Machine m;
     m.inGame = true;
     m.padPrompts = NativeKbm_LastInputIsPad();
+    m.padLayout = Host_PadLayout();
     Host_DisplaySize(&m.screenW, &m.screenH);
     {
         std::lock_guard<std::mutex> lock(g_displayModesMutex);

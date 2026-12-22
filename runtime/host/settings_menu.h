@@ -22,6 +22,8 @@
 #include <utility>
 #include <vector>
 
+#include "settings.h"
+
 namespace SettingsMenu
 {
 // Buttons are XInput's bits, because the in-game panel receives the guest's pad word. The
@@ -42,6 +44,10 @@ enum Button : uint32_t
 // Q / E = LB / RB. `vk` is a Windows virtual-key code, on every platform.
 uint32_t ButtonForKey(uint16_t vk);
 
+// What is printed on the pad where the Xbox pad has this button (kA, kB, kY, kLB, kRB).
+// PlayStation's shapes are characters of the font (host/ui_font.h).
+const char* PadButtonName(uint32_t button, CzPadLayout layout);
+
 enum class Tab : int { Display, Graphics, Game, Count };
 
 enum class Row : int
@@ -57,6 +63,7 @@ struct Machine
 {
     bool inGame = false;         // the panel; false = the launcher
     bool padPrompts = false;     // name pad buttons rather than keys
+    CzPadLayout padLayout = CzPadLayout::Xbox;   // and whose: Host_PadLayout(), never Auto
     uint32_t screenW = 0, screenH = 0;                    // 0 = unknown
     std::vector<std::pair<uint32_t, uint32_t>> sizes;     // the Resolution row's list
     uint64_t refreshNs = 0;      // the screen's refresh period (host/refresh_caps.h)
