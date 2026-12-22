@@ -5153,6 +5153,13 @@ tools/win_sample_thread.py  the Windows sampling profiler for one thread (cz-dra
                           objects again with /debug:full /opt:ref /opt:icf to another exe name,
                           and keep that exe and PDB with the samples (a relink misnames old ones).
                           It samples time, not cycles, and slows the frame ~2 ms: read shares.
+CZ_DRAW_DELTA_CENSUS=1    `[drawdelta]` every 500,000 draws: the share whose shaders, render state,
+                          fetch constants and constant windows equal the previous draw's, by value.
+                          Bounds what change tracking could skip. Crowd, 2026-12-21: shaders 70%,
+                          shaders + textures 54%, vertex fetches 54%, vs constants 36%. A high share
+                          is not a saving: replaying the texture bindings of the draw before (56%
+                          of draws, 0 wrong of 30.5 M) took 0.03-0.10 ms off the frame, and was
+                          dropped. Never time a run with it on.
 CZ_PUMP_WAKE=1            stop the packet walk (`cz-pump`) sleeping through the two things a dry
                           `cz-draw` waits for. Off by default, 2026-12-21. The idiom: a polling
                           loop's "nap 5 us, then retry" is a wait_for, and on Windows wait_for

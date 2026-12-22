@@ -299,8 +299,63 @@ inline void Publish()
     WakeD();
 }
 
+// CZ_DRAW_DELTA_CENSUS=1 — how much of a draw's state differs from the PREVIOUS draw's.
+// The renderer re-derives every draw's pipeline, streams, textures and constant windows
+// from the register file; a renderer that tracks changes (UnleashedRecomp's does) redoes a
+// group only when it changed. This counts, per group, the draws where nothing did — by
+// VALUE, so a register rewritten with what it already held counts as unchanged. It bounds
+// what change tracking could skip. It compares ~3K dwords a draw: never time a run with it.
+void DrawDeltaCensus(const DrawRec& r)
+{
+    struct Group { const char* name; uint32_t first, count; };
+    static constexpr Group kGroups[] = {
+        {"render state", 0x2000, 0x400},      {"texture fetches", 0x4800, 96},
+        {"vertex fetches", 0x4860, 96},       {"vs constants", 0x4000, 0x400},
+        {"ps constants", 0x4400, 0x400},      {"bool/loop", 0x4900, 0x28},
+    };
+    constexpr int kN = int(sizeof(kGroups) / sizeof(kGroups[0]));
+    static std::vector<uint32_t> last(0x5000, 0);
+    static uint64_t draws = 0, same[kN] = {}, sameShaders = 0, sameBind = 0, sameTexIfShaders = 0;
+    static uint64_t vsHash = 0, psHash = 0;
+    bool eq[kN];
+    for (int i = 0; i < kN; ++i)
+    {
+        const Group& g = kGroups[i];
+        eq[i] = memcmp(&last[g.first], g_regsD + g.first, size_t(g.count) * 4) == 0;
+        if (!eq[i])
+            memcpy(&last[g.first], g_regsD + g.first, size_t(g.count) * 4);
+        same[i] += eq[i];
+    }
+    const bool sh = r.vs.hash == vsHash && r.ps.hash == psHash;
+    vsHash = r.vs.hash;
+    psHash = r.ps.hash;
+    ++draws;
+    sameShaders += sh;
+    sameBind += sh && eq[0];
+    sameTexIfShaders += sh && eq[1];
+    if (draws % 500000 == 0)
+    {
+        const double n = double(draws) / 100.0;
+        fprintf(stderr, "[drawdelta] of %llu draws, unchanged from the draw before: shaders %.1f%%",
+                (unsigned long long)draws, double(sameShaders) / n);
+        for (int i = 0; i < kN; ++i)
+            fprintf(stderr, " | %s %.1f%%", kGroups[i].name, double(same[i]) / n);
+        fprintf(stderr, " | shaders+render state %.1f%% | shaders+textures %.1f%%\n",
+                double(sameBind) / n, double(sameTexIfShaders) / n);
+        draws = sameShaders = sameBind = sameTexIfShaders = 0;
+        for (uint64_t& v : same)
+            v = 0;
+    }
+}
+
 void RunDraw(const DrawRec& r)
 {
+    static const bool deltaCensus = [] {
+        const char* e = getenv("CZ_DRAW_DELTA_CENSUS");
+        return e && *e == '1';
+    }();
+    if (deltaCensus)
+        DrawDeltaCensus(r);
     g_palCover = std::max(g_palCover, r.ctx.palCoverExtent);
     g_palPartial = std::max(g_palPartial, r.ctx.palPartialExtent);
     g_palCoverBursts += r.ctx.palCoverBursts;
