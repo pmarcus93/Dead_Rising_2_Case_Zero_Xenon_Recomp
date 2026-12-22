@@ -92,8 +92,11 @@ The four paths default to the original maintainer's folders. Two traps:
 
 - **ffmpeg must be the XMA-only build** (section 7 of that document, needs MSYS2). The script
   reads the DLL's own configure line and refuses a prebuilt one, even an LGPL one.
-- **libcurl is required**: curl-for-win's `libcurl-x64.dll` with its `COPYING.txt`. The
-  inherited XenonLive code links it, and the packager stops without it.
+- **libcurl is required**: unpack curl-for-win's whole archive (<https://curl.se/windows/>),
+  since the packager also ships the licences in its `dep\` folder. The inherited XenonLive
+  code links it, and CMake does not find it by itself: configure with
+  `-DCURL_INCLUDE_DIR=<curl>/include -DCURL_LIBRARY=<curl>/lib/libcurl.dll.a`. Without
+  them the build succeeds with a warning and does not use the DLL.
 
 **Gate:** the script runs `--smoke` on the staged copy. Then unzip it on a machine or an
 account without the development tree and go through the first run.

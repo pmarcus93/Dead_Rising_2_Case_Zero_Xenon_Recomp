@@ -80,7 +80,7 @@ $dlls = @(
     @{ src = (Join-Path $Ffmpeg "bin\avutil-60.dll");              why = "ffmpeg LGPL" },
     @{ src = (Join-Path $Xenos "thirdparty\dxc-bin\bin\x64\dxcompiler.dll"); why = "DXC - the shader translator dlopens it" },
     # libxlive's HTTPS (co-op, the account, achievements): curl-for-win's single DLL
-    # (schannel TLS, its own dependencies static). Without it beside the exe the process
+    # (its TLS and compression libraries linked in). Without it beside the exe the process
     # exits at start with 0xC0000135 and an empty log - co-op plan part 3 found that on
     # this very machine. The build is configured against C:\cw\curl (build_cz_xlive.ps1).
     @{ src = (Join-Path $Curl "bin\libcurl-x64.dll");                           why = "libcurl (curl-for-win), libxlive's HTTPS" }
@@ -99,9 +99,26 @@ if ($ffText -match "--enable-(gpl|nonfree)") { Fail "$Ffmpeg holds a GPL or non-
 if ($ffText -notmatch "--disable-everything") {
     Fail "$Ffmpeg is not the XMA-only build (no --disable-everything): tools/build_ffmpeg_lgpl.sh, windows-build-setup.md section 7"
 }
-$curlLicence = Get-ChildItem -Recurse $Curl -Filter COPYING.txt | Select-Object -First 1
-if (-not $curlLicence) { Fail "no COPYING.txt under $Curl (the curl-for-win archive's licence)" }
-Copy-Item $curlLicence.FullName (Join-Path $Stage "LICENSE.CURL")
+# LICENSE.CURL holds curl's licence AND those of the libraries inside the DLL. curl-for-win
+# links LibreSSL, nghttp2, libssh2 and others in statically, so shipping the DLL ships them,
+# and most of their licences ask for the notice in a binary distribution. The archive keeps
+# one folder per library under dep\; a folder without a licence stops the package. trurl is
+# a separate program that is not in the DLL.
+$curlLicence = Join-Path $Curl "COPYING.txt"
+if (-not (Test-Path $curlLicence)) { Fail "no COPYING.txt in $Curl (the curl-for-win archive's licence)" }
+$curlDeps = @(Get-ChildItem (Join-Path $Curl "dep") -Directory -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -ne "trurl" })
+if ($curlDeps.Count -eq 0) { Fail "no dep\ folders in $Curl - unpack the whole curl-for-win archive, not only the DLL" }
+$notices = @("libcurl-x64.dll is curl-for-win's build of libcurl. It contains the libraries below,",
+    "each under its own licence.", "", ("=" * 78), "curl", ("=" * 78), "",
+    [IO.File]::ReadAllText($curlLicence))
+foreach ($d in $curlDeps) {
+    $lic = Get-ChildItem $d.FullName -File | Where-Object { $_.Name -match "^(COPYING|LICENSE)" } | Select-Object -First 1
+    if (-not $lic) { Fail "no licence file in $($d.FullName)" }
+    $notices += @("", ("=" * 78), $d.Name, ("=" * 78), "", [IO.File]::ReadAllText($lic.FullName))
+}
+[IO.File]::WriteAllText((Join-Path $Stage "LICENSE.CURL"), ($notices -join "`r`n"))
+Write-Host ("    {0,-20}          curl and {1} libraries inside it" -f "LICENSE.CURL", $curlDeps.Count)
 
 # The MSVC runtime, from the toolchain's redist directory (vc.bat sets
 # VCToolsRedistDir). Copying from System32 instead would work on this machine and be
@@ -200,7 +217,7 @@ the executable. Do not edit by hand.
 | miniz (Rich Geldreich, RAD Game Tools) | public domain / unlicense | compiled in (the PNG writer of the F8/F9 bug-report capture) |
 | Vulkan loader | Apache 2.0 | NOT bundled - the GPU driver supplies it |
 | XenonLive client library (libxlive) | see the XenonLive repository | compiled in: the account, achievements, friends and co-op sessions over the XenonLive service |
-| curl (libcurl) | curl licence (MIT-style) | ``libcurl-x64.dll`` beside the executable (curl-for-win, schannel TLS); licence in ``LICENSE.CURL`` |
+| curl (libcurl) | curl licence (MIT-style) | ``libcurl-x64.dll`` beside the executable (curl-for-win); its licence and those of the TLS, HTTP/2, SSH and compression libraries inside it are in ``LICENSE.CURL`` |
 "@ | Set-Content -Encoding utf8 (Join-Path $Stage "THIRD_PARTY.md")
 
 # THE GATE THAT RUNS THE STAGED EXE. Every import DLL resolves from the staged
