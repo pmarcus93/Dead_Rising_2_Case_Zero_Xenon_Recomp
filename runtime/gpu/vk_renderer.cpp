@@ -2013,12 +2013,17 @@ void InternalRes(uint32_t& w, uint32_t& h)
         // must not strand an impossible size on another. Env arms are deliberately
         // not clamped (measurement wins); unknown display (headless) clamps nothing.
         uint32_t dw = 0, dh = 0;
-        if (Host_DisplaySize(&dw, &dh) && (bw > dw || bh > dh))
+        // To the largest size that fits, not to 1280x720: a 4K setting carried to a
+        // 1080p screen should be 1080p, and it used to become 720p without a word on
+        // screen.
+        if (Host_DisplaySize(&dw, &dh))
         {
-            fprintf(stderr, "[vk] %ux%u from cz_settings.txt is larger than the "
-                            "%ux%u display — clamped to 1280x720\n", bw, bh, dw, dh);
-            bw = 1280;
-            bh = 720;
+            const uint32_t sw = bw, sh = bh;
+            Settings_FitInternalRes(bw, bh, dw, dh);
+            if (bw != sw || bh != sh)
+                fprintf(stderr, "[vk] %ux%u from cz_settings.txt is larger than the "
+                                "%ux%u display — using %ux%u, the largest that fits\n",
+                        sw, sh, dw, dh, bw, bh);
         }
         if (bw != 1280 || bh != 720)
             fprintf(stderr, "[vk] internal resolution %ux%u from cz_settings.txt\n",

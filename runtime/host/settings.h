@@ -163,6 +163,14 @@ bool Settings_ValidInternalRes(uint32_t w, uint32_t h);
 // and the display's size.
 extern const uint32_t kStandardRes[][2];
 extern const int kStandardResCount;
+// THE LARGEST RESOLUTION A SCREEN CAN SHOW, for a saved one that does not fit it. A
+// saved size that fits comes back unchanged; one that is too wide or too tall becomes the
+// screen's own size, or, when the renderer cannot produce that (a 4:3 or 5:4 screen), the
+// largest kStandardRes entry that fits. 1280x720 is the floor. An unknown screen (0x0)
+// changes nothing. The renderer runs this at boot and both menus show it, so what a row
+// says is what is running. The file is not rewritten: on the larger screen the saved
+// size comes back.
+void Settings_FitInternalRes(uint32_t& w, uint32_t& h, uint32_t screenW, uint32_t screenH);
 void Settings_InternalRes(uint32_t& w, uint32_t& h);
 void Settings_SetInternalRes(uint32_t w, uint32_t h);
 

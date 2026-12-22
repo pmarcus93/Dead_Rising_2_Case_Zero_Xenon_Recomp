@@ -492,6 +492,29 @@ bool Settings_ValidInternalRes(uint32_t w, uint32_t h)
            uint64_t(w) * 10 >= uint64_t(h) * 16;
 }
 
+void Settings_FitInternalRes(uint32_t& w, uint32_t& h, uint32_t screenW, uint32_t screenH)
+{
+    if (!screenW || !screenH || (w <= screenW && h <= screenH))
+        return;
+    w = 1280;
+    h = 720;
+    if (Settings_ValidInternalRes(screenW, screenH))
+    {
+        w = screenW;
+        h = screenH;
+        return;
+    }
+    for (int i = 0; i < kStandardResCount; ++i)
+    {
+        const uint32_t sw = kStandardRes[i][0], sh = kStandardRes[i][1];
+        if (sw <= screenW && sh <= screenH && uint64_t(sw) * sh > uint64_t(w) * h)
+        {
+            w = sw;
+            h = sh;
+        }
+    }
+}
+
 void Settings_InternalRes(uint32_t& w, uint32_t& h)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
