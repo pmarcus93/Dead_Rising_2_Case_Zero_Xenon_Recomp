@@ -225,6 +225,9 @@ SettingsMenu::Machine Host_PanelMachine() { SettingsMenu::Machine m; m.inGame = 
 #include "refresh_caps.h"
 #include "../gpu/vd.h"
 #include <SDL_syswm.h>
+// On Linux it brings in X11, whose X.h makes None a macro and breaks
+// PackageInstall::Problem::None.
+#undef None
 #include <filesystem>
 
 #if defined(__APPLE__)
