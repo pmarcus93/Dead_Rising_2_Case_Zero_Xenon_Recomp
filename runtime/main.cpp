@@ -606,6 +606,9 @@ int main(int argc, char** argv)
     // their home decided before the launcher edits them; the same calls run again
     // below on the normal path and are idempotent (the migration guards itself).
     bool fromLauncher = false;
+    static const char* const kDamagedGame =
+        "The game's program file (default.xex) is damaged, or is not Dead Rising 2: Case "
+        "Zero's.\n\nDrop your package on the launcher to install it again.";
     {
         const char* l = getenv("CZ_LAUNCHER");
         if (l && *l && strcmp(l, "0") != 0)
@@ -765,6 +768,8 @@ int main(int argc, char** argv)
     if (!cz_timebase::init())
     {
         fprintf(stderr, "runtime: timebase calibration failed\n");
+        if (fromLauncher)
+            Host_ShowBootFailure("The processor's clock could not be measured.");
         return 1;
     }
 
@@ -855,6 +860,8 @@ int main(int argc, char** argv)
                 "hardcodes the retail one and fails silently. See gotcha 15 and "
                 "docs/xenonrecomp-upstream-bugs.md.\n",
                 xexPath, image.base, image.size, image.sections.size());
+        if (fromLauncher)
+            Host_ShowBootFailure(kDamagedGame);
         return 1;
     }
 
@@ -925,6 +932,8 @@ int main(int argc, char** argv)
     if (!g_memory.FindFunction(uint32_t(image.entry_point)))
     {
         fprintf(stderr, "runtime: entry point 0x%zX was not recompiled\n", image.entry_point);
+        if (fromLauncher)
+            Host_ShowBootFailure(kDamagedGame);
         return 1;
     }
 

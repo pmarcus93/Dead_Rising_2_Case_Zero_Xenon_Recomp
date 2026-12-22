@@ -135,7 +135,7 @@ std::string Explain(Status s, const std::string& xexPath)
             "No Dead Rising 2: Case Zero package found.\n"
             "\n"
             "  Put your own copy of the XBLA package into:\n"
-            "      " + HostPaths::Package().string() + "/\n"
+            "      " + HostPaths::Utf8(HostPaths::Package()) + "/\n"
             "\n"
             "  It is the file your Xbox 360 downloaded, normally at\n"
             "      Content/0000000000000000/58410A8D/000D0000/<long hash, no extension>\n"
@@ -153,7 +153,7 @@ std::string Explain(Status s, const std::string& xexPath)
                         "  an update for this one:\n      "
                       : "\n  There IS a large file there, but it is not an Xbox 360 content\n"
                         "  package — it begins \"" + magic + "\" where a package begins LIVE,\n"
-                        "  CON or PIRS:\n      ") + found.string() + "\n";
+                        "  CON or PIRS:\n      ") + HostPaths::Utf8(found) + "\n";
         return m;
     }
 
@@ -163,27 +163,27 @@ std::string Explain(Status s, const std::string& xexPath)
         FoundPackage(&pkg);
         return "The package is there but has not been unpacked yet.\n"
                "\n"
-               "  Missing: " + xexPath + "\n"
-               "  Package: " + pkg.string() + "\n"
+               "  Missing: " + HostPaths::Utf8(xexPath) + "\n"
+               "  Package: " + HostPaths::Utf8(pkg) + "\n"
                "\n"
                "  Unpack it (825 MB in, 832 MB out, about 30 seconds):\n"
-               "      python3 " + (HostPaths::Tools() / "extract_stfs.py").string() +
-               " \\\n          \"" + pkg.string() + "\" -o " +
-               HostPaths::Game().string() + "\n";
+               "      python3 " + HostPaths::Utf8(HostPaths::Tools() / "extract_stfs.py") +
+               " \\\n          \"" + HostPaths::Utf8(pkg) + "\" -o " +
+               HostPaths::Utf8(HostPaths::Game()) + "\n";
     }
 
     case Status::NoShaderCache:
         return "No translated shader cache.\n"
                "\n"
-               "  Missing: " + HostPaths::ShaderCache().string() + "\n"
+               "  Missing: " + HostPaths::Utf8(HostPaths::ShaderCache()) + "\n"
                "\n"
                "  Without it the renderer starts, declines every draw whose shader it\n"
                "  cannot find, and presents a black screen — which is why this refuses\n"
                "  to start rather than letting you discover it that way.\n"
                "\n"
                "  Build it:\n"
-               "      " + (HostPaths::Tools() / "build_shader_spv.sh").string() +
-               " <ucode dir> " + HostPaths::ShaderCache().string() + "\n"
+               "      " + HostPaths::Utf8(HostPaths::Tools() / "build_shader_spv.sh") +
+               " <ucode dir> " + HostPaths::Utf8(HostPaths::ShaderCache()) + "\n"
                "\n"
                "  Or run without the renderer (CZ_VKDRAW unset), which needs no cache.\n";
     }

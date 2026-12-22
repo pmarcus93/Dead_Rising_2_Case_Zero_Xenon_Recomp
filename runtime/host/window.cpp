@@ -1952,7 +1952,7 @@ void Host_ShowBootFailure(const std::string& why)
     if (getenv("CZ_NO_WINDOW") || !RealDisplay())
         return;
     std::string msg = why;
-    if (const std::string log = LogFile::Path().string(); !log.empty())
+    if (const std::string log = HostPaths::Utf8(LogFile::Path()); !log.empty())
         msg += "\n\nLog: " + log;
     fprintf(stderr, "[launcher] boot failure dialog shown\n");
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Dead Rising 2: Case Zero could not start",
@@ -2915,7 +2915,7 @@ void Host_ShowRendererFailure(const char* why)
                : std::string("What failed: see the [vk] lines in the log.\n\n");
     msg += "The usual fix is the newest graphics driver from AMD, Intel or NVIDIA's own "
            "website (not Windows Update). On a laptop with two GPUs, update both.\n\n";
-    const std::string log = LogFile::Path().string();
+    const std::string log = HostPaths::Utf8(LogFile::Path());
     if (!log.empty())
         msg += "Log: " + log + "\n";
     msg += "Please attach that log to a bug report.";

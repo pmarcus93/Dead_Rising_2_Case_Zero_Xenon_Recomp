@@ -193,6 +193,12 @@ const std::filesystem::path& Root()
     return root;
 }
 
+std::string Utf8(const std::filesystem::path& p)
+{
+    const std::u8string s = p.u8string();
+    return std::string(reinterpret_cast<const char*>(s.data()), s.size());
+}
+
 const char* RootSource()
 {
     Root(); // force the resolution, so the source string is never "unresolved"
