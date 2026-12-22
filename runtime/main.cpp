@@ -725,8 +725,8 @@ int main(int argc, char** argv)
                     unpackError.empty()
                         ? FirstRun::Explain(FirstRun::Check(xexPath), xexPath)
                         : "The game could not be unpacked from its package.\n\n" + unpackError +
-                              "\n\nThe package may be damaged. Copy it from your console "
-                              "again and drop it on the launcher.");
+                              "\n\nThe package may be damaged. Install it again from "
+                              "your own copy: drop it on the launcher.");
             return 1;
         }
     }

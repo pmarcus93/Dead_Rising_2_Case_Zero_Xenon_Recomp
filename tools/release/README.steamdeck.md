@@ -53,8 +53,7 @@ single-player game. For online co-op, use wivi514's original v1.1.3 through the
 * A Steam Deck (LCD or OLED) on SteamOS 3.x, or any x86-64 Linux with a working
   **Vulkan** driver and a reasonably current distribution.
 * Your own copy of the **Dead Rising 2: Case Zero** XBLA package (title ID `58410A8D`).
-  It is the ~825 MB file your Xbox 360 downloaded; on the console's storage it lives at
-  `Content/0000000000000000/58410A8D/000D0000/<a long hash, no file extension>`.
+  It is one file of about 825 MB with no extension.
 * A controller (the Deck's own counts) or keyboard and mouse. Both are first-class, and
   on-screen prompts switch between key and button art depending on which you touched
   last.

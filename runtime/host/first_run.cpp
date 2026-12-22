@@ -137,10 +137,8 @@ std::string Explain(Status s, const std::string& xexPath)
             "  Put your own copy of the XBLA package into:\n"
             "      " + HostPaths::Utf8(HostPaths::Package()) + "/\n"
             "\n"
-            "  It is the file your Xbox 360 downloaded, normally at\n"
-            "      Content/0000000000000000/58410A8D/000D0000/<long hash, no extension>\n"
-            "  and it is about 825 MB. Copy the whole 58410A8D folder in if that is\n"
-            "  easier — this looks recursively.\n"
+            "  It is one file of about 825 MB with no extension. A folder that contains\n"
+            "  it works too: this looks recursively.\n"
             "\n"
             "  This build ships no game data and cannot supply it.\n";
         // Reachable, and t5 of the A.2 gate is what makes it so: a big file that is

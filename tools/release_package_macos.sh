@@ -209,9 +209,7 @@ PLIST
 cp "$ROOT/tools/extract_stfs.py" "$STAGE/tools/"
 cat > "$STAGE/assets/package/PUT_YOUR_GAME_HERE.txt" <<'TXT'
 Put your own copy of the Dead Rising 2: Case Zero XBLA package in this directory.
-It is the file your Xbox 360 downloaded. On the console's storage it lives at
-    Content/0000000000000000/58410A8D/000D0000/<a long hash, no file extension>
-and it is about 825 MB. Copying the whole 58410A8D folder in here works too — the
+It is one file of about 825 MB with no extension. A folder that contains it works too: the
 runtime looks recursively.
 
 This build ships no game data and cannot supply it. Nothing else goes in this
