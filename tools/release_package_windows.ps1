@@ -65,12 +65,17 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Stage "tools"), (Join-Path
 
 Copy-Item $exe $Stage
 
+# SDL2 has two layouts: bin\ when it was built and installed (section 7), lib\x64\ in
+# libsdl.org's own SDL2-devel-*-VC.zip. Both are real SDL2 and CMake accepts both.
+$sdlDll = Join-Path $Sdl2 "bin\SDL2.dll"
+if (-not (Test-Path $sdlDll)) { $sdlDll = Join-Path $Sdl2 "lib\x64\SDL2.dll" }
+
 # The DLLs, each from the tree windows-build-setup.md section 7 builds. A hand-written
 # list rather than a dependency walk, because Windows has no ldd whose output is
 # trustworthy from a script — and the gate below RUNS the staged exe, which is the
 # check that cannot lie about what resolves.
 $dlls = @(
-    @{ src = (Join-Path $Sdl2 "bin\SDL2.dll");                          why = "SDL2 (real, not sdl2-compat)" },
+    @{ src = $sdlDll;                                                   why = "SDL2 (real, not sdl2-compat)" },
     @{ src = (Join-Path $Ffmpeg "bin\avcodec-62.dll");             why = "ffmpeg LGPL, xma only" },
     @{ src = (Join-Path $Ffmpeg "bin\avutil-60.dll");              why = "ffmpeg LGPL" },
     @{ src = (Join-Path $Xenos "thirdparty\dxc-bin\bin\x64\dxcompiler.dll"); why = "DXC - the shader translator dlopens it" },
