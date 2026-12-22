@@ -584,6 +584,7 @@ void ApplyDisplayModeNow(CzDisplayMode m)
             // before — not necessarily the resolution applied while fullscreen.
             uint32_t rw = 0, rh = 0;
             Settings_InternalRes(rw, rh);
+            Settings_FitInternalRes(rw, rh, g_displayW.load(), g_displayH.load());
             ApplyWindowFollowRes(rw, rh, "display mode -> windowed");
             break;
         }
@@ -2520,6 +2521,14 @@ bool Host_WindowInit()
     {
         uint32_t rw = 0, rh = 0;
         Settings_InternalRes(rw, rh);
+#if !defined(__APPLE__)
+        // The renderer fits a saved size to the screen (InternalRes), so the window must
+        // too: 21:9 saved on a 16:9 screen opened a 21:9 window around a 16:9 picture.
+        // macOS does it below, once the window can say how many pixels its screen has.
+        SDL_DisplayMode desk{};
+        if (SDL_GetDesktopDisplayMode(openDisplay, &desk) == 0)
+            Settings_FitInternalRes(rw, rh, uint32_t(desk.w), uint32_t(desk.h));
+#endif
         if (rw && rh)
         {
             int tw = int(rw), th = int(rh);
@@ -2625,7 +2634,10 @@ bool Host_WindowInit()
     if (openResW && openResH && !getenv("CZ_WINDOW_SIZE"))
     {
         const int pix = WindowPixelScale();
-        if (pix > 1)
+        SDL_DisplayMode desk{};
+        if (SDL_GetDesktopDisplayMode(openDisplay, &desk) == 0)
+            Settings_FitInternalRes(openResW, openResH, uint32_t(desk.w * pix),
+                                    uint32_t(desk.h * pix));
         {
             int tw = int(openResW) / pix, th = int(openResH) / pix;
             fitUsable(tw, th);
