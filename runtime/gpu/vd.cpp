@@ -304,6 +304,40 @@ int VblankPeriodUs()
     return us;
 }
 
+// A LATE FRAME UNDER A CAP GETS ITS VBLANK EARLY (2026-12-22). The cap is two vblanks, and
+// the title can only release a frame ON one, so the cap is also a ladder: at 75 fps a frame
+// that needs 14 ms is held to 20 (three 6.67 ms steps). Shortening the period instead (what
+// a cap of OFF does, 1 ms) removes the ladder and the cap's even spacing with it: under
+// vsync light scenes then run in bursts, three frames 10 ms apart and one at 30.
+//
+// The title says itself when a frame is late. Its scheduler (sub_82841878) wants a frame at
+// `last due + 2`; when that tick has already passed it queues the frame for the very next
+// one. So: a queued frame that waits for ONE more tick, a whole cap period or more after the
+// last release, has that tick brought forward. A frame that is on time still waits for its
+// second tick, at its usual time, and nothing is ever released sooner than the cap allows.
+//
+// CZ_CAP_LATE=0 is the control; =N (N >= 16) alternates N frames on, N off in one run.
+// On by default on Windows, where it was measured; elsewhere =1 turns it on.
+int CapLateArm()
+{
+    static const int arm = [] {
+        const char* e = getenv("CZ_CAP_LATE");
+#if defined(_WIN32)
+        constexpr int kDefault = 1;
+#else
+        constexpr int kDefault = 0;
+#endif
+        const int v = e && *e ? atoi(e) : kDefault;
+        if (v >= 16)
+            fprintf(stderr, "[vd] CZ_CAP_LATE=%d — ALTERNATING: %d frames on, %d off\n", v, v, v);
+        else
+            fprintf(stderr, "[vd] CZ_CAP_LATE=%d — a frame late for the cap %s\n", v,
+                    v ? "is released at once" : "waits for the next whole vblank");
+        return v;
+    }();
+    return arm < 16 ? arm : (Pm4_FrameCount() / uint64_t(arm)) & 1 ? 0 : 1;
+}
+
 int VblankPeriodMs() { return std::max(1, VblankPeriodUs() / 1000); }
 // How many times the field had to be written. 1 means the title set it once at start-up
 // and never touched it again; a number that climbs means the title is actively setting
@@ -592,6 +626,9 @@ void GraphicsInterruptPump()
     uint64_t ticks = 0;   // VBLANKS delivered — every `ticks %` below means vblanks
     int sinceVblankUs = 0; // us of ring ticks accumulated toward the next vblank
     auto nextVblankAt = std::chrono::steady_clock::now(); // ...or the deadline, below
+    auto releasedAt = nextVblankAt;   // when the title last released a frame (CapLateArm)
+    uint32_t releasesSeen = 0;        // its own count of them, as last read
+    uint64_t lateTicks = 0;           // vblanks brought forward, for the 1200-frame line
 
     // THE EAGER TICK. Part 51 measured the unconditional sleep as ~0.47 ms/frame of
     // ring-progress latency at the HUD scene (an upper bound, pump_stats.h says how),
@@ -819,6 +856,30 @@ void GraphicsInterruptPump()
         if (wallClockVblank)
         {
             const auto now = std::chrono::steady_clock::now();
+            if (userData && periodUs > 1000)
+            {
+                // Every release, in the walker or in the scheduler, runs on this thread and
+                // bumps this count, so once per tick is often enough to time it.
+                const uint32_t done = PPC_LOAD_U32(userData + kDeviceFlipsDone);
+                if (done != releasesSeen)
+                {
+                    releasesSeen = done;
+                    releasedAt = now;
+                }
+                const uint32_t head = PPC_LOAD_U32(userData + kDeviceSwapHead);
+                if (head != PPC_LOAD_U32(userData + kDeviceSwapTail) && CapLateArm())
+                {
+                    const uint32_t due =
+                        PPC_LOAD_U32(userData + kDeviceSwapQueue + (head & 15) * 8 + 4);
+                    const auto allowed = releasedAt + std::chrono::microseconds(periodUs * 2);
+                    if (due - PPC_LOAD_U32(userData + kDeviceVblankTick) == 1 &&
+                        allowed < nextVblankAt)
+                    {
+                        nextVblankAt = std::max(allowed, now);
+                        ++lateTicks;
+                    }
+                }
+            }
             if (now < nextVblankAt)
                 continue;
             // Advance by exactly one period so a walk that overran delivers the
@@ -1066,6 +1127,12 @@ void GraphicsInterruptPump()
         CZ_RESET_CALLER_LR(threadContext.ppcContext);
         func(threadContext.ppcContext, base);
         g_pumpIsrNs.fetch_add(NowNs() - tIsr, std::memory_order_relaxed);
+
+        // The proof that CZ_CAP_LATE acts, and how often: rare in a scene that makes the cap.
+        if (lateTicks && ticks % 4096 == 0)
+            fprintf(stderr, "[vd] cap-late: %llu of %llu vblanks brought forward, frame %llu\n",
+                    (unsigned long long)lateTicks, (unsigned long long)ticks,
+                    (unsigned long long)Pm4_FrameCount());
 
         if (++ticks == 1 || (ticks % (1000 / vblankMs)) == 0)
             KLOG("vblank #%llu delivered to %08X(0, %08X)\n", (unsigned long long)ticks,
