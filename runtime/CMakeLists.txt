@@ -418,6 +418,7 @@ add_executable(cz_runtime
     host/overlay_gen.cpp             # release-github §0: first-run overlay generation
     host/pacing_graph.cpp            # the F6 real-time frame pacing graph
     host/settings.cpp                # part 60: the PC options screen's persistent store
+    host/ui_font.cpp                 # the 5x7 glyphs every host-drawn screen shares
     host/ui_strings.cpp              # the launcher's and settings panel's strings in the subtitle language
     host/window.cpp                  # phase 3; compiles to stubs without CZ_HAVE_SDL
     host/png_icon.cpp                # the window icon from the player's own X_IMAGEID_GAME.PNG

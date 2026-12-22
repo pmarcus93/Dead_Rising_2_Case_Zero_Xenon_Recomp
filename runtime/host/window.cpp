@@ -212,6 +212,7 @@ int Host_DisplayModeList(uint32_t*, int) { return 0; }
 #include "png_icon.h"
 #include "settings.h"
 #include "pacing_graph.h"
+#include "ui_font.h"
 #include "ui_strings.h"
 #include "../cpu/native_kbm.h"
 #include "stfs_extract.h"
@@ -747,66 +748,6 @@ std::atomic<const char*> g_quitReason{ nullptr };
 
 constexpr int kDefaultWidth = 1280, kDefaultHeight = 720;
 
-const char* Glyph(char c)
-{
-    if (c >= 'a' && c <= 'z') c -= 32;
-    switch (c)
-    {
-        case 'A': return "01110100011000111111100011000110001";
-        case 'B': return "11110100011000111110100011000111110";
-        case 'C': return "01111100001000010000100001000001111";
-        case 'D': return "11110100011000110001100011000111110";
-        case 'E': return "11111100001000011110100001000011111";
-        case 'F': return "11111100001000011110100001000010000";
-        case 'G': return "01111100001000010111100011000101111";
-        case 'H': return "10001100011000111111100011000110001";
-        case 'I': return "11111001000010000100001000010011111";
-        case 'J': return "00111000100001000010100101001001100";
-        case 'K': return "10001100101010011000101001001010001";
-        case 'L': return "10000100001000010000100001000011111";
-        case 'M': return "10001110111010110101100011000110001";
-        case 'N': return "10001110011010110011100011000110001";
-        case 'O': return "01110100011000110001100011000101110";
-        case 'P': return "11110100011000111110100001000010000";
-        case 'Q': return "01110100011000110001101011001001101";
-        case 'R': return "11110100011000111110101001001010001";
-        case 'S': return "01111100001000001110000010000111110";
-        case 'T': return "11111001000010000100001000010000100";
-        case 'U': return "10001100011000110001100011000101110";
-        case 'V': return "10001100011000110001100010101000100";
-        case 'W': return "10001100011000110101101011101110001";
-        case 'X': return "10001100010101000100010101000110001";
-        case 'Y': return "10001100010101000100001000010000100";
-        case 'Z': return "11111000010001000100010001000011111";
-        case '0': return "01110100011001110101110011000101110";
-        case '1': return "00100011000010000100001000010001110";
-        case '2': return "01110100010000100010001000100011111";
-        case '3': return "11110000010000101110000010000111110";
-        case '4': return "00010001100101010010111110001000010";
-        case '5': return "11111100001000011110000010000111110";
-        case '6': return "01110100001000011110100011000101110";
-        case '7': return "11111000010001000100010000100001000";
-        case '8': return "01110100011000101110100011000101110";
-        case '9': return "01110100011000101111000010000101110";
-        case '-': return "00000000000000011111000000000000000";
-        case '_': return "00000000000000000000000000000011111";
-        case '.': return "00000000000000000000000000110001100";
-        case ':': return "00000011000110000000011000110000000";
-        case '/': return "00001000100001000100010001000010000";
-        case '>': return "10000010000010000010001000100010000";
-        case '<': return "00001000100010001000001000001000001";
-        case '(': return "00010001000100010001000100001000010";
-        case ')': return "01000001000001000010000100001000100";
-        case '\'': return "00100001000010000000000000000000000";
-        case '+': return "00000001000010011111001000010000000";
-        case '*': return "00000010101011100111010101000000000";
-        case ',': return "00000000000000000000000000110000100";
-        // For the pacing graph's percentages (host/pacing_graph.cpp).
-        case '%': return "11001110100001000100010000101110011";
-        default:  return nullptr;
-    }
-}
-
 // THE DEBUG OVERLAY, AS A LIST OF RECTANGLES — one layout, two backends.
 //
 // It used to be SDL_RenderFillRect calls inline. Part 54 made the Vulkan swapchain the
@@ -836,7 +777,7 @@ void EmitSettingsOverlay(int w, int h, Rect&& rect)
                     uint8_t r, uint8_t g, uint8_t b) {
         for (char c : str)
         {
-            if (const char* bits = Glyph(c))
+            if (const char* bits = UiGlyph(c))
                 for (int row = 0; row < 7; ++row)
                     for (int col = 0; col < 5; ++col)
                         if (bits[row * 5 + col] == '1')
@@ -1089,7 +1030,7 @@ void EmitDebugOverlay(int w, int h, Rect&& rect)   // rect(x,y,w,h,r,g,b,a)
                     uint8_t r, uint8_t g, uint8_t b) {
         for (char c : str)
         {
-            if (const char* bits = Glyph(c))
+            if (const char* bits = UiGlyph(c))
                 for (int row = 0; row < 7; ++row)
                     for (int col = 0; col < 5; ++col)
                         if (bits[row * 5 + col] == '1')
@@ -2025,7 +1966,7 @@ void Host_ProgressUpdate(const char* line, float fraction)
         SDL_SetRenderDrawColor(g_progRenderer, r, g, b, 255);
         for (const char* p = str; *p; ++p)
         {
-            if (const char* bits = Glyph(*p))
+            if (const char* bits = UiGlyph(*p))
                 for (int row = 0; row < 7; ++row)
                     for (int col = 0; col < 5; ++col)
                         if (bits[row * 5 + col] == '1')
@@ -2083,7 +2024,7 @@ void LauncherText(SDL_Renderer* r, int tx, int ty, const std::string& str, int s
     SDL_SetRenderDrawColor(r, cr, cg, cb, 255);
     for (char c : str)
     {
-        if (const char* bits = Glyph(c))
+        if (const char* bits = UiGlyph(c))
             for (int row = 0; row < 7; ++row)
                 for (int col = 0; col < 5; ++col)
                     if (bits[row * 5 + col] == '1')
@@ -3733,7 +3674,7 @@ void Host_WindowRun()
 // The shared 5x7 font, for host code outside this file (host/pacing_graph.cpp).
 const char* Host_Glyph5x7(char c)
 {
-    return Glyph(c);
+    return UiGlyph(c);
 }
 
 int Host_DisplayRefreshHz()
