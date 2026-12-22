@@ -218,6 +218,7 @@ SettingsMenu::Machine Host_PanelMachine() { SettingsMenu::Machine m; m.inGame = 
 #include "ui_strings.h"
 #include "../cpu/native_kbm.h"
 #include "first_run.h"
+#include "package_install.h"
 #include "stfs_extract.h"
 #include "display_refresh.h"
 #include "refresh_caps.h"
@@ -1791,6 +1792,12 @@ void Host_ProgressEnd()
 // run uses.
 namespace
 {
+// SDL's file names are UTF-8 on every system; on Windows a plain char string is not.
+std::filesystem::path FromUtf8(const char* s)
+{
+    return std::filesystem::path(reinterpret_cast<const char8_t*>(s));
+}
+
 void PaintLauncher(SDL_Window* win, SDL_Renderer* ren, const SettingsMenu::Picture& p)
 {
     MatchRendererToPoints(win, ren);   // follows a move between 1x and 2x displays
@@ -1879,6 +1886,12 @@ bool PushLauncherTestInput(SDL_Window* win, const std::string& in)
     {
         e.type = SDL_MOUSEWHEEL;     // at the real pointer, as a real notch is
         e.wheel.y = y;
+        return SDL_PushEvent(&e) >= 0;
+    }
+    if (in.rfind("DROP:", 0) == 0)
+    {
+        e.type = SDL_DROPFILE;
+        e.drop.file = SDL_strdup(in.c_str() + 5);
         return SDL_PushEvent(&e) >= 0;
     }
     const bool click = sscanf(in.c_str(), "CLICK:%d:%d", &x, &y) == 2;
@@ -1986,8 +1999,8 @@ bool Host_RunLauncher(const std::string& xexPath)
     // THE POSITIVE CONTROL (part 108). A menu nobody here can press a button on is a menu
     // nobody here can prove works. CZ_LAUNCHER_PAD_TEST is a comma list of inputs — DOWN UP
     // LEFT RIGHT A B X Y LB RB START, LSDOWN/LSUP/LSLEFT/LSRIGHT for the left stick, and
-    // MOVE:x:y / CLICK:x:y / WHEEL:n for the mouse, in the 720x530 layout's pixels —
-    // pushed as real SDL events, one per loop turn, with the selected row and its value
+    // MOVE:x:y / CLICK:x:y / WHEEL:n for the mouse, in the 720x530 layout's pixels, and
+    // DROP:path for a dropped file or folder — pushed as real SDL events, one per loop turn, with the selected row and its value
     // printed after each. It exercises the SAME event cases a physical device delivers, so
     // a mapping that is wrong here is wrong on a Deck. It never fires unless the variable
     // is set, and it ends with the launcher still waiting for a human.
@@ -2041,17 +2054,26 @@ bool Host_RunLauncher(const std::string& xexPath)
     std::string lastSaid;
     bool play = false, quit = false;
 
-    // Progress goes into the big box of this same window.
+    // Progress goes into the big box of this same window, 30 times a second at most: the
+    // copy reports every 4 MB and a present can wait for a refresh.
+    uint32_t drawn = 0;
     auto drawProgress = [&](const std::string& line, float f) {
+        SDL_PumpEvents();
+        // Keys pressed while it works do nothing, then or later: an impatient Enter must
+        // not start the game. A close is kept, and honoured when the install is done.
+        SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP);
+        SDL_FlushEvents(SDL_MOUSEMOTION, SDL_MOUSEWHEEL);
+        SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
+        keyHeld = padHeld = stickHeld = 0;
+        if (drawn && SDL_GetTicks() - drawn < 33 && f < 1.0f)
+            return;
+        drawn = SDL_GetTicks();
         SettingsMenu::LauncherBox busy;
         busy.kind = SettingsMenu::LauncherBox::Busy;
         busy.title = UiText(UiStr::Installing);
         busy.line = line;
         busy.progress = f;
         PaintLauncher(win, ren, SettingsMenu::DrawLauncher(machine, cur, busy));
-        SDL_PumpEvents();
-        SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
-        keyHeld = padHeld = stickHeld = 0;   // their releases were just thrown away
     };
     auto failed = [&](UiStr title, const std::string& line, const std::string& line2) {
         // The box holds 54 characters a line; an error from the system can be longer.
@@ -2062,46 +2084,54 @@ bool Host_RunLauncher(const std::string& xexPath)
         fprintf(stderr, "[launcher] %s: %s %s\n", problem.title.c_str(), line.c_str(),
                 line2.c_str());
     };
-    auto install = [&](const std::string& dropped) {
-        // Identity first, size second — the same two questions first_run asks.
-        char magic[5] = {};
-        if (FILE* f = fopen(dropped.c_str(), "rb"))
-        {
-            if (fread(magic, 1, 4, f) != 4)
-                magic[0] = 0;
-            fclose(f);
-        }
-        const std::string m = magic;
-        if (m != "LIVE" && m != "CON " && m != "PIRS")
-            return failed(UiStr::NotAPackage, UiText(UiStr::RightPackage), "");
-        // Copy it into assets/package (the layout's contract: your package,
-        // kept, so the game can always be re-extracted), then extract.
-        std::error_code ec;
-        const auto pkgDir = HostPaths::Package() / "dropped";
-        std::filesystem::create_directories(pkgDir, ec);
-        const auto pkgDest = pkgDir / std::filesystem::path(dropped).filename();
-        drawProgress("", 0.1f);
-        std::filesystem::copy_file(dropped, pkgDest,
-            std::filesystem::copy_options::overwrite_existing, ec);
-        if (ec)
-            return failed(UiStr::CouldNotCopy, ec.message(), "");
-        std::string err;
-        if (!StfsExtract::Extract(pkgDest, HostPaths::Game(), err,
-                [&](uint64_t done, uint64_t total) {
-                    char l[64];
-                    snprintf(l, sizeof l, UiText(UiStr::Unpacking),
-                             unsigned(done >> 20), unsigned(total >> 20));
-                    drawProgress(l, total ? float(double(done) / double(total)) : 1.f);
-                }))
-            return failed(UiStr::InstallFailed, err, "");
-        problem.kind = SettingsMenu::LauncherBox::Install;
+    // A file or a folder, dropped or browsed to.
+    auto install = [&](const std::filesystem::path& given) {
+        static const char* kWhere = "CONTENT / 58410A8D / 000D0000";
+        drawProgress("", 0.0f);
+        std::string detail;
+        const auto result = PackageInstall::Install(given, HostPaths::Package(),
+            HostPaths::Game(), detail, [&](bool copying, uint64_t done, uint64_t total) {
+                char l[64];
+                snprintf(l, sizeof l, UiText(copying ? UiStr::Copying : UiStr::Unpacking),
+                         unsigned(done >> 20), unsigned(total >> 20));
+                drawProgress(l, total ? float(double(done) / double(total)) : 1.f);
+            });
         installed = gameReady();
+        switch (result)
+        {
+        case PackageInstall::Problem::None:
+            problem.kind = SettingsMenu::LauncherBox::Install;
+            fprintf(stderr, "[launcher] installed\n");
+            // The rest of a drop of several files at once: the game was in there, so the
+            // others are not worth an error over it.
+            for (SDL_Event e; SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_DROPFILE,
+                                             SDL_DROPFILE) > 0;)
+                SDL_free(e.drop.file);
+            break;
+        case PackageInstall::Problem::NotAPackage:
+            failed(UiStr::NotAPackage, UiText(UiStr::RightPackage), kWhere);
+            break;
+        case PackageInstall::Problem::OtherGame:
+            failed(UiStr::OtherGame, UiText(UiStr::RightPackage), kWhere);
+            break;
+        case PackageInstall::Problem::NotInFolder:
+            failed(UiStr::NotInFolder, UiText(UiStr::RightPackage), kWhere);
+            break;
+        case PackageInstall::Problem::CouldNotCopy:
+            failed(UiStr::CouldNotCopy, detail, UiText(UiStr::InstallSize));
+            break;
+        case PackageInstall::Problem::InstallFailed:
+            failed(UiStr::InstallFailed, detail, "");
+            break;
+        }
     };
     auto act = [&](const SettingsMenu::Outcome& o) {
         if (o.close)
             quit = true;
         if (o.primary && installed)
             play = true;
+        if (installed)
+            problem.kind = SettingsMenu::LauncherBox::Install;   // read; back to PLAY
     };
     // Window pixels to the layout's.
     auto pointAt = [&](int x, int y, SettingsMenu::Action& a) {
@@ -2145,7 +2175,8 @@ bool Host_RunLauncher(const std::string& xexPath)
             // did not crash.
             const auto row = SettingsMenu::Selected(machine, cur);
             const auto view = SettingsMenu::Look(row, machine, cur);
-            const std::string now = "tab " + std::to_string(int(cur.tab)) + " row " +
+            static const char* kBox[] = { "PLAY", "INSTALL", "PROBLEM", "BUSY" };
+            const std::string now = std::string(kBox[int(box.kind)]) + " tab " + std::to_string(int(cur.tab)) + " row " +
                                     std::to_string(cur.row) + " " +
                                     SettingsMenu::RowName(row) + " = " + view.value;
             if (now != lastSaid)
@@ -2174,7 +2205,7 @@ bool Host_RunLauncher(const std::string& xexPath)
                 break;
             case SDL_DROPFILE:
             {
-                const std::string dropped = e.drop.file;
+                const std::filesystem::path dropped = FromUtf8(e.drop.file);
                 SDL_free(e.drop.file);
                 install(dropped);
                 break;

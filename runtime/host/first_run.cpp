@@ -3,10 +3,12 @@
 #include "first_run.h"
 
 #include "host_paths.h"
+#include "package_install.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 
 namespace
 {
@@ -31,13 +33,13 @@ bool BigFileMagic(const fs::path& p, std::string* magicOut)
     std::error_code ec;
     if (!fs::is_regular_file(p, ec) || fs::file_size(p, ec) < kMinPackageBytes)
         return false;
-    char magic[5] = {};
-    FILE* f = std::fopen(p.string().c_str(), "rb");
-    if (!f)
+    // Half a copy, from an install that was stopped (host/package_install.h).
+    if (p.extension() == PackageInstall::kPartSuffix)
         return false;
-    const size_t n = std::fread(magic, 1, 4, f);
-    std::fclose(f);
-    if (n != 4)
+    // Opened by path: path::string() throws on Windows for a name the ANSI code page
+    // cannot hold, and this file's name is the player's.
+    char magic[5] = {};
+    if (!std::ifstream(p, std::ios::binary).read(magic, 4))
         return false;
     if (magicOut)
         *magicOut = magic;
