@@ -8,12 +8,11 @@ artifact is built, and cut from the body any platform that is not in the release
 |---|---|---|---|---|
 | macOS zip | | | | |
 | Windows zip | | | | |
-| Linux tarball | | | | |
-| Linux AppImage | | | | |
-| Steam Deck tarball | | | | |
+| Linux tarball, AppImage | not in this release | | | |
+| Steam Deck tarball | not in this release | | | |
 
-Known before building: nothing since v1.1.3 has been built or run on Linux or the Steam
-Deck. Drawing the scene once still owes its picture check on macOS, and a look at interiors
+Linux and the Steam Deck are left out because nothing since v1.1.3 has been built or run on
+either. Publish with `--partial`. The Mac app targets macOS 15 but has not been run on it. Drawing the scene once still owes its picture check on macOS, and a look at interiors
 and cinematics everywhere (`tile-once.md`).
 
 ---
@@ -46,12 +45,16 @@ has the full list.
 |---|---|
 | Windows 10 or later | `CaseZeroRecompForward-windows-x86_64.zip` |
 | Mac, M1 or newer, macOS 15 or later | `CaseZeroRecompForward-macos-arm64.zip` |
-| Linux, glibc 2.35 or newer | `CaseZeroRecompForward-linux-x86_64.AppImage`, or the `.tar.zst` |
-| Steam Deck | `CaseZeroRecompForward-steamdeck-x86_64.tar.gz` |
+
+**Linux and Steam Deck** downloads will follow once this version has been tested there. Until
+then, the [original v1.1.3](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp/releases)
+has both.
+
+The Mac app is built for macOS 15 but has only been tested on a newer version. If it does not
+start on yours, please open an issue.
 
 **You need your own copy of the game**, the 825 MB package your Xbox 360 downloaded. No game
-data is included. Unpack the download, start it, and choose **INSTALL THE GAME**. The Steam
-Deck build has no launcher: put the package in `assets/package/` first.
+data is included. Unpack the download, start it, and choose **INSTALL THE GAME**.
 
 **On a Mac**, run this once in Terminal before the first start, with the path to your folder.
 Apple has not notarised the app, and without this macOS blocks it or hides its files from it:
@@ -64,7 +67,7 @@ xattr -dr com.apple.quarantine ~/Downloads/CaseZeroRecompForward
 
 Your saves and settings carry over by themselves. To avoid installing the game again, move
 the `assets` folder from your old `CaseZeroRecomp` folder into the new one, replacing the
-one there. For the AppImage, keep `assets` beside the new file.
+one there.
 
 If your saved frame cap does not divide your screen's refresh rate, the game now runs at the
 nearest one that does. 60 on a 144 Hz screen becomes 48.
@@ -73,7 +76,9 @@ nearest one that does. 60 on a 144 Hz screen becomes 48.
 
 There are no plans to implement online functionality in this project. For online co-op, use
 wivi514's original v1.1.3 through the
-[XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher).
+[XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher). JOIN CO-OP GAME and
+LEADERBOARDS are gone from the main menu, and so is ACHIEVEMENTS, which opened a screen that
+only an Xbox 360 has.
 
 ## If something goes wrong
 

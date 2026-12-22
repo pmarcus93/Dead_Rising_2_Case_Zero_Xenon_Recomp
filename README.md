@@ -37,9 +37,13 @@ v1.1.3. What it has added so far:
 1. **Download** the release for your system from the
    [Releases](../../releases) page:
    - Windows: `CaseZeroRecompForward-windows-x86_64.zip`
-   - Linux: `CaseZeroRecompForward-linux-x86_64.tar.zst` (or the `.AppImage`)
-   - Steam Deck: `CaseZeroRecompForward-steamdeck-x86_64.tar.gz`
+   - Linux: `CaseZeroRecompForward-linux-x86_64.tar.zst` (or the `.AppImage`), not in v1.2.0
+   - Steam Deck: `CaseZeroRecompForward-steamdeck-x86_64.tar.gz`, not in v1.2.0
    - Mac (M1 or newer): `CaseZeroRecompForward-macos-arm64.zip`
+
+   Linux and Steam Deck downloads will follow once this version has been tested there. Until
+   then, the [original v1.1.3](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp/releases)
+   has both.
 2. **Unpack it anywhere** (Windows: right-click → Extract All; Linux:
    `tar --zstd -xf CaseZeroRecompForward-linux-x86_64.tar.zst`; Mac: double-click the zip,
    then run `xattr -dr com.apple.quarantine <the unzipped folder>` once in Terminal —
