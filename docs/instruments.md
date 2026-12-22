@@ -5147,6 +5147,12 @@ CZ_VK_DRAW_CENSUS_EVERY=N  a draw census (CZ_VK_DRAW_CENSUS=<file>) of every N-t
 CZ_VK_DRAW_CENSUS_MINVERTS=N  keep only draws of at least N indices in the census — a roam's
                           worth of whole censuses is gigabytes of HUD quads otherwise. A
                           filtered census is blind to what it filtered (§6fa's frame 28672).
+[guestframe], [guestfence]  under CZ_D3D_OBSERVE=1, every 5 s, keyed on the title's Swap so they
+                          print even in an arm that never presents (CZ_D3D=1): guest CPU, the
+                          title's update / render roots with calls per Swap, time inside the D3D
+                          content entries and (one call in 16, scaled) state setters, the guest's
+                          waits, on a hybrid CPU the update's cost per kind of core, and each
+                          fence wait of the frame by order, hooked caller and age of its target.
 CZ_PM4_TILE_ONCE=1        draw the predicated-tiled scene ONCE, at full width, and skip the second
                           tile replay (docs/tile-once.md). Off by default. =N (N >= 2) runs both
                           arms in one process, N swaps each: on a PAUSED scene that is the

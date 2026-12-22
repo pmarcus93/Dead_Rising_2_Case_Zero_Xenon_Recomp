@@ -243,6 +243,46 @@ BudgetState& State()
 
 }   // namespace
 
+int ThreadBudget_OnPerformanceCore()
+{
+#if defined(_WIN32)
+    // Bit per logical CPU of group 0 at the highest EfficiencyClass; 0 = not a hybrid.
+    static const KAFFINITY perf = [] {
+        DWORD bytes = 0;
+        GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &bytes);
+        std::vector<uint8_t> buf(bytes);
+        auto* info = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data());
+        if (!bytes || !GetLogicalProcessorInformationEx(RelationProcessorCore, info, &bytes))
+            return KAFFINITY(0);
+        int top = -1, low = 256;
+        KAFFINITY mask = 0;
+        for (DWORD off = 0; off < bytes;)
+        {
+            auto* rec = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data() + off);
+            if (rec->Size == 0)
+                break;
+            const int eff = int(rec->Processor.EfficiencyClass);
+            low = std::min(low, eff);
+            if (eff > top)
+            {
+                top = eff;
+                mask = 0;
+            }
+            if (eff == top && rec->Processor.GroupMask[0].Group == 0)
+                mask |= rec->Processor.GroupMask[0].Mask;
+            off += rec->Size;
+        }
+        return top > low ? mask : KAFFINITY(0);
+    }();
+    if (!perf)
+        return -1;
+    const DWORD cpu = GetCurrentProcessorNumber();
+    return cpu < 64 && (perf >> cpu & 1) ? 1 : 0;
+#else
+    return -1;
+#endif
+}
+
 unsigned ThreadBudget_PhysicalCores() { return State().physical; }
 unsigned ThreadBudget_LogicalCpus() { return State().logical; }
 unsigned ThreadBudget_Total() { return State().total; }
