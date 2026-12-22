@@ -17,9 +17,12 @@
 # and gated on the dev machines (tools/release_package_linux.sh + the clean-
 # container gate; tools/release_package_windows.ps1), where the game exists.
 #
-# macOS is ABSENT on purpose: milestone C (the macOS port) has not started, the
-# tree is not expected to compile there, and a permanently red job teaches people
-# to ignore the whole workflow. Add a macos-14 job when C lands.
+# macOS has no job. The port builds there (tools/release_build_macos.sh, on a Mac that
+# has the game); nobody has added the stub-image equivalent yet.
+#
+# ON THE FORK (Case Zero Recomp Forward) BOTH BUILD JOBS SKIP: they want a deploy key
+# for XenonLive that the fork does not hold. XenonLive has since become public, so an
+# https clone would do; that change has not been made or tested.
 name: build
 
 on:
@@ -35,13 +38,13 @@ env:
   XENOS_BASE: 990d03b28a27b50277ee5d8d942e1c5f873869d1
 
 jobs:
-  # libxlive lives in a PRIVATE sibling repo (wivi514/XenonLive) and
+  # libxlive lives in a sibling repo (wivi514/XenonLive, private when this was written) and
   # runtime/CMakeLists.txt requires it, so both build jobs need the read-only
   # deploy key in secrets.XLIVE_DEPLOY_KEY. A pull request from a FORK is given
   # no secrets at all, so there the checkout is unreachable and the builds
   # cannot run. They SKIP rather than fail: a permanently red job on every
   # outside contribution teaches people to ignore the whole workflow, which is
-  # the same reason macOS is absent above.
+  # the same reason given above for keeping this file honest.
   #
   # This job exists only because `secrets` is not a context you may read from a
   # job-level `if:` — it has to be turned into an output first.

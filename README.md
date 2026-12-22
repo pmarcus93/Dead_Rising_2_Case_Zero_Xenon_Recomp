@@ -96,7 +96,8 @@ Forward is about the single-player game.
 
 Online co-op, friends and achievements belong to wivi514's original v1.1.3 and its
 [XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher), which installs that
-version. If you want to play online, use those.
+version. If you want to play online, use those. JOIN CO-OP GAME, LEADERBOARDS and
+ACHIEVEMENTS are not on this version's main menu, because none of them could work here.
 
 ## Controls
 
@@ -104,8 +105,9 @@ version. If you want to play online, use those.
   scheme: WASD to move, mouse to look, left-click attack, right-click aim,
   Space jump, E to use/pick up, Tab for the map, 1/3 to cycle items, arrow
   keys for the d-pad. Every on-screen prompt shows real key icons, and the exact map
-  is printed in the terminal at startup. Rebindable via a `kbmap.txt` file next
-  to the executable.
+  is in [`runtime/cpu/kbm_default_map.h`](runtime/cpu/kbm_default_map.h). To change it, put a
+  `kbmap.txt` with the full list of those `COMMAND_...` lines (no quotes, no `\n`) in the game
+  folder, beside `assets`: it replaces the built-in map.
 - **Any controller SDL recognizes** (Xbox layout) works, with vibration, and the
   prompts switch between keyboard and controller art automatically depending on
   which one you touched last.
@@ -127,7 +129,7 @@ version. If you want to play online, use those.
   Xbox did.
 - **Refresh-aware frame pacing**: the frame cap offers the rates your screen can show evenly,
   frames are timed to its refresh, and **F6** shows a live graph.
-- **MetalFX upscaling** on Macs.
+- **MetalFX upscaling** and full Retina resolution on Macs.
 - **21:9 ultrawide support** — pick an ultrawide resolution (e.g. 3440×1440)
   and the game renders true widescreen. **Tip:** raise Field of View to at
   least **+10** in the options when playing ultrawide — at the stock FOV the
@@ -141,10 +143,9 @@ version. If you want to play online, use those.
 
 ## Requirements
 
-- A GPU and driver with **Vulkan 1.3** support.
+- A GPU and driver with **Vulkan 1.3** support (on a Mac, the app brings its own).
 - **Windows**: Windows 10 or later, x86-64.
-- **Linux**: x86-64 with glibc **2.35 or newer** from v1.0.2 (v1.0.1 needed
-  2.43 — see known issues). An AppImage is provided from v1.0.2.
+- **Linux**: x86-64 with glibc **2.35 or newer**.
 - **Steam Deck**: use `CaseZeroRecompForward-steamdeck-x86_64.tar.gz` (no launcher,
   native 1280x800, the detail settings at the original values for performance). Do
   the first run in Desktop Mode: it takes about a minute and Game Mode shows no
@@ -161,9 +162,7 @@ version. If you want to play online, use those.
 - Some rooftop props and sign lettering can pop in and out as you cross a
   streaming boundary, and the large "LAS VEGAS 46" sign can show holes while the
   camera moves (`docs/las-vegas-sign-holes.md`).
-- **Linux glibc floor**: v1.0.1 refuses to start on distributions below glibc
-  2.43 with a `GLIBC_x.yz not found` message (that includes every SteamOS).
-  v1.0.2 is built on an older base (floor 2.35) and also ships as an AppImage.
+- The watch screen and the slot machines have black bars at the sides on an ultrawide screen.
 - **Steam Deck**: use the dedicated Steam Deck download. The Windows build under
   Proton is the fallback, not the path to try first.
 
@@ -189,12 +188,11 @@ of these suits you — they all do the same thing:
 
 Keep the normal icon as well and you have one install with two ways to start it —
 ordinary play, and play with the menu. On Linux and macOS the same flag works from a
-terminal: `./cz_runtime --debug-menu`.
+terminal in the game folder: `./cz_runtime --debug-menu`, or on a Mac
+`./CaseZeroRecompForward.app/Contents/MacOS/cz_runtime --debug-menu`.
 
-*The flag is newer than v1.1.2 — on v1.1.2 and earlier, use the file route below.*
-
-**A text file, if you want it on permanently.** Open `cz_defaults.env` (next to the
-executable) in any text editor and add one line:
+**A text file, if you want it on permanently (Windows and Linux).** Open `cz_defaults.env`
+(next to the executable) in any text editor and add one line:
 
 ```
 CZ_DEBUG_MENU=1

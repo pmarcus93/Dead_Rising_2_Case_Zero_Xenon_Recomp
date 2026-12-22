@@ -1,12 +1,17 @@
 # Open items, in order
 
+> **This is Case Zero Recomp Forward's list too.** The project continued after the note below
+> (`final-state.md` §0). No online functionality is planned, so the co-op items (0ze, 0zb) are
+> kept as a record and not as work to do.
+
 > **FINAL (2026-10-14): the project ended at v1.1.3.** Nothing below will be worked on by
 > this maintainer. `docs/final-state.md` §3 is the short list of what is still open and
 > points back into this file; the rest of this file is the record.
 
 ## Status (2026-12-19)
 
-Audited against master `23de27e` (the fork's work since 2026-10-19 included). Every
+Audited against master `23de27e` (the fork's work since 2026-10-19 included); 0ac was closed
+after it and left the table on 2026-12-22. Every
 item below the table keeps its body as written; each audited item carries a bracketed
 `[CLOSED ...]`, `[SUPERSEDED ...]`, `[PARTLY CLOSED ...]` or `[STILL OPEN ...]` tag on its
 first line. Three ids are used twice in this file; the table tells them apart as 0z(a)/(b),
@@ -31,7 +36,6 @@ first line. Three ids are used twice in this file; the table tells them apart as
 | 3c | pause menu sheared in Still Creek only | never re-tested | 3c below |
 | 4b | snapshots served at the surface pitch, not the fetch size | never re-measured | 4b below |
 | 6 | colour flat and green-shifted (grading LUT) | open | 6 below, `phase5-notes.md` §6ad |
-| 0ac | Chuck stretched by the close-camera fade | open; notes on branch `docs/chuck-fade-0ac` | "0ac" below |
 | 0af | AMD in-game black square, clears on a compositor event | AMD only | "Item 0af" below |
 | 0aa 4 | audio off in the last cutscenes (one report) | parked, awaiting a player log | "Item 0aa" below |
 | 0aa 5 | chainsaw dismemberment "not working properly" | engine-side, also in Case West | "Item 0aa" below |
@@ -4105,7 +4109,7 @@ truncated the bone weights, so 2.5% of the vertices sat ~0.6 m out of place. The
 hypotheses below are the pre-fix record: the store, the guard and same-key reuse were
 each measured innocent.
 
-**[STILL OPEN (2026-12-19 audit): not fixed on master; a `docs/chuck-fade-0ac` branch on the fork's remote carries later notes]**
+**[CLOSED 2026-12-20, above. The 2026-12-19 audit had it as still open.]**
 
 *"When you place the camera in some spot sometimes it does weird stretch to Chuck."*
 The capture: camera close behind Chuck at the safehouse save door (the SAVE prompt is

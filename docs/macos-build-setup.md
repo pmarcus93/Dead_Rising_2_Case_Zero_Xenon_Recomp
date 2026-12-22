@@ -89,7 +89,8 @@ now"; and on Linux at 3440x1440 the same day: "reflection looks fine".** For Cas
 
 ## Release (v1.1.3, 2026-10-14) — the original project's macOS artifact
 
-The current procedure is `releasing.md`; the traps below still apply.
+The current procedure is `releasing.md` (`tools/release_build_macos.sh`). The commands here
+are the ones used for v1.1.3 and build for the Mac they run on; the traps still apply.
 
 `CaseZeroRecomp-macos-arm64.zip`, built at `bcaed0d`. The Release tree links **real SDL2**
 and the **LGPL xma-only ffmpeg**, built on the Mac with the same flags as
@@ -149,7 +150,8 @@ an M4 Pro, not on the original M1.
 - **Present pacing must be re-measured on macOS** after it moved to all platforms
   (2026-12-21, `present-pacing.md` §6): the 60 fps / 120 Hz case against
   `CZ_VK_PRESENT_PACING=0`, the drag re-read, and a 60 fps cap on a 75/144 Hz external
-  (now a fractional cadence, not a stand-down). The change was not compiled on macOS.
+  (now a fractional cadence, not a stand-down). It has since been built and run here, not
+  measured.
 - **Drawing the tiled scene once** (`CZ_PM4_TILE_ONCE`, ON by default since 2026-12-21,
   `tile-once.md`) is still owed its picture check here, and
   `python3 tools/crowd_bench.py tile-once` again on AC and an idle machine.

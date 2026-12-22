@@ -27,7 +27,7 @@ What changed since v1.1.3:
 - **macOS presentation and settings.** VSync off presents IMMEDIATE; a high-DPI window;
   MetalFX spatial upscaling (a settings row, OFF / ON); present pacing at a capped frame
   rate; a standard resolution list; WINDOW and FULLSCREEN display modes; a MAC SETTINGS
-  panel; the `.app` has an icon and loads only its own MoltenVK.
+  panel (since folded into the shared settings tabs); the `.app` loads only its own MoltenVK.
 - **All platforms.** The recompiler keeps non-argument and non-volatile registers as
   locals (`register-locals.md`), and `skip_lr` is on too: XenonRecomp patch 0018 keeps
   caller identity only for the eight behavioural hook targets in `config/caller_lr.toml`
@@ -50,8 +50,16 @@ What changed since v1.1.3:
 - **Launcher and settings panel, all platforms** (`settings-menu.md`): one list of rows in
   three tabs for both, the mouse in the panel, an install from a file window or a dropped
   folder, the launcher at the display's scale on Windows, and a message box when the game
-  cannot start. EXPOSURE became BRIGHTNESS. Seen on Windows only; macOS, Linux and the Deck
-  are owed.
+  cannot start. EXPOSURE became BRIGHTNESS. Used by hand on Windows and macOS; Linux and the
+  Deck are owed.
+- **The main menu** is START GAME, HELP & OPTIONS and EXIT GAME. JOIN CO-OP GAME,
+  LEADERBOARDS and ACHIEVEMENTS are gone (`coop-plan.md`, "The menu row, removed"), and no
+  online functionality is planned. The co-op items in §3 stay as the original left them.
+- **The tiled scene is drawn once** (`tile-once.md`), and `vmaddfp` rounds once, which fixed
+  Chuck's motion-blur smear (item 0ac, gotcha 645).
+- **Releases:** one procedure for every platform (`releasing.md`). The macOS package is built
+  for macOS 15 with `tools/release_build_macos.sh`; the first one was stamped for the build
+  machine's own version (gotcha 647).
 - **Windows build:** XenonRecomp must be configured with the DLL C runtime
   (`windows-build-setup.md`).
 - **Docs:** 163 superseded hand-offs and executed plans moved to `docs/archive/`;
@@ -110,7 +118,7 @@ number.
 
 | item | state | record |
 |---|---|---|
-| ~~macOS freezes after ~15 min left idle~~; ~40 fps on an M1 | **freeze fixed on master (`e9e0766`, 2026-10-19), in no release yet**; the M1 frame rate was never re-measured (an M4 Pro runs the crowd at ~8 ms) | `open-items.md` 0zk, `macos-build-setup.md`, issue #7 |
+| ~~macOS freezes after ~15 min left idle~~; ~40 fps on an M1 | **freeze fixed (`e9e0766`, 2026-10-19), in v1.2.0**; the M1 frame rate was never re-measured (an M4 Pro runs the crowd at ~8 ms) | `open-items.md` 0zk, `macos-build-setup.md`, issue #7 |
 | macOS is not notarised | players must run `xattr -dr com.apple.quarantine` once, or the app is translocated and cannot find `assets/` | `release-notes-v1.1.3.md`, `release-plan.md` C.4, issue #8 |
 | the "LAS VEGAS 46" sign shows holes while the camera moves | parked; 11 arms refuted; next step a draw-ID F9 of a bad frame | `las-vegas-sign-holes.md`, `open-items.md` 0zj, issue #6 |
 | rooftop props / sign lettering pop at streaming boundaries | open, never compared at WORLD DETAIL 1.0 | `lod-and-quality-options.md` §5, `open-items.md` 0zi, GitHub issue #5 |

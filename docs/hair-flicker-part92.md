@@ -1,4 +1,7 @@
-# Chuck-hair flicker — part 92 investigation record (OPEN)
+# Chuck-hair flicker — part 92 investigation record (CLOSED)
+
+**FIXED 2026-10-08 and shipped in v1.1.3 (gotcha 630, `open-items.md` 0za #2).** What follows is
+the record from when it was open.
 
 The operator reported a flicker "at the back of Chuck's hair" and confirmed it does
 NOT occur on real hardware. This is the investigation record; the defect is still

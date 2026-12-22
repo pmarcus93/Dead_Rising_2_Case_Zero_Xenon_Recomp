@@ -8,7 +8,7 @@ labels: steam-deck
 <!-- docs/steam-deck-testing.md says what to run and where the files are. -->
 
 **Which build:** Linux AppImage / Linux tar.zst / Windows zip under Proton (version: )
-**Release version:** v1.0.
+**Release version:**
 **SteamOS version (Settings → System):**
 **Desktop Mode or Game Mode:**
 

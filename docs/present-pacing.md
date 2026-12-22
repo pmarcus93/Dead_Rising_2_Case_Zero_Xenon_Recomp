@@ -182,7 +182,7 @@ title's ~3,050-draw frames every couple of seconds) is not measured.
   panel, `CZ_VK_PACE_STATS=1` against `CZ_VK_PRESENT_PACING=0`, expecting 98.8-99.8% held
   exactly 2 as on 2026-12-16; the swapchain-drag refresh re-read; and a 60 fps cap into a
   75 Hz or 144 Hz external, now fractional instead of standing down. Not compiled on macOS
-  in this change: the Apple-only `clock_gettime_nsec_np` use moved into
+  in this change (built and run there since, for v1.2.0, but not measured): the Apple-only `clock_gettime_nsec_np` use moved into
   `present_pacing.cpp` behind `__APPLE__`. If MoltenVK ever advertises
   `VK_EXT_present_timing`, that backend now wins over `VK_GOOGLE_display_timing` there.
 - **A 75 Hz display on Windows**: the laptop's 75 Hz ultrawide is driven by the NVIDIA GPU

@@ -1,6 +1,6 @@
 # Case Zero Recomp Forward
 
-**Case Zero Recomp Forward** continues
+This project continues
 [wivi514's original port](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp),
 which ended at v1.1.3. `CHANGELOG.md` says what has changed since.
 
@@ -13,9 +13,9 @@ with the Xbox 360's GPU commands translated to Vulkan.
 run turns it into everything else it needs.
 
 **The port is essentially complete**: the game is 100% playable start to finish and
-should look right in nearly all places. A few minor known issues remain (a subtle
-hair-shading flicker; the odd spot that shades slightly differently than the
-console); none block progress.
+should look right in nearly all places. A few minor known issues remain (some highlights
+are dimmer than on the console, and some rooftop props and signs pop in and out at a
+distance); none block progress.
 
 ## Requirements
 
@@ -26,8 +26,8 @@ console); none block progress.
   `Content/0000000000000000/58410A8D/000D0000/<a long hash, no file extension>`.
 * **Keyboard/mouse or a controller — both are first-class.** The keyboard uses the
   Dead Rising 2 PC scheme (WASD + mouse look, left-click attack, right-click aim,
-  Space jump, E use; the full map prints in the terminal at startup, and `kbmap.txt`
-  next to the executable rebinds it). Any controller SDL recognises (Xbox layout)
+  Space jump, E use; a `kbmap.txt` in this folder, beside
+  `assets`, changes it; [Controls](https://github.com/pmarcus93/Dead_Rising_2_Case_Zero_Xenon_Recomp/blob/v1.2.0/README.md#controls) says how). Any controller SDL recognises (Xbox layout)
   works too, and on-screen prompts switch between key and button art automatically
   depending on which device you touched last.
 
@@ -74,9 +74,16 @@ misbehaves, read on.
 
 ## Troubleshooting
 
-All of these are environment variables — run e.g. `CZ_FPS_CAP=30 ./cz_runtime`.
-Defaults for a shipped build come from `cz_defaults.env` next to the executable (a
-plain text file you can edit); anything you set in the environment overrides it.
+Everything in capitals below is an environment variable, set for one run from a terminal
+opened in this folder:
+
+* Linux: `CZ_NO_AUDIO_OUT=1 ./cz_runtime`
+* Mac: `CZ_NO_AUDIO_OUT=1 ./CaseZeroRecompForward.app/Contents/MacOS/cz_runtime`
+* Windows (Command Prompt): `set CZ_NO_AUDIO_OUT=1`, then `cz_runtime.exe`
+
+On Windows and Linux you can also add them to `cz_defaults.env`, next to the executable, one
+per line. Do not edit that file on a Mac: it is inside the app, and changing it breaks the
+app's signature.
 
 **Wrong-looking or missing graphics** — try these one at a time, and if one fixes it,
 please report that along with your GPU and driver:
@@ -91,9 +98,10 @@ please report that along with your GPU and driver:
 fades as the caches fill. It should be far milder from the second launch on. If it
 never fades: `CZ_VK_NO_PREWARM=1` disables the pipeline pre-warm as a test.
 
-**Performance**: the game's own frame pacing targets 30 fps on the 360;
-`CZ_FPS_CAP=60` runs the mode the game itself ships for higher refresh. Lowering the
-resolution in the settings menu helps most in crowds.
+**Performance**: lower the resolution first, in the launcher or the in-game settings; it
+helps most in crowds. On a Mac, MetalFX then upscales the picture to the window. A lower
+frame cap gives a steadier picture than one your machine cannot hold. Press **F6** for a
+live graph of the frame pacing.
 
 **Sound**: `CZ_NO_AUDIO_OUT=1` disables audio output entirely, `CZ_NO_XMA_DECODE=1`
 disables the decoder — useful to tell a sound problem from a game problem when
@@ -117,7 +125,7 @@ frames in a row, for something that moves. The oldest reports are deleted past 2
 is kept as `cz_runtime.log.1`. When reporting a problem, attach that file. To describe
 your machine — OS, GPU, driver, which Vulkan features it has, which display driver the
 window uses — run `cz_runtime --diag` (Windows: `cz_runtime.exe --diag` from a command
-prompt): it prints one line per fact, writes the same to `cz_diag.txt`, and exits.
+prompt; Mac: `./CaseZeroRecompForward.app/Contents/MacOS/cz_runtime --diag`): it prints one line per fact, writes the same to `cz_diag.txt`, and exits.
 Paste both into the issue. Say what you SAW — "closed after the progress bar", "black
 window", "slow" — rather than "didn't work"; the log usually says the rest.
 
@@ -137,9 +145,10 @@ until you turn it on. Three ways, all equivalent:
 ```
 
 Now the original icon starts the game normally and this one starts it with the menu,
-from the same install. (Linux/macOS: `./cz_runtime --debug-menu`.)
+from the same install. On Linux and Mac, run it from a terminal in this folder:
+`./cz_runtime --debug-menu`, or `./CaseZeroRecompForward.app/Contents/MacOS/cz_runtime --debug-menu`.
 
-**Permanently.** Open `cz_defaults.env` beside the executable in a text editor and add:
+**Permanently (Windows and Linux).** Open `cz_defaults.env` beside the executable in a text editor and add:
 
 ```
 CZ_DEBUG_MENU=1
@@ -164,15 +173,20 @@ you care about first.
 
 ## What is in this bundle
 
-* `cz_runtime` / `cz_runtime.exe` — the game: recompiled code plus the host runtime.
-* `lib/` (Windows: beside the executable; Mac: inside the app) — bundled libraries (SDL2, an LGPL ffmpeg build for the 360's XMA audio, the
+* `cz_runtime`, `cz_runtime.exe` or `CaseZeroRecompForward.app` — the game: recompiled code plus the host runtime.
+* `lib/` (Windows: beside the executable; Mac: inside the app) — bundled libraries (SDL2,
+  an LGPL ffmpeg build for the 360's XMA audio, the
   DirectX Shader Compiler used to translate shaders). Licenses are alongside, and
   `THIRD_PARTY.md` lists everything with provenance.
 * `tools/extract_stfs.py` — a reference unpacker; the runtime normally unpacks your
   package itself, this is for doing it by hand (`python3 tools/extract_stfs.py -h`).
-* `cz_defaults.env` — default settings applied when not set in your environment.
+* `cz_defaults.env` (Mac: inside the app) — default settings applied when not set in your
+  environment.
+* `CHANGELOG.md` — what each version brings.
 
-The Vulkan loader is deliberately *not* bundled — your GPU driver supplies it.
+On Windows and Linux the Vulkan loader is deliberately *not* bundled: your GPU driver
+supplies it. A Mac has none, so the app carries its own, with MoltenVK, which runs Vulkan on
+Apple's Metal.
 
 ## Legal
 
