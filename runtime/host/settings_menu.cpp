@@ -60,6 +60,7 @@ constexpr Pin kPins[] = {
     { Row::VSync, "CZ_VK_SWAPCHAIN_FIFO", Any },
     { Row::FrameCap, "CZ_VBLANK_MS", Any },
     { Row::FrameCap, "CZ_FPS_CAP", Any },
+    { Row::FieldOfView, "CZ_NO_GAME_FOV", Any },
     { Row::MetalFx, "CZ_VK_METALFX", Any },
     { Row::Shadows, "CZ_VK_SHADOW_TIER", Between<0, 2> },
     { Row::ShadowBias, "CZ_SHADOW_BIAS", NonEmpty },
@@ -481,10 +482,11 @@ View Look(Row r, const Machine& m, const Cursor& c)
     const char* pinned = nullptr;
     if (const Pin* pin = PinOf(r, &pinned))
     {
-        // The variable's own value: it is what is running, and the saved one is not.
-        v.value = std::string(pinned).substr(0, 14);
+        // No value: the saved one is not what is running, and the variable's is often in
+        // another unit (CZ_VK_LUM_SCALE=5.0 is BRIGHTNESS 1), so it goes with its name.
         v.tag = UiText(UiStr::TagLocked);
-        v.detail = Format(UiText(UiStr::LockedBy), pin->name);
+        v.detail = Format(UiText(UiStr::LockedBy),
+                          (std::string(pin->name) + "=" + std::string(pinned).substr(0, 14)).c_str());
         return v;
     }
 

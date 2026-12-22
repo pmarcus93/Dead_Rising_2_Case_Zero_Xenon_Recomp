@@ -271,10 +271,13 @@ static void Pins()
     const Outcome o = Press(kRight, m, c);
     const View v = Look(Row::FrameCap, m, c);
     Check(o.changed == Row::Count && Settings_FpsCap() == 30, "CZ_FPS_CAP: a step is refused");
-    Check(v.value == "60" && v.detail == "LOCKED BY CZ_FPS_CAP" && !v.canLeft && !v.canRight,
-          v.value + " / " + v.detail);
+    Check(v.value.empty() && v.tag && v.detail == "LOCKED BY CZ_FPS_CAP=60" && !v.canLeft &&
+          !v.canRight, v.detail);
     Env("CZ_FPS_CAP", nullptr);
     Check(Look(Row::FrameCap, m, c).tag == nullptr, "and it is free again without it");
+    Env("CZ_NO_GAME_FOV", "1");
+    Check(Look(Row::FieldOfView, m, c).tag != nullptr, "CZ_NO_GAME_FOV locks FIELD OF VIEW");
+    Env("CZ_NO_GAME_FOV", nullptr);
     Env("CZ_VK_RES", "banana");
     Check(Look(Row::Resolution, m, c).tag == nullptr, "a value the renderer ignores locks nothing");
     Env("CZ_VK_RES", nullptr);
