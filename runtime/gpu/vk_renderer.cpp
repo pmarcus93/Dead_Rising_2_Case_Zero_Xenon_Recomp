@@ -9432,6 +9432,31 @@ bool CreateDevice()
             break;
         }
     }
+#if defined(__APPLE__)
+    // macOS: MoltenVK wherever the loader lists it. Homebrew's Mesa registers two more
+    // drivers (KosmicKrisp and llvmpipe) and the loader's order is not ours to rely on:
+    // with Mesa 26.3.2 KosmicKrisp came first, and vkCreateDevice failed with -7 because
+    // it has no VK_KHR_portability_subset, which this renderer enables on every Mac. The
+    // Metal-object interop and submit settings below are MoltenVK's too. VK_DRIVER_FILES
+    // still chooses: a driver list without MoltenVK leaves the pick above as it was.
+    for (VkPhysicalDevice d : devices)
+    {
+        VkPhysicalDeviceDriverProperties drv{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES
+        };
+        VkPhysicalDeviceProperties2 p2{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+        p2.pNext = &drv;
+        vkGetPhysicalDeviceProperties2(d, &p2);
+        if (drv.driverID == VK_DRIVER_ID_MOLTENVK)
+        {
+            if (d != R->physical)
+                fprintf(stderr, "[vk] %u devices listed, MoltenVK not first: picked it over "
+                                "the loader's order\n", count);
+            R->physical = d;
+            break;
+        }
+    }
+#endif
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(R->physical, &props);
     fprintf(stderr, "[vk] device: %s (Vulkan %u.%u.%u)\n", props.deviceName,

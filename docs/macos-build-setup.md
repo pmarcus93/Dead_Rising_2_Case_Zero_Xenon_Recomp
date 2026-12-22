@@ -555,3 +555,12 @@ Each entry is a change or a measurement, with its control arm and its numbers.
   arm spread 7.08-10.15 ms guest Main (A1 outlier), so the clean-machine guest saving is
   **owed / not established**; the wall/p99 are null, as predicted for a cz-draw-bound frame.. Not built/run here: macOS/Linux, co-op
   two-instance play, Xenia-capture gates.
+
+- **Device pick: MoltenVK by driver id, not by loader order (2026-12-22).** The renderer
+  took the first device the Vulkan loader listed. Homebrew's Mesa registers KosmicKrisp and
+  llvmpipe beside MoltenVK, and with Mesa 26.3.2 KosmicKrisp was listed first; it does not
+  advertise `VK_KHR_portability_subset`, which the renderer enables on every Mac, so
+  `vkCreateDevice` returned -7 (`VK_ERROR_EXTENSION_NOT_PRESENT`) and the window stayed
+  blank. On Apple the pick is now the device whose `driverID` is
+  `VK_DRIVER_ID_MOLTENVK`, when one is listed; `VK_DRIVER_FILES` still restricts the list.
+  Check: `[vk] driver: MoltenVK` in the log.
