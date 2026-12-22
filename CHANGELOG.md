@@ -92,6 +92,7 @@ The first release of Case Zero Recomp Forward: everything since v1.1.3.
 - The project is now called **Case Zero Recomp Forward**. Downloads and folders are named
   `CaseZeroRecompForward`. The game's executable is still `cz_runtime`, and saves and
   settings stay where they were.
+- The Mac app needs macOS 15 or later.
 - The launcher, the first line of `cz_runtime.log` and `--diag` show the version.
 - F9 bug reports are now for this project's GitHub issues.
 

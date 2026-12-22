@@ -7367,3 +7367,13 @@ From phase C part 18 (the frame rate — and none of it was work):
     too, so trace the OLD code until it names the bad claim. And a short uncapped run found in
     16 s what a long VSync session had not. (Case Zero, 2026-12-21,
     `docs/macos-build-setup.md`.)
+
+647. **A MAC BUILD TARGETS THE MAC THAT BUILT IT, AND EVERY GATE THAT RUNS THERE AGREES.**
+    Without a deployment target clang uses the running macOS, and so do Homebrew's libraries.
+    The first v1.2.0 package was stamped 27.3 while its `Info.plist` promised 13.0;
+    signature, `--smoke` and a full first run all passed. Two things break on an older Mac:
+    `__builtin_available` compiles to "yes", and the C++ headers call library functions that
+    system lacks. It is glibc's floor again (E.2 in `release-plan.md`) with no loader message
+    to name it. Read `minos` off every Mach-O and compare it with the plist, build the static
+    libraries for the same target too, and treat the linker's "built for newer" as an error.
+    (Case Zero, 2026-12-22, `tools/release_build_macos.sh`.)

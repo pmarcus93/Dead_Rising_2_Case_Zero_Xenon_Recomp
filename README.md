@@ -169,7 +169,7 @@ Both players should run the same version. Co-op has not been tested since v1.1.3
   native 1280x800, the detail settings at the original values for performance). Do
   the first run in Desktop Mode: it takes about a minute and Game Mode shows no
   progress console. `docs/steam-deck-testing.md` has the details.
-- **macOS**: an Apple Silicon Mac (M1 or newer) on macOS 13 or later. Intel Macs
+- **macOS**: an Apple Silicon Mac (M1 or newer) on macOS 15 or later. Intel Macs
   are not supported.
 - **~2 GB free disk space** after first-run unpacking.
 - **Your own copy of the game** (see above).

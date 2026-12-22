@@ -56,6 +56,8 @@ tools/__pycache__/
 # The old-base (container) build of the release (tools/release_build_oldbase.sh, part 104)
 # and the AppImage runtime it fetches; both regenerable.
 /thirdparty/oldbase/
+# the same for macOS (tools/release_build_macos.sh)
+/thirdparty/macos/
 /thirdparty/appimage/
 build-release/
 build-relmatch/

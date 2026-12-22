@@ -173,6 +173,14 @@ an M4 Pro, not on the original M1.
 
 Each entry is a change or a measurement, with its control arm and its numbers.
 
+- **FIXED (2026-12-22): the release package was built for the build machine's own macOS.**
+  `cz_runtime`, SDL2 and ffmpeg said 27.3 and the Vulkan loader 27.0, under a plist that said
+  13.0 (gotcha 647). `tools/release_build_macos.sh` builds all of them, and XenonRecomp's
+  static libraries, for 15.0, which is what the prebuilt DXC needs; the packager refuses
+  anything newer. Checked here: the old tree is refused; the new archive, unzipped into an
+  empty folder, unpacked the game (256 files), translated 1,367 shaders with 0 failures,
+  loaded only its own libraries and drew the title screen. **Owed: a run on macOS 15 itself.**
+
 - **FIXED (2026-12-21): a crash in MoltenVK's `vkQueueSubmit` when the frame rate is high**
   (fault address `0xC`, `MVKQueueFullCommandBufferSubmission`; gotcha 646). Parallel command
   recording reset its `queued` and `claim` counters every frame, and a guard worker reading

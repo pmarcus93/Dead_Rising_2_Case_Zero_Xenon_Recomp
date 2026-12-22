@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Assemble the macOS (Apple Silicon) release artifact — release-plan milestone C.4, the
-# sibling of tools/release_package_linux.sh. Run ON the Mac (see
-# docs/macos-build-setup.md), against a Release tree configured with the LGPL ffmpeg and
-# the real SDL2 built there (that doc's "Release" section has the exact cmake line).
+# sibling of tools/release_package_linux.sh. tools/release_build_macos.sh builds the tree
+# this packages and then runs it; by hand it is for repackaging that tree.
 #
 # WHY A FOLDER WITH AN .app INSIDE, AND NOT A BARE .app. The runtime finds its data root by
 # walking up from the executable to the first directory holding `assets/` (host_paths.cpp,
@@ -40,22 +39,26 @@
 #
 # Usage:  tools/release_package_macos.sh [BUILD_DIR] [OUT_DIR]
 #   CZ_FFMPEG_PREFIX / CZ_SDL2_PREFIX  where the LGPL ffmpeg and SDL2 were installed
-#                                      (default: this repo's thirdparty/)
+#                                      (default: thirdparty/macos/)
 #   CZ_DXC_LIB                         the arm64 libdxcompiler.dylib
+#   CZ_VULKAN_LIB                      the Vulkan loader
+#   CZ_MACOS_MIN                       the oldest macOS it must start on (15.0)
 #   CZ_FFMPEG_TARBALL                  the ffmpeg source tarball, hashed into THIRD_PARTY.md
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-BUILD=${1:-$ROOT/runtime/build-release}
+BUILD=${1:-$ROOT/runtime/build-release-macos}
 OUT=${2:-$ROOT/dist}
 NAME=CaseZeroRecompForward
 VERSION=$(cat "$ROOT/VERSION")
 STAGE=$OUT/$NAME
 APP=$STAGE/$NAME.app
-FFPFX=${CZ_FFMPEG_PREFIX:-$ROOT/thirdparty/ffmpeg-lgpl}
-SDL2PFX=${CZ_SDL2_PREFIX:-$ROOT/thirdparty/sdl2}
+FFPFX=${CZ_FFMPEG_PREFIX:-$ROOT/thirdparty/macos/ffmpeg-lgpl}
+SDL2PFX=${CZ_SDL2_PREFIX:-$ROOT/thirdparty/macos/sdl2}
 DXC_SRC=${CZ_DXC_LIB:-${XENOS_ROOT:-$HOME/GithubRepo/XenosRecomp}/thirdparty/dxc-bin/lib/arm64/libdxcompiler.dylib}
-FFTAR=${CZ_FFMPEG_TARBALL:-/var/tmp/cz-ffmpeg-build/ffmpeg-8.1.2.tar.xz}
+FFTAR=${CZ_FFMPEG_TARBALL:-$ROOT/thirdparty/macos/work/ffmpeg-8.1.2.tar.xz}
+VULKAN_LIB=${CZ_VULKAN_LIB:-$ROOT/thirdparty/macos/vulkan/lib/libvulkan.1.dylib}
+MIN=${CZ_MACOS_MIN:-15.0}
 BREW=$(brew --prefix 2>/dev/null || echo /opt/homebrew)
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -107,7 +110,7 @@ bundle() { # $1 = source dylib (symlinks resolved), $2 = the name to ship it und
 bundle "$SDL2PFX/lib/libSDL2-2.0.0.dylib" libSDL2-2.0.0.dylib
 bundle "$FFPFX/lib/libavcodec.62.dylib" libavcodec.62.dylib
 bundle "$FFPFX/lib/libavutil.60.dylib" libavutil.60.dylib
-bundle "$BREW/lib/libvulkan.1.dylib" libvulkan.1.dylib
+bundle "$VULKAN_LIB" libvulkan.1.dylib
 bundle "$BREW/lib/libMoltenVK.dylib" libMoltenVK.dylib
 bundle "$DXC_SRC" libdxcompiler.dylib
 strings "$LIB/libSDL2-2.0.0.dylib" | grep -q libSDL3 && fail "the bundled libSDL2 is sdl2-compat"
@@ -145,6 +148,16 @@ LEAK=$(for f in "$MACOS/cz_runtime" "$LIB"/*.dylib; do
 done)
 [ -z "$LEAK" ] || fail "references to build-machine libraries survive the rewrite:
 $LEAK"
+
+# THE FLOOR. Each Mach-O names the oldest macOS it was built for, and the plist must not
+# promise less than the newest of them. Nothing else here can notice: this Mac runs them all.
+NEWER=$(for f in "$MACOS/cz_runtime" "$LIB"/*.dylib; do
+    v=$(otool -l "$f" | awk '/ minos /{print $2; exit}')
+    [ "$(printf '%s\n%s\n' "$v" "$MIN" | sort -V | tail -1)" = "$MIN" ] || echo "    $(basename "$f"): macOS $v"
+done)
+[ -z "$NEWER" ] || fail "built for a macOS newer than $MIN (use tools/release_build_macos.sh):
+$NEWER"
+echo "==> every binary runs on macOS $MIN"
 
 # MoltenVK's ICD manifest, relative to the manifest's own directory.
 cat > "$APP/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json" <<'JSON'
@@ -184,7 +197,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$VERSION</string>
-    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSMinimumSystemVersion</key><string>$MIN</string>
     <key>LSArchitecturePriority</key><array><string>arm64</string></array>
     <key>NSHighResolutionCapable</key><true/>
     <key>LSApplicationCategoryType</key><string>public.app-category.games</string>

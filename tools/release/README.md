@@ -20,7 +20,7 @@ console); none block progress.
 ## Requirements
 
 * An x86-64 PC (Windows 10+ or Linux) with a working **Vulkan** driver (on Linux: if
-  `vulkaninfo` works, you are fine), or an Apple Silicon Mac on macOS 13 or later.
+  `vulkaninfo` works, you are fine), or an Apple Silicon Mac on macOS 15 or later.
 * Your own copy of the **Dead Rising 2: Case Zero** XBLA package (title ID `58410A8D`).
   It is the ~825 MB file your Xbox 360 downloaded; on the console's storage it lives at
   `Content/0000000000000000/58410A8D/000D0000/<a long hash, no file extension>`.

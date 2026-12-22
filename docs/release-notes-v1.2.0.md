@@ -45,7 +45,7 @@ has the full list.
 | system | download |
 |---|---|
 | Windows 10 or later | `CaseZeroRecompForward-windows-x86_64.zip` |
-| Mac, M1 or newer, macOS 13 or later | `CaseZeroRecompForward-macos-arm64.zip` |
+| Mac, M1 or newer, macOS 15 or later | `CaseZeroRecompForward-macos-arm64.zip` |
 | Linux, glibc 2.35 or newer | `CaseZeroRecompForward-linux-x86_64.AppImage`, or the `.tar.zst` |
 | Steam Deck | `CaseZeroRecompForward-steamdeck-x86_64.tar.gz` |
 

@@ -22,7 +22,7 @@ project's plan and execution record: read it for why a gate exists, and this for
 
 | artifact (`CaseZeroRecompForward-...`) | machine | command |
 |---|---|---|
-| `macos-arm64.zip` | an Apple Silicon Mac | `tools/release_package_macos.sh` |
+| `macos-arm64.zip` | an Apple Silicon Mac | `tools/release_build_macos.sh` |
 | `windows-x86_64.zip` | a Windows PC | `tools\release_package_windows.ps1` |
 | `linux-x86_64.tar.zst` | x86-64 Linux with podman | `tools/release_build_oldbase.sh` |
 | `linux-x86_64.AppImage` | the same, after the tarball | `tools/release_package_appimage.sh` |
@@ -63,19 +63,14 @@ The recompiler's log must have no `jump outside function` and no `ERROR:`.
 
 ### macOS
 
-The first time, build SDL2 2.32.10 and the XMA-only ffmpeg 8.1.2 into `thirdparty/sdl2` and
-`thirdparty/ffmpeg-lgpl` with the flags in `tools/build_sdl2.sh` and
-`tools/build_ffmpeg_lgpl.sh` (the scripts themselves assume Linux). Homebrew's copies must
-not ship: its SDL2 is a shim over SDL3 and its ffmpeg is GPL. The packager refuses both.
+```
+tools/release_build_macos.sh
+```
 
-```
-cmake -S runtime -B runtime/build-release -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DXENON_ROOT=... -DXENOS_ROOT=... -DXLIVE_ROOT=... -DXLIVE_LAUNCHER_ROOT=... \
-  -DCZ_FFMPEG_PREFIX=$PWD/thirdparty/ffmpeg-lgpl -DCZ_SDL2_PREFIX=$PWD/thirdparty/sdl2 \
-  -DCZ_BUNDLE_RPATH=OFF -DCZ_SPLIT_DEBUG=OFF
-ninja -C runtime/build-release
-tools/release_package_macos.sh
-```
+It builds SDL2, the XMA-only ffmpeg, the Vulkan loader and the runtime for **macOS 15.0**, then
+packages them. The floor has to be asked for: by default clang targets the Mac it runs on, and
+Homebrew's libraries do too. The packager refuses any binary newer than the floor. It needs
+Xcode's command line tools and Homebrew's `cmake`, `ninja` and `molten-vk`.
 
 **Gate:** the script verifies the signature and runs `--smoke`. Then unzip the archive into
 an empty folder and start that copy, with a package and nothing else: it must install,
