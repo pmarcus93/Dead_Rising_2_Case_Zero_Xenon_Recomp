@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Put "JOIN CO-OP GAME" on Case Zero's main menu, through the title's own screens.
 
+RETIRED (2026-12-22, generator 8). No online functionality is planned in this project, so
+the runtime no longer adds this row and this tool is not part of the overlay reference any
+more: do not run it before comparing with `--gen-overlays`. Kept as the record of how a row
+is added to the title's own menu.
+
 WHY THIS EXISTS
 ---------------
 Co-op plan parts 2-4 (docs/coop-plan.md) made this build host and join co-op

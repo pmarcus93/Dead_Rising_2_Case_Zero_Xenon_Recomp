@@ -1,6 +1,6 @@
 // See overlay_gen.h for why this exists. This file is a LINE-FOR-LINE port of the
 // four Python generators — tools/gen_pc_options.py, tools/gen_kbm_icons.py and,
-// since co-op, tools/patch_coop_outfit.py and tools/patch_coop_menu.py — and
+// since co-op, tools/patch_coop_outfit.py and tools/patch_coop_ending_bike.py — and
 // its contract is BYTE IDENTITY with them, run in that order: same inputs, same
 // output files, same bytes. Where a choice looks arbitrary (an iteration order, a tie-break in the
 // Huffman package-merge, a %.5f) it is the Python's choice, kept so the identity
@@ -1303,10 +1303,9 @@ std::vector<std::string> StrBankNames(const fs::path& frontend)
     return names;
 }
 
-// --- the co-op data (tools/patch_coop_outfit.py, tools/patch_coop_menu.py) --
+// --- the co-op data (tools/patch_coop_outfit.py, tools/patch_coop_ending_bike.py) --
 //
-// Co-op (docs/coop-plan.md, parts 2-5) needs three DATA edits beside the C++
-// levers, and all three are the Python tools' transforms ported line for line:
+// Two DATA edits the inherited co-op code expects, ported from the Python tools:
 //
 //   outfits.csv   (datafile.big AND preload4.big, both carry it) — the two
 //                 co-op outfit rows become copies of the default rows. Case
@@ -1315,13 +1314,15 @@ std::vector<std::string> StrBankNames(const fs::path& frontend)
 //                 player asked for `chest_NONE`: the joining Chuck had no torso
 //                 (part 4). Both rows = the default rows: the partner spawns in
 //                 what player one spawns in.
-//   title.txt     (mainmenu.big) — a JOIN CO-OP GAME row under START GAME,
-//                 cloned from it, onSelect="FWD:JoinGame" (part 5).
-//   path_fe.txt   (fecmn.big, both overlays) — TitleScreen gains the
-//                 JoinGame=">Normal" edge the transition graph needs.
+//   missions.txt  (datafile.big) — the partner's own motorcycle at the ending
+//                 (see RewriteMissions).
 //
-// A solo game never reads a co-op row and never opens the JoinGame screen, so
-// for a player who never joins anything these are inert bytes.
+// A solo game never reads a co-op row and never spawns a CoopOnly item, so for a
+// single player these are inert bytes.
+//
+// Generators 5 to 7 also put a JOIN CO-OP GAME row on the main menu. No online
+// functionality is planned in this project, so generator 8 leaves the menu as the
+// game shipped it (docs/coop-plan.md, "The menu row, removed").
 
 // One entry of an archive: decode, transform, re-encode. Returns false when
 // the transform had nothing to do (the Python returns None).
@@ -1403,125 +1404,6 @@ bool RewriteOutfits(std::string& text)
         // row it mirrors is where a reader would look for it.
         ReplaceAll(text, kDefaultUnderRow,
                    std::string(kDefaultUnderRow) + "\n" + kCoopUnderRow);
-    return true;
-}
-
-// title.txt: the layout's own row rhythm, top to bottom, and the slot after
-// the last — copied, not computed, so a diff reads as a one-slot shift.
-const char* kSlotY[] = {"0.47222", "0.54167", "0.59722", "0.65278", "0.70833",
-                        "0.76389", "0.81944", "0.87500"};
-
-// Line index of `key=` at depth 1 of the block (its own field, not a child's).
-size_t BlockField(const std::vector<std::string>& lines, size_t open, size_t close,
-                  const char* key)
-{
-    int depth = 0;
-    const std::string k = std::string(key) + "=";
-    for (size_t i = open; i <= close; ++i)
-    {
-        const std::string s = Strip(lines[i]);
-        if (s == "{")
-            ++depth;
-        else if (s == "}")
-            --depth;
-        else if (depth == 1 && StartsWith(s, k.c_str()))
-            return i;
-    }
-    Refuse(std::string("title.txt: no ") + key + "= at depth 1 in block at line " +
-           std::to_string(open));
-    return 0;
-}
-
-bool RewriteTitle(std::string& text)
-{
-    if (text.find("cFEButton JoinCoop") != std::string::npos)
-        return false;
-    std::vector<std::string> lines = SplitLines(text);
-    auto isButton = [](const char* name) {
-        return [name](const std::string& l) { return Strip(l) == std::string("cFEButton ") + name; };
-    };
-    BlockSpan sp;
-    if (!FindBlock(lines, isButton("StartPrologue"), 0, &sp))
-        Refuse("title.txt: no StartPrologue row");
-    std::vector<std::string> start(lines.begin() + sp.header, lines.begin() + sp.close + 1);
-    const size_t last = start.size() - 1;
-    if (Strip(start[BlockField(start, 1, last, "onDown")]) != "onDown=\"FOC:Leaderboard\"")
-        Refuse("title.txt: StartPrologue's onDown is not the shipped one");
-    if (Strip(start[BlockField(start, 1, last, "Y")]) != std::string("Y=") + kSlotY[1])
-        Refuse("title.txt: StartPrologue is not in slot 1");
-
-    // The clone: same widget tree, new name, verbs, slot and label.
-    std::vector<std::string> row = start;
-    row[0] = "cFEButton JoinCoop";
-    row[BlockField(row, 1, last, "onUp")] = "onUp=\"FOC:StartPrologue\"";
-    row[BlockField(row, 1, last, "onDown")] = "onDown=\"FOC:Leaderboard\"";
-    row[BlockField(row, 1, last, "onSelect")] = "onSelect=\"FWD:JoinGame\"";
-    row[BlockField(row, 1, last, "Y")] = std::string("Y=") + kSlotY[2];
-    size_t labels = 0, labelAt = 0;
-    for (size_t i = 0; i < row.size(); ++i)
-        if (StartsWith(row[i], "Text="))
-        {
-            if (row[i] != "Text=\"107 IDS_START_GAME\"")
-                Refuse("title.txt: StartPrologue carries a label other than START GAME");
-            ++labels;
-            labelAt = i;
-        }
-    if (labels != 1)
-        Refuse("title.txt: StartPrologue does not carry exactly one label");
-    row[labelAt] = "Text=\"108 IDS_JOIN_COOP_GAME\"";
-
-    // Re-link the chain around it and shift every row below down one slot.
-    lines[sp.header + BlockField(start, 1, last, "onDown")] = "onDown=\"FOC:JoinCoop\"";
-    lines.insert(lines.begin() + sp.close + 1, row.begin(), row.end());
-    const std::pair<const char*, int> shift[] = {{"Leaderboard", 3}, {"Achievements", 4},
-                                                 {"OptionsPrologue", 5}, {"TrialUnlock", 6},
-                                                 {"ExitToArcade", 7}};
-    for (const auto& [name, slot] : shift)
-    {
-        BlockSpan b;
-        if (!FindBlock(lines, isButton(name), 0, &b))
-            Refuse(std::string("title.txt: no ") + name + " row");
-        const size_t yi = BlockField(lines, b.open, b.close, "Y");
-        if (lines[yi] != std::string("Y=") + kSlotY[slot - 1])
-            Refuse(std::string("title.txt: ") + name + ": " + lines[yi] + " is not slot " +
-                   std::to_string(slot - 1));
-        lines[yi] = std::string("Y=") + kSlotY[slot];
-    }
-    BlockSpan lb;
-    if (!FindBlock(lines, isButton("Leaderboard"), 0, &lb))
-        Refuse("title.txt: no Leaderboard row");
-    const size_t ui = BlockField(lines, lb.open, lb.close, "onUp");
-    if (lines[ui] != "onUp=\"FOC:StartPrologue\"")
-        Refuse("title.txt: Leaderboard's onUp is not the shipped one");
-    lines[ui] = "onUp=\"FOC:JoinCoop\"";
-    text = JoinLines(lines);
-    return true;
-}
-
-bool RewritePathFe(std::string& text)
-{
-    std::vector<std::string> lines = SplitLines(text);
-    BlockSpan sp;
-    if (!FindBlock(lines, [](const std::string& l) { return Strip(l) == "TitleScreen"; }, 0, &sp))
-        Refuse("path_fe.txt: no TitleScreen block");
-    size_t gameSelect = 0;
-    bool hasJoin = false, hasGameSelect = false;
-    for (size_t i = sp.open + 1; i < sp.close; ++i)
-    {
-        if (lines[i] == "JoinGame=\">Normal\"")
-            hasJoin = true;
-        if (lines[i] == "GameSelect=\">Normal\"" && !hasGameSelect)
-        {
-            hasGameSelect = true;
-            gameSelect = i;
-        }
-    }
-    if (hasJoin)
-        return false;
-    if (!hasGameSelect)
-        Refuse("path_fe.txt: TitleScreen manifest block is not the shipped shape");
-    lines.insert(lines.begin() + gameSelect + 1, "JoinGame=\">Normal\"");
-    text = JoinLines(lines);
     return true;
 }
 
@@ -1624,10 +1506,6 @@ void GeneratePatchedLayer(const Paths& p,
     VerifyEncodedStream(entry->stored, data, "options_pc.txt");
     entry->size2 = uint32_t(data.size());
 
-    // path_fe.txt: the TitleScreen -> JoinGame edge (co-op part 5).
-    if (!RewriteEntry(fecmn, "path_fe.txt", RewritePathFe))
-        Refuse("path_fe.txt: the shipped manifest already has TitleScreen -> JoinGame");
-
     // Keep the intended bytes for the repack gate before WriteBig mutates offsets.
     const BigArchive intended = fecmn;
     WriteBig(outFrontend / "fecmn.big", fecmn, 4);
@@ -1635,20 +1513,6 @@ void GeneratePatchedLayer(const Paths& p,
     // Verify the repack: parse it back; every entry byte-identical to what we
     // intended, including the ones we did not touch.
     VerifyRepack(outFrontend / "fecmn.big", intended, "fecmn.big");
-
-    if (progress)
-        progress("PREPARING MENUS - MAIN MENU", 0.15f);
-
-    // mainmenu.big: the JOIN CO-OP GAME row (co-op part 5). Always from the
-    // package's copy; nothing else patches this archive.
-    {
-        BigArchive mm = ReadBig(frontend / "mainmenu.big");
-        if (!RewriteEntry(mm, "title.txt", RewriteTitle))
-            Refuse("title.txt: the shipped main menu already has a JoinCoop row");
-        const BigArchive intendedMm = mm;
-        WriteBig(outFrontend / "mainmenu.big", mm, 4);
-        VerifyRepack(outFrontend / "mainmenu.big", intendedMm, "mainmenu.big");
-    }
 
     if (progress)
         progress("PREPARING MENUS - BOOT PRELOAD", 0.25f);
@@ -1716,6 +1580,16 @@ void GeneratePatchedLayer(const Paths& p,
         ++done;
     }
 
+    // Generators 5 to 7 wrote a mainmenu.big here. The VFS serves any file it finds in
+    // this layer, so one left behind would keep the old menu, and be read at the shipped
+    // file's size because its layout.bin record is no longer rewritten below.
+    {
+        std::error_code ec;
+        fs::remove(outFrontend / "mainmenu.big", ec);
+        if (ec)
+            Refuse("cannot remove the old mainmenu.big: " + ec.message());
+    }
+
     // layout.bin PINS EVERY FILE'S SIZE — 152-byte records, BE size at +132 — and
     // the loader reads by that size, not by asking the filesystem. Every file
     // this overlay replaces gets its record updated.
@@ -1723,7 +1597,6 @@ void GeneratePatchedLayer(const Paths& p,
         Bytes layout = ReadFileBytes(p.game / "layout.bin");
         std::vector<std::string> overridden = {"data/preload4.big",
                                                "data/frontend/fecmn.big",
-                                               "data/frontend/mainmenu.big",
                                                "data/datafile.big"};
         for (const std::string& f : banks)
             overridden.push_back("data/frontend/" + f);
@@ -2038,7 +1911,9 @@ void GenerateKbmLayer(const Paths& p,
 // art change (re-export tools/release/kbm_chips with gen_kbm_icons.py
 // --export-chips in the same commit): a shipped update must not keep serving a
 // player's stale banks (the gotcha-13 shape, on disk).
-constexpr int kGeneratorVersion = 7;   // 7: missions.txt — the co-op partner's own
+constexpr int kGeneratorVersion = 8;   // 8: no JOIN CO-OP GAME row; mainmenu.big
+                                       //    and path_fe.txt are the shipped ones;
+                                       // 7: missions.txt — the co-op partner's own
                                        //    motorcycle at the ending (CoopBike);
                                        // 6: x_button_ig/RTbutton_ig keep the
                                        //    bank's stock art (identical chips
@@ -2080,7 +1955,6 @@ bool OutputsCurrent(const Paths& p)
         p.patched / "data" / "frontend" / "fecmn.big",
         p.patched / "data" / "preload4.big",
         p.patched / "data" / "datafile.big",
-        p.patched / "data" / "frontend" / "mainmenu.big",
         p.patched / "layout.bin",
         p.bootskip / "data" / "frontend" / "fecmn.big",
     };

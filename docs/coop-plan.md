@@ -317,6 +317,15 @@ game in the start coop menu like case west"*, then *"instead of seeing a list of
 server of your friends that are playing and you can choose which one to play with"*,
 then *"push this to master and we'll do the release build"*.
 
+### The menu row, removed (2026-12-22, overlay generator 8)
+
+No online functionality is planned in this project, so the row described next is gone:
+`mainmenu.big` is the shipped file again and `path_fe.txt` has no TitleScreen -> JoinGame
+edge. The generator also DELETES the `mainmenu.big` an earlier version wrote. The VFS serves
+whatever is in `assets/game_patched`, so not writing a file is not enough to stop serving it,
+and its `layout.bin` size record would have been the shipped file's. The co-op code and its
+other data edits are untouched. `LEADERBOARDS` is the title's own row and stays.
+
 ### JOIN CO-OP GAME on the main menu — data only (`tools/patch_coop_menu.py`)
 
 The main menu is `data/frontend/mainmenu.big`'s `title.txt`, a cFEScreen layout script
