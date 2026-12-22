@@ -5147,6 +5147,12 @@ CZ_VK_DRAW_CENSUS_EVERY=N  a draw census (CZ_VK_DRAW_CENSUS=<file>) of every N-t
 CZ_VK_DRAW_CENSUS_MINVERTS=N  keep only draws of at least N indices in the census — a roam's
                           worth of whole censuses is gigabytes of HUD quads otherwise. A
                           filtered census is blind to what it filtered (§6fa's frame 28672).
+tools/win_sample_thread.py  the Windows sampling profiler for one thread (cz-draw by default), no admin
+                          rights: `record <pid> out.json`, then `report out.json [--grep NAME]`.
+                          It needs a PDB, which the normal link does not write: link the same
+                          objects again with /debug:full /opt:ref /opt:icf to another exe name,
+                          and keep that exe and PDB with the samples (a relink misnames old ones).
+                          It samples time, not cycles, and slows the frame ~2 ms: read shares.
 CZ_PUMP_WAKE=1            stop the packet walk (`cz-pump`) sleeping through the two things a dry
                           `cz-draw` waits for. Off by default, 2026-12-21. The idiom: a polling
                           loop's "nap 5 us, then retry" is a wait_for, and on Windows wait_for
