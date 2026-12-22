@@ -3161,6 +3161,9 @@ void Host_WindowRun()
         // SDL_StopTextInput at start-up, and why, are above).
         CwOverlay_SyncTextInput();
         SDL_Event e;
+        static bool panelClick = false;   // a button went down in the panel and is still down
+        if (panelClick && !SDL_GetMouseState(nullptr, nullptr))
+            panelClick = false;
         bool panelMoved = false;      // where the pointer went, looked up once per loop
         int panelX = 0, panelY = 0;
         while (SDL_PollEvent(&e))
@@ -3224,6 +3227,7 @@ void Host_WindowRun()
                     if (Settings_OverlayVisible())
                     {
                         NativeKbm_MouseButtons(0);   // the game must not see this click
+                        panelClick |= e.type == SDL_MOUSEBUTTONDOWN;
                         if (e.type == SDL_MOUSEBUTTONDOWN &&
                             e.button.button == SDL_BUTTON_LEFT)
                         {
@@ -3364,6 +3368,10 @@ void Host_WindowRun()
                 g_keyboardFocus &&
                 !g_debugOverlayVisible.load(std::memory_order_acquire) &&
                 !Settings_OverlayVisible() && !CwOverlay_Open();
+            // Clicking CLOSE closes the panel with the button still down. Captured, that
+            // button is the pad's X, so wait for its release.
+            if (panelClick && SDL_GetMouseState(nullptr, nullptr))
+                wantRel = false;
 #if defined(__APPLE__)
             // NOT WHILE A BUTTON IS HELD. A click on the title bar gives the window focus
             // and starts a window drag in the same press. Entering relative mode then
