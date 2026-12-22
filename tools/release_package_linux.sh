@@ -163,6 +163,7 @@ DXC_SRC=${CZ_DXC_LIB:-$HOME/GithubRepo/XenosRecomp/thirdparty/dxc-bin/lib/x64/li
   Point CZ_DXC_LIB at a libdxcompiler.so (XenosRecomp's thirdparty/dxc-bin has one)."
 cp "$DXC_SRC" "$STAGE/lib/libdxcompiler.so"
 cp "$ROOT/tools/licenses/LICENSE.DXC.txt" "$STAGE/lib/LICENSE.DXC"
+cp "$ROOT/tools/licenses/LICENSE.XENIA.txt" "$STAGE/lib/LICENSE.XENIA"
 printf '    %-30s %8s KB\n' "libdxcompiler.so" "$(( $(stat -c%s "$DXC_SRC") / 1024 ))"
 
 # The drop-in step's dev-side tool, kept as the REFERENCE implementation: the runtime
@@ -268,6 +269,7 @@ echo "==> generating THIRD_PARTY.md"
     echo '| o1heap | MIT | compiled in (the guest heaps) |'
     echo '| SIMDe | MIT | compiled in (the guest VMX unit) |'
     echo '| miniz (Rich Geldreich, RAD Game Tools) | public domain / unlicense | compiled in (the PNG writer of the F8/F9 bug-report capture) |'
+    echo '| Xenia (Ben Vanik) | BSD 3-Clause | the packed-mip layout rule in the renderer follows its `GetPackedMipOffset`; license in `lib/LICENSE.XENIA` |'
     echo '| Vulkan loader | Apache 2.0 | NOT bundled — the host system supplies it |'
     echo '| XenonLive client library (libxlive) | see the XenonLive repository | compiled in: the account, achievements, friends and co-op sessions over the XenonLive service |'
     echo '| curl (libcurl) | curl licence (MIT-style) | compiled in, static, HTTP(S) only |'

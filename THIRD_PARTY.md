@@ -53,6 +53,7 @@ stand as written and must be revisited BEFORE the first line is copied.
 | component | licence | status |
 |---|---|---|
 | **UnleashedRecomp** (hedge-dev) | **GPLv3** | **Architecture and findings only. No code copied, and none may be** — see above. Structural reference; port the method, write our own. |
+| **Xenia** (Ben Vanik) | **BSD 3-Clause** | The packed-mip layout rule (`PackedLevelOffset`, `runtime/gpu/vk_renderer.cpp`) follows its `GetPackedMipOffset`. The notice is `tools/licenses/LICENSE.XENIA.txt` and is in every download. |
 | **plume** (the RHI UnleashedRecomp renders through) | **MIT — licence VERIFIED** (recorded in CLAUDE.md) | Not vendored. MIT, so it carries no copyleft obligation if adopted. |
 
 ### Used, and NOT part of this repository
