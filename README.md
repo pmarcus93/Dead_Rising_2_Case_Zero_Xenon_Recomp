@@ -1,10 +1,8 @@
-# Dead Rising 2: Case Zero — Native PC Port
+# Case Zero Recomp Forward
 
-**To play with online feature download it from the [XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher)**
-
-Play **Dead Rising 2: Case Zero** (Capcom / Blue Castle Games, 2010 — the Xbox
-360 exclusive prologue to Dead Rising 2) natively on Windows, Linux, the Steam
-Deck and Apple Silicon Macs.
+Play **Dead Rising 2: Case Zero** (Capcom / Blue Castle Games, 2010, the Xbox 360 exclusive
+prologue to Dead Rising 2) as a native program on Windows, Linux, the Steam Deck and Apple
+Silicon Macs.
 
 This is not an emulator: the game's Xbox 360 code was translated ahead of time
 into a native program ([XenonRecomp](https://github.com/hedge-dev/XenonRecomp) /
@@ -12,55 +10,38 @@ into a native program ([XenonRecomp](https://github.com/hedge-dev/XenonRecomp) /
 purpose-built engine with a Vulkan renderer, real XMA audio, and native
 keyboard/mouse support.
 
-## About this fork
-
-This is a fork of
-[wivi514's original port](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp),
-which ended at v1.1.3. It carries on from there, mainly improving the game on
-Apple Silicon Macs:
-
-- **Faster on Apple Silicon.** Metal command encoding runs off the renderer's
-  critical thread, three frames are kept in flight, the render thread does less
-  work per frame, and recompiler changes cut the game's own CPU time.
-- **MetalFX upscaling**, which renders at the resolution you choose and upscales
-  it to the window, and sharp rendering on Retina and other high-DPI screens.
-- **Smoother display settings.** The resolution list offers the familiar sizes
-  (720p, 1080p, 1440p and up) that fit your screen, and frame pacing stays even
-  after you change the frame cap in the menu.
-- **More reliable on macOS.** A freeze on Apple Silicon is fixed, and the app
-  always uses its own bundled Vulkan driver, so other drivers installed through
-  Homebrew can no longer stop it from starting.
-- **A proper Mac app.** It gets its icon from your own copy of the game's box
-  art on first run, opens on the screen you launched it from, drags normally by
-  its title bar, and draws its launcher at full size on Retina screens.
-
-This fork has no prebuilt downloads yet. To play it on a Mac, build it from
-source (see [Building from source](#building-from-source) and
-`docs/macos-build-setup.md`). The rest of this README is the original
-project's, and still applies.
-
-> **Original project status: finished. v1.1.3 (October 2026) is the final release.** The game is
-> **100% playable start to finish**, solo and in two-player online co-op, and has
-> been completed end to end on Windows and Linux. The maintainer has stopped
-> working on the project: no further updates are planned, and issues and pull
-> requests may go unanswered. The code and the full development record stay
-> here for anyone who wants to pick it up (see
-> [For developers and other porters](#for-developers-and-other-porters)).
-
 **No game data is included** in this repository or the downloads. You must own
 Dead Rising 2: Case Zero and supply your own copy of the game package. This
 project is not affiliated with, or endorsed by, Capcom or Microsoft.
+
+## Where this comes from
+
+**[wivi514](https://github.com/wivi514) made this port.** The
+[original project](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp) took the
+game from an Xbox 360 package to a PC game you can finish, alone or in online co-op, and
+released v1.0.0 to v1.1.3 before ending in October 2026. Nearly everything you see on screen
+is that work.
+
+Case Zero Recomp Forward starts where it stopped, and its version numbers carry on from
+v1.1.3. What it has added so far:
+
+- **Faster crowds** on every system, and much smoother frame pacing.
+- **macOS as a first-class platform**: a freeze fixed, MetalFX upscaling, Retina resolution.
+- **A new launcher and settings menu**, with mouse support and a guided install.
+- **Fixes in the translated code**, such as the smear around Chuck when the camera is close.
+
+[CHANGELOG.md](CHANGELOG.md) has the full list, with measurements.
 
 ## How to install
 
 1. **Download** the release for your system from the
    [Releases](../../releases) page:
-   - Windows: `CaseZeroRecomp-windows-x86_64.zip`
-   - Linux: `CaseZeroRecomp-linux-x86_64.tar.zst` (or the `.AppImage`)
-   - Steam Deck: `CaseZeroRecomp-steamdeck-x86_64.tar.gz`
-   - Mac (M1 or newer): `CaseZeroRecomp-macos-arm64.zip`
+   - Windows: `CaseZeroRecompForward-windows-x86_64.zip`
+   - Linux: `CaseZeroRecompForward-linux-x86_64.tar.zst` (or the `.AppImage`)
+   - Steam Deck: `CaseZeroRecompForward-steamdeck-x86_64.tar.gz`
+   - Mac (M1 or newer): `CaseZeroRecompForward-macos-arm64.zip`
 2. **Unpack it anywhere** (Windows: right-click → Extract All; Linux:
-   `tar --zstd -xf CaseZeroRecomp-linux-x86_64.tar.zst`; Mac: double-click the zip,
+   `tar --zstd -xf CaseZeroRecompForward-linux-x86_64.tar.zst`; Mac: double-click the zip,
    then run `xattr -dr com.apple.quarantine <the unzipped folder>` once in Terminal —
    the Mac build is not notarised by Apple, and without this macOS refuses it or runs
    it from a hidden location where it cannot find its `assets` folder).
@@ -76,7 +57,7 @@ project is not affiliated with, or endorsed by, Capcom or Microsoft.
    **INSTALL THE GAME** to browse for it, or drag the file, or a folder it is in,
    onto the window.
 4. **Run the game** — `cz_runtime.exe` on Windows, `./cz_runtime` on Linux,
-   `CaseZeroRecomp.app` on a Mac (keep it in the same folder as `assets`).
+   `CaseZeroRecompForward.app` on a Mac (keep it in the same folder as `assets`).
    The first run sets everything up by itself under a progress bar: it unpacks
    your package, prepares the game's 1,367 shaders (~10 seconds), and generates
    the menu and prompt assets from your data. Later launches go straight into
@@ -90,15 +71,46 @@ never fails with a blank screen on purpose. A `README.md` inside the bundle has
 a troubleshooting section. **Every run writes `cz_runtime.log`** next to the
 game folder's `assets/` (for the AppImage, next to the `.AppImage`), and
 `cz_runtime --diag` prints your OS, GPU, driver and display facts and exits —
-attach both to any bug report. **Or press F9 in the game**: it captures the frame, the
-last 60 s of log and your machine into a report the XenonLive launcher's Issues tab
-sends for you.
+attach both to any [bug report](../../issues). **Or press F9 in the game**: it saves the
+picture, the last 60 s of log and your machine's details in a folder. The last `[bugreport]`
+line of `cz_runtime.log` says where it is; attach what is in it.
 
 Your **saves and settings live outside the game folder** (Windows:
 `Saved Games\Dead Rising 2 Case Zero\`; Linux:
 `~/.local/share/Dead Rising 2 Case Zero/`; Mac:
 `~/Library/Application Support/Dead Rising 2 Case Zero/`), so you can delete or replace the
 game folder at any time without losing progress.
+
+**Coming from the original v1.1.3?** Your saves and settings are found by themselves. Move
+the `assets` folder from the old `CaseZeroRecomp` folder into the new one, replacing the one
+there, and you do not have to install the game again.
+
+## Online play
+
+Co-op, friends and achievements run on
+[XenonLive](https://github.com/wivi514/XenonLive_Launcher), wivi514's service, and work only
+when its launcher starts the game. Started any other way, the game is offline. The launcher
+is for Windows and Linux.
+
+**The launcher installs the original v1.1.3**, not this project. To play this version online:
+
+1. Install the XenonLive launcher, sign in, and close it.
+2. Open `launcher.json` in a text editor. It is in `%APPDATA%\XenonLive` on Windows and
+   `~/.config/XenonLive` on Linux.
+3. Add this to the `titles` list, with your own folder. On Windows write each `\` twice.
+   ```json
+   {
+     "title_id": "58410a8d",
+     "name": "Case Zero Recomp Forward",
+     "exe": "C:\\Games\\CaseZeroRecompForward\\cz_runtime.exe",
+     "cwd": "C:\\Games\\CaseZeroRecompForward",
+     "env": { "CZ_XLIVE_ONLINE": "1", "CZ_XLIVE_COOP": "1" }
+   }
+   ```
+4. Start the launcher. The game is under **Builds from launcher.json**, with its own Play
+   button.
+
+Both players should run the same version. Co-op has not been tested since v1.1.3.
 
 ## Controls
 
@@ -133,6 +145,9 @@ game folder at any time without losing progress.
   ZOMBIE DETAIL, WORLD DETAIL and SHADOW BIAS (v1.1.3), which bring distant
   zombies, buildings and overhang shadows in from much further away than the
   Xbox did.
+- **Refresh-aware frame pacing**: the frame cap offers the rates your screen can show evenly,
+  frames are timed to its refresh, and **F6** shows a live graph.
+- **MetalFX upscaling** on Macs.
 - **21:9 ultrawide support** — pick an ultrawide resolution (e.g. 3440×1440)
   and the game renders true widescreen. **Tip:** raise Field of View to at
   least **+10** in the options when playing ultrawide — at the stock FOV the
@@ -150,7 +165,7 @@ game folder at any time without losing progress.
 - **Windows**: Windows 10 or later, x86-64.
 - **Linux**: x86-64 with glibc **2.35 or newer** from v1.0.2 (v1.0.1 needed
   2.43 — see known issues). An AppImage is provided from v1.0.2.
-- **Steam Deck**: use `CaseZeroRecomp-steamdeck-x86_64.tar.gz` (no launcher,
+- **Steam Deck**: use `CaseZeroRecompForward-steamdeck-x86_64.tar.gz` (no launcher,
   native 1280x800, the detail settings at the original values for performance). Do
   the first run in Desktop Mode: it takes about a minute and Game Mode shows no
   progress console. `docs/steam-deck-testing.md` has the details.
@@ -189,7 +204,7 @@ of these suits you — they all do the same thing:
 **Properties**, and add a space and `--debug-menu` to the end of the **Target** box:
 
 ```
-"C:\Games\CaseZeroRecomp\cz_runtime.exe" --debug-menu
+"C:\Games\CaseZeroRecompForward\cz_runtime.exe" --debug-menu
 ```
 
 Keep the normal icon as well and you have one install with two ways to start it —
@@ -231,10 +246,8 @@ cmake --build runtime/build -j$(nproc)
 ./runtime/build/cz_runtime --smoke
 ```
 
-CI (`.github/workflows/build.yml`) builds the host runtime on both platforms
-on every push — it proves the host code compiles; it cannot run the game.
-macOS is built on the Mac itself (`docs/macos-build-setup.md`,
-`tools/release_package_macos.sh`).
+No CI runner may hold the game, so releases are built on real machines, one per
+platform: `docs/releasing.md`. macOS specifics are in `docs/macos-build-setup.md`.
 
 ## For developers and other porters
 
@@ -245,9 +258,9 @@ renderer and audio build-out records, and the measurement discipline that kept
 it honest. Start with `docs/xenia-capture-analysis.md` and `docs/gotchas.md`.
 The original day-1 dev README is preserved at `docs/dev-readme-day1.md`.
 
-**If you want to continue the port**, `docs/final-state.md` is the hand-off: what
-works, what is open and where each open item's record lives, and how a release is
-built on each platform. The licence (PolyForm Noncommercial) allows forks for
+**If you want to continue the port**, `docs/final-state.md` is the original hand-off: what
+works, what is open and where each open item's record lives. `docs/releasing.md` is how a
+release is made. The licence (PolyForm Noncommercial) allows forks for
 non-commercial use.
 
 ## For speedrunners
@@ -257,17 +270,20 @@ autosplitter does not have to chase pointers through a binary that gets rebuilt 
 **[`docs/speedrunning.md`](docs/speedrunning.md)** is the complete interface: the field
 layout, the cutscene names, example readers, and what is verified versus what is not.
 
-The v1 layout is final: v1.1.3 is the last release, so no fields will be added. A fork
-that adds some should keep the v1 offsets and use the reserved tail, as the document says.
+The v1 layout is unchanged since v1.1.3 and will stay so: a tool written for the original
+port works here.
 
-## Support the project
+## Support the original author
 
-The project is finished and no longer maintained. If it made your day and you'd
-like to say thanks, [**GitHub Sponsors**](https://github.com/sponsors/wivi514) is
-still there — but please don't sponsor expecting further updates to this port.
+wivi514 built this port and still runs the XenonLive server. If it made your day,
+[**GitHub Sponsors**](https://github.com/sponsors/wivi514) is the way to say thanks.
 
 ## Credits and licensing
 
+- **[wivi514](https://github.com/wivi514)**: the original port, its documentation, and
+  XenonLive.
+- **[pmarcus93](https://github.com/pmarcus93)**: Case Zero Recomp Forward, everything after
+  v1.1.3.
 - **[hedge-dev](https://github.com/hedge-dev)** — XenonRecomp and XenosRecomp,
   the recompiler pair this port is built on, and UnleashedRecomp for proving
   the shape (used as a structural reference only; no GPL code is copied).

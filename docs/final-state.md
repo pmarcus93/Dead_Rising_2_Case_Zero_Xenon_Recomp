@@ -8,8 +8,9 @@ any more. Everything else in `docs/` is the working record that this file points
 
 ## 0. Fork state (December 2026)
 
-This repository is now a fork (`pmarcus93`) of the original port, continued for macOS on
-Apple Silicon. There is no release after v1.1.3 yet; everything below is on `master`.
+This repository is now **Case Zero Recomp Forward** (`pmarcus93`), a fork of the original
+port. Its releases continue the numbering at v1.2.0: `CHANGELOG.md` is what each one brings,
+`releasing.md` how one is made, and the `VERSION` file the current number.
 `docs/macos-build-setup.md` is the per-change record with every measurement, and
 `docs/open-items.md` opens with the audited list of what is still open.
 

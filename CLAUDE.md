@@ -1,14 +1,18 @@
-# Dead Rising 2: Case Zero Xenon Recomp — project guide
+# Case Zero Recomp Forward — project guide
 
 Static recompilation of the Xbox 360 XBLA title **Dead Rising 2: Case Zero** (Capcom /
 Blue Castle Games, 2010) with **XenonRecomp** + **XenosRecomp**, hedge-dev's recompiler
 pair (the one UnleashedRecomp uses).
 
-**State (2026-12-19).** The original project ended at **v1.1.3** (2026-10-14); its
+**State (2026-12-22).** The original project ended at **v1.1.3** (2026-10-14); its
 maintainer's hand-off is **`docs/final-state.md`** (what shipped, how each download was
-built, what is open). This repository is now a fork continuing the port for **macOS on
-Apple Silicon**; `final-state.md` §0 lists what the fork changed and
-`docs/macos-build-setup.md` is the per-change record. There is no release after v1.1.3.
+built, what is open). This repository is now **Case Zero Recomp Forward**, a fork that
+continues the port on every platform and numbers its releases from **v1.2.0**.
+`CHANGELOG.md` is what each release brings, `VERSION` the current number,
+`docs/releasing.md` how a release is made; `final-state.md` §0 lists what the fork changed
+and `docs/macos-build-setup.md` is the macOS per-change record. A change a player would
+notice gets a `CHANGELOG.md` line in the same pull request. `gh` picks the ORIGINAL
+repository here: always pass `-R pmarcus93/<repo>`.
 
 Machines named in the docs (`czwin`, `czmac`, `czamd`) were the original maintainer's
 hardware, and "operator" means that maintainer playing the game. The per-session journal
@@ -28,8 +32,8 @@ are in `docs/archive/` (its README says what is there).
    on any measured number: where another doc disagrees with it, it wins.
 5. Per platform: **`docs/macos-build-setup.md`** (the macOS runbook, what is still owed,
    and the log of every macOS change), **`docs/windows-build-setup.md`** (three
-   compilers, one per target, none interchangeable), `docs/release-plan.md` (how a
-   release is built and gated; §9 is the execution record).
+   compilers, one per target, none interchangeable), `docs/releasing.md` (how a release is
+   made), `docs/release-plan.md` (the original plan; §9 is the execution record).
 
 Then, by subject (all under `docs/`):
 
@@ -261,12 +265,13 @@ python3 tools/kernel_call_diff.py --xenia "Xenia logs/A5_highfreq_boot/cz_run5.l
 Run the PM4 oracles after any command-processor change (`docs/measurement.md`; exit 1 =
 we would desync on a real stream). Quote A5; A1's strict-prefix gate is bimodal.
 
-Release artifacts (`docs/release-plan.md`; the gates are not optional — the first bundle
+Release artifacts (**`docs/releasing.md`** is the procedure, `docs/release-plan.md` the record; the gates are not optional — the first bundle
 passed every static check and died on its first instruction, gotcha 485): Linux
 `tools/release_build_oldbase.sh`, `release_package_linux.sh`,
 `release_gate_clean_container.sh`, `release_package_appimage.sh`; Windows
 `tools/release_package_windows.ps1`; macOS `tools/release_package_macos.sh`; Steam Deck
-`tools/release_build_steamdeck.sh`.
+`tools/release_build_steamdeck.sh`. `tools/release_check.sh` before building,
+`tools/release_publish.sh` for the draft on GitHub.
 
 ## Instruments
 
