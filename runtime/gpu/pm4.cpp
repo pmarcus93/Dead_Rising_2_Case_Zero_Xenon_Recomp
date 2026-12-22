@@ -1923,10 +1923,15 @@ bool g_tileOnceOn = false;
 uint32_t ReadTileOncePeriod()
 {
     const char* e = getenv("CZ_PM4_TILE_ONCE");
-    const uint32_t n = e ? uint32_t(strtoul(e, nullptr, 10)) : 0;
-    if (n == 1)
-        fprintf(stderr, "[pm4] CZ_PM4_TILE_ONCE=1 — the tiled scene is drawn once, at full "
-                        "width; the second tile replay is skipped\n");
+    // ON BY DEFAULT since 2026-12-21, the user's call. CZ_PM4_TILE_ONCE=0 is the control
+    // and the first bisection for a picture wrong on the right half of the screen.
+    const uint32_t n = e && *e ? uint32_t(strtoul(e, nullptr, 10)) : 1;
+    if (n == 0)
+        fprintf(stderr, "[pm4] CZ_PM4_TILE_ONCE=0 — the tiled scene is drawn once per tile "
+                        "(the control)\n");
+    else if (n == 1)
+        fprintf(stderr, "[pm4] the tiled scene is drawn once, at full width; the second tile "
+                        "replay is skipped (CZ_PM4_TILE_ONCE=0 is the control)\n");
     else if (n)
         fprintf(stderr, "[pm4] CZ_PM4_TILE_ONCE=%u — ALTERNATING: %u swaps drawn once, then "
                         "%u drawn per tile\n", n, n, n);

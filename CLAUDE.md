@@ -37,7 +37,7 @@ Then, by subject (all under `docs/`):
 |---|---|
 | performance (macOS) | `perf-plan-macos-cz-draw.md`, the log in `macos-build-setup.md` |
 | performance (the original project's to-do) | `perf-plan-part122.md` §7 |
-| drawing the predicated-tiled scene once (off by default) | `tile-once.md` |
+| drawing the predicated-tiled scene once (on by default) | `tile-once.md` |
 | present pacing (all platforms, fractional refresh ratios) | `present-pacing.md` |
 | recompiler register locals and their hazard gate | `register-locals.md` |
 | recompiler patches | `../patches/README.md`, `xenonrecomp-upstream-bugs.md` |
@@ -295,7 +295,8 @@ Defaults that ship ON carry a `=0` or `NO_` control. For a picture complaint the
 first bisections are `CZ_MVK_SYNC_SUBMIT=1` (the macOS async encode),
 `CZ_VK_NO_TEXMEMO=1` / `CZ_VK_FULL_SHARED_ZERO=1`, `CZ_VK_SNAPSHOT_ANY_FORMAT=1` (a
 texture showing a captured scene, issue #21), `CZ_VK_NO_DEFERRED_CLEAR=1`,
-`CZ_VK_NO_PAR_RECORD=1`, `CZ_VK_NO_STORE_MIRROR=1`, and `CZ_VK_NO_WIDE_FILL=1` (a
+`CZ_VK_NO_PAR_RECORD=1`, `CZ_VK_NO_STORE_MIRROR=1`, `CZ_PM4_TILE_ONCE=0` (the scene drawn
+once instead of per tile: anything wrong on the right half), and `CZ_VK_NO_WIDE_FILL=1` (a
 stretched full-screen element on a wide screen). `instruments.md` has each one's record.
 
 ## The recompilation contract (same as Fable 2 and Asura's Wrath)

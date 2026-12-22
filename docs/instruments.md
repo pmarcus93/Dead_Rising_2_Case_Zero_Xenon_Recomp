@@ -5187,8 +5187,9 @@ CZ_PUMP_NAP_CENSUS=1      `[napcensus]` every 5 s: what the walk's naps wait for
                           content entries and (one call in 16, scaled) state setters, the guest's
                           waits, on a hybrid CPU the update's cost per kind of core, and each
                           fence wait of the frame by order, hooked caller and age of its target.
-CZ_PM4_TILE_ONCE=1        draw the predicated-tiled scene ONCE, at full width, and skip the second
-                          tile replay (docs/tile-once.md). Off by default. =N (N >= 2) runs both
+CZ_PM4_TILE_ONCE=0        draw the predicated-tiled scene once PER TILE, the console's way: the
+                          control for drawing it ONCE at full width (docs/tile-once.md), ON by
+                          default since 2026-12-21. First bisection for a wrong right half. =N (N >= 2) runs both
                           arms in one process, N swaps each: on a PAUSED scene that is the
                           picture check (same-arm blocks are the null), on the crowd route it is
                           a paired frame-time A/B. `[pm4] tile-once:` prints scenes drawn once,
