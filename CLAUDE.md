@@ -11,7 +11,8 @@ continues the port on every platform and numbers its releases from **v1.2.0**.
 `CHANGELOG.md` is what each release brings, `VERSION` the current number,
 `docs/releasing.md` how a release is made; `final-state.md` §0 lists what the fork changed
 and `docs/macos-build-setup.md` is the macOS per-change record. A change a player would
-notice gets a `CHANGELOG.md` line in the same pull request. `gh` picks the ORIGINAL
+notice gets a `CHANGELOG.md` line in the same pull request. **No online functionality is
+planned** (co-op, XenonLive): the inherited code stays, but do not advertise or extend it. `gh` picks the ORIGINAL
 repository here: always pass `-R pmarcus93/<repo>`.
 
 Machines named in the docs (`czwin`, `czmac`, `czamd`) were the original maintainer's

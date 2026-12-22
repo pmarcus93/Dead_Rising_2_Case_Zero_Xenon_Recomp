@@ -71,10 +71,9 @@ nearest one that does. 60 on a 144 Hz screen becomes 48.
 
 ## Online and co-op
 
-These still run on wivi514's XenonLive service, and its launcher installs the original
-v1.1.3. To play this version online, see
-[Online play](https://github.com/pmarcus93/Dead_Rising_2_Case_Zero_Xenon_Recomp/blob/v1.2.0/README.md#online-play).
-Both players should run the same version. Co-op has not been tested in this release.
+There are no plans to implement online functionality in this project. For online co-op, use
+wivi514's original v1.1.3 through the
+[XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher).
 
 ## If something goes wrong
 

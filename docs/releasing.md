@@ -92,8 +92,8 @@ The four paths default to the original maintainer's folders. Two traps:
 
 - **ffmpeg must be the XMA-only build** (section 7 of that document, needs MSYS2). The script
   reads the DLL's own configure line and refuses a prebuilt one, even an LGPL one.
-- **libcurl is required**: curl-for-win's `libcurl-x64.dll` with its `COPYING.txt`. A build
-  configured without it has no online play.
+- **libcurl is required**: curl-for-win's `libcurl-x64.dll` with its `COPYING.txt`. The
+  inherited XenonLive code links it, and the packager stops without it.
 
 **Gate:** the script runs `--smoke` on the staged copy. Then unzip it on a machine or an
 account without the development tree and go through the first run.
@@ -142,6 +142,6 @@ Upload the regenerated `SHA256SUMS` with it (`--clobber`).
 - The speedrun block's address and layout (`speedrun-block.md`).
 - The bug-report folder and `capture.json`, which follow XenonLive's format.
 
-The XenonLive launcher finds games through a list compiled into it, which names the original
-repository and the archive name `CaseZeroRecomp`. It would need a change on its side to
-install this project. README, "Online play", has the way around.
+Online functionality is not planned here. The inherited XenonLive code is still compiled in,
+which is why the build needs its checkouts and libcurl, but it is not a feature of these
+releases. The XenonLive launcher installs the original project's v1.1.3, not this one.

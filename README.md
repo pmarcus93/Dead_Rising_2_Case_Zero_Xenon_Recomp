@@ -87,30 +87,12 @@ there, and you do not have to install the game again.
 
 ## Online play
 
-Co-op, friends and achievements run on
-[XenonLive](https://github.com/wivi514/XenonLive_Launcher), wivi514's service, and work only
-when its launcher starts the game. Started any other way, the game is offline. The launcher
-is for Windows and Linux.
+**There are no plans to implement online functionality in this project.** Case Zero Recomp
+Forward is about the single-player game.
 
-**The launcher installs the original v1.1.3**, not this project. To play this version online:
-
-1. Install the XenonLive launcher, sign in, and close it.
-2. Open `launcher.json` in a text editor. It is in `%APPDATA%\XenonLive` on Windows and
-   `~/.config/XenonLive` on Linux.
-3. Add this to the `titles` list, with your own folder. On Windows write each `\` twice.
-   ```json
-   {
-     "title_id": "58410a8d",
-     "name": "Case Zero Recomp Forward",
-     "exe": "C:\\Games\\CaseZeroRecompForward\\cz_runtime.exe",
-     "cwd": "C:\\Games\\CaseZeroRecompForward",
-     "env": { "CZ_XLIVE_ONLINE": "1", "CZ_XLIVE_COOP": "1" }
-   }
-   ```
-4. Start the launcher. The game is under **Builds from launcher.json**, with its own Play
-   button.
-
-Both players should run the same version. Co-op has not been tested since v1.1.3.
+Online co-op, friends and achievements belong to wivi514's original v1.1.3 and its
+[XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher), which installs that
+version. If you want to play online, use those.
 
 ## Controls
 
@@ -128,12 +110,6 @@ Both players should run the same version. Co-op has not been tested since v1.1.3
 
 - The **whole game**: Still Creek, combo weapons, cinematics, save/load —
   completable start to finish.
-- **Two-player online co-op** (v1.1.0), the mode the Xbox build carried in its
-  code and never showed: JOIN CO-OP GAME on the main menu, a friends list to
-  join from, and the host asked before anyone comes in — over
-  [XenonLive](https://github.com/wivi514/XenonLive_Launcher), through its
-  [launcher](https://github.com/wivi514/XenonLive_Launcher). Playable to the
-  ending together (v1.1.3), each player on his own motorcycle.
 - **Level cap raised to 50** (the original XBLA release stopped Chuck at
   level 5) with all fifteen skills unlockable — Case Zero as a full game,
   not a demo-sized one.

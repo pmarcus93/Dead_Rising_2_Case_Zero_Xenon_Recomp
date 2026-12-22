@@ -41,16 +41,12 @@ Steam Deck build since v1.0.2 has made):
 If this build works and the desktop one does not, please say so — it tells us which of
 the three mattered, and the fix goes into the next release for everyone.
 
-## Online and co-op on the Deck
+## Online and co-op
 
-The game goes online (gamertag, achievements, friends, two-player co-op) only when
-it is started by the [XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher),
-which is a separate program (not the small settings window this build removes).
-Started from Steam or a terminal as described below, it is the offline default
-profile: the full single-player game, nothing online. Saves are per profile, under
-`~/.local/share/Dead Rising 2 Case Zero/`. The launcher installs the
-original v1.1.3; the "Online play" section of this project's README on GitHub says how to
-start this version from it.
+There are no plans to implement online functionality in this project. Play it as the
+single-player game. For online co-op, use wivi514's original v1.1.3 through the
+[XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher). Saves are under
+`~/.local/share/Dead Rising 2 Case Zero/`.
 
 ## Requirements
 
