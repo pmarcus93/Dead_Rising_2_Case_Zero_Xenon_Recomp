@@ -18,7 +18,7 @@ launcher, 1280x720 for the panel). Neither includes SDL, Vulkan or guest memory.
 | turns input into presses | `Host_RunLauncher`'s event loop | `cpu/pc_options.cpp`, on the guest's pad poll |
 | the mouse | same loop | looked up on the window thread, queued to the guest side |
 | a pad's B | asks, then quits on a second B | closes |
-| Enter | PLAY, from any row | step the row, or apply a waiting resolution |
+| Enter | PLAY, from anywhere | step the row, or apply a waiting resolution; on the tabs, go to the first row |
 
 A press returns an `Outcome` (what changed, a resolution to apply, close, play) and the
 caller acts on it. Only the guest side changes a setting while the game runs.
@@ -33,6 +33,20 @@ What keeping two lists had cost, all of it found by reading them side by side:
   now runs as the largest standard one that does, and the file keeps what was saved.
 - The panel's thirteenth row (macOS) left it two rows from running off the canvas.
 - The footer said RT shadows had no effect whichever row was selected.
+
+## The tabs are part of the list
+
+The menu opens on the tabs. Left and right switch section there, down enters the rows, and up
+from the first row comes back. In the first version only Q and E (LB and RB) switched, shown
+as two bare letters beside the tabs, and the first feedback was that people would not
+understand them. The arrows skipped the tabs: up from the first row went to the last.
+
+`Cursor::row` is -1 on the tabs. The arrows beside them and the missing row highlight say so;
+the open section keeps its gold box either way. Q and E still work and are named in the hints
+at the bottom, LB and RB beside the tabs.
+
+Left and right at the end of a row's range do not go on to the next section: holding right on
+FIELD OF VIEW would then leave it.
 
 ## What each row says about itself
 
@@ -55,10 +69,11 @@ down together with left or right only moves.
 ## Checking it without a window
 
 `settings_menu_test` drives every row and lays out every tab, in four languages, for keys
-and for a pad, in both frames: 2,496 pictures, each checked for text or boxes past their
+and for a pad, in both frames: 2,880 pictures, each checked for text or boxes past their
 edge and for characters the 5x7 font does not have. `--dump DIR` writes them as PPM files.
 It was run against four deliberate faults (a longer label, a wrong brightness step, a slower
-repeat, a click area moved 37 pixels) and each failed the prediction that covers it.
+repeat, a click area moved 37 pixels) and each failed the prediction that covers it; so did
+three in the tabs (up skipping them, a switch that drops to the rows, a held key turning on).
 
 For another port: a menu drawn as rectangles from plain data can be checked in every
 language in seconds, and the faults it finds are the ones nobody sees on their own screen.

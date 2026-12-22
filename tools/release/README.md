@@ -33,8 +33,9 @@ console); none block progress.
    **launcher** opens. Press Enter on **INSTALL THE GAME** to browse for your XBLA package
    file, or drag it (or a folder it is in) onto the window. Putting it in `assets/package/`
    by hand works too.
-2. Pick your settings and press PLAY. Q and E (LB and RB on a controller) change tabs, R
-   (Y) puts a row back to its default, and the mouse works too.
+2. Pick your settings and press PLAY. The arrow keys (or D-pad) reach everything: left and
+   right on the tabs switch section, down goes to its settings. Q and E (LB and RB) switch
+   section from anywhere, R (Y) puts a row back to its default, and the mouse works too.
 3. The first run sets everything up, once, with progress shown as it goes:
    * unpacks the package (825 MB in, ~832 MB out),
    * prepares the game's shaders from its own disc data (1,367 of them, ~10 s),

@@ -439,7 +439,7 @@ const char* RowName(Row r)
     static constexpr const char* kNames[] = {
         "resolution", "display mode", "vsync", "frame cap", "field of view", "metalfx",
         "shadows", "shadow bias", "msaa", "brightness", "zombie detail", "world detail",
-        "mouse sensitivity", "subtitles", "skip intro logos", "none"
+        "mouse sensitivity", "subtitles", "skip intro logos", "the tabs"
     };
     static_assert(sizeof(kNames) / sizeof(kNames[0]) == size_t(Row::Count) + 1);
     return kNames[size_t(r)];
@@ -476,6 +476,13 @@ Row Selected(const Machine& m, const Cursor& c)
 View Look(Row r, const Machine& m, const Cursor& c)
 {
     View v;
+    if (r == Row::Count)         // on the tabs: what this one holds
+    {
+        v.help = UiText(c.tab == Tab::Display ? UiStr::HelpTabDisplay
+                        : c.tab == Tab::Graphics ? UiStr::HelpTabGraphics
+                                                 : UiStr::HelpTabGame);
+        return v;
+    }
     v.label = UiText(LabelOf(r));
     v.help = UiText(HelpOf(r));
 
@@ -568,6 +575,11 @@ Outcome Press(uint32_t button, const Machine& m, Cursor& c)
     const Row r = Selected(m, c);
     const int rows = int(Rows(c.tab, m).size());
     const int tabs = int(Tab::Count);
+    const bool onTabs = r == Row::Count;
+    auto turn = [&](int by) {    // the next tab: its first row, unless on the tabs already
+        c.tab = Tab((int(c.tab) + by + tabs) % tabs);
+        c.row = onTabs ? Cursor::kOnTabs : 0;
+    };
     auto changed = [&](bool did) { if (did) out.changed = r; };
     auto apply = [&] {
         if (!c.pendingW || !Settings_ValidInternalRes(c.pendingW, c.pendingH))
@@ -583,16 +595,25 @@ Outcome Press(uint32_t button, const Machine& m, Cursor& c)
     c.quitAsked = false;
     switch (button)
     {
-        case kUp:    c.row = (c.row + rows - 1) % rows; break;
-        case kDown:  c.row = (c.row + 1) % rows; break;
-        case kLeft:  changed(Step(r, -1, m, c)); break;
-        case kRight: changed(Step(r, 1, m, c)); break;
-        case kLB:
-        case kRB:
-            c.tab = Tab((int(c.tab) + (button == kRB ? 1 : tabs - 1)) % tabs);
-            c.row = 0;
+        // A ring of the tabs (-1) and the rows (0 on), so one more than there are rows.
+        case kUp:    c.row = (c.row + 1 + rows) % (rows + 1) - 1; break;
+        case kDown:  c.row = (c.row + 2) % (rows + 1) - 1; break;
+        case kLeft:
+        case kRight:
+        {
+            const int by = button == kRight ? 1 : -1;
+            if (onTabs)
+                turn(by);
+            else
+                changed(Step(r, by, m, c));
             break;
-        case kY: changed(Reset(r, m, c)); break;
+        }
+        case kLB: turn(-1); break;
+        case kRB: turn(1); break;
+        case kY:
+            if (!onTabs)
+                changed(Reset(r, m, c));
+            break;
         case kX: apply(); break;
         case kB:
             // A pad's buttons are told apart by position. On one with Nintendo's lettering
@@ -610,6 +631,8 @@ Outcome Press(uint32_t button, const Machine& m, Cursor& c)
             // player tried first, and otherwise steps the row forward as it did.
             if (!m.inGame)
                 out.primary = true;
+            else if (onTabs)
+                c.row = 0;
             else if (!(r == Row::Resolution && apply()))
                 changed(Step(r, 1, m, c));
             break;
@@ -664,7 +687,7 @@ Outcome Point(const Action& a, bool click, const Machine& m, Cursor& c)
     if (click && a.tab >= 0)
     {
         c.tab = Tab(a.tab);
-        c.row = 0;
+        c.row = Cursor::kOnTabs;
         return {};
     }
     if (a.row >= 0 && a.row < int(Rows(c.tab, m).size()))

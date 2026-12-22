@@ -50,6 +50,10 @@ enum class UiStr
     HelpMouseSensitivity,
     HelpSubtitles,
     HelpSkipIntroLogos,
+    // what each tab holds, shown while the player is on the tabs
+    HelpTabDisplay,
+    HelpTabGraphics,
+    HelpTabGame,
     // the second help line; %s is a value or a variable's name
     DefaultIs,
     NowRunning,
@@ -84,6 +88,7 @@ enum class UiStr
     KeyArrows,
     KeyDpad,
     DoChange,
+    DoSection,
     DoApply,
     DoReset,
     DoClose,

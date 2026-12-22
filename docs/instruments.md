@@ -4385,7 +4385,8 @@ CZ_LAUNCHER_PAD_TEST=IN,IN,...  **the launcher's positive control (part 108; the
                                                               720x530 pixels
                      DROP:path                                a dropped file or folder
                    Each is followed by a `[padtest]   BOX tab T row N name = VALUE` line
-                   when that changed; BOX is PLAY, INSTALL or PROBLEM. It exists because the
+                   when that changed; BOX is PLAY, INSTALL or PROBLEM, and row -1 is the
+                   tabs, where the menu opens. It exists because the
                    machine that most needs pad support (a Steam Deck in Game Mode) is the one
                    machine this project does not own, and a menu nobody can press a button on
                    is a menu nobody can prove works. It drives the SAME event cases a

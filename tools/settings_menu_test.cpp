@@ -249,7 +249,7 @@ static void Values()
     Settings_Save();
     const std::string once = ReadAll(g_file);
     for (int t = 0; t < 3; ++t)
-        for (int i = 0; i < 6; ++i)
+        for (int i = Cursor::kOnTabs; i < 6; ++i)
         {
             Cursor k;
             k.tab = Tab(t);
@@ -340,6 +340,63 @@ static void Holding()
     Check(keys.Update(kRight, 2100, true) == kRight, "until it is released and pressed again");
 }
 
+// The tabs are a stop in the list, so nobody has to know about Q and E.
+static void Tabs()
+{
+    std::printf("Tabs\n");
+    Load("");
+    const std::string file = ReadAll(g_file);
+    for (const bool inGame : { false, true })
+    {
+        const std::string who = inGame ? "panel: " : "launcher: ";
+        const Machine m = Screen(1920, 1080, inGame);
+        Cursor c;
+        auto at = [&](Tab t, int row) { return c.tab == t && c.row == row; };
+        auto press = [&](std::initializer_list<uint32_t> keys) {
+            for (const uint32_t k : keys)
+                Press(k, m, c);
+        };
+        const int last = int(Rows(Tab::Display, m).size()) - 1;
+        Check(at(Tab::Display, -1), who + "it opens on the tabs");
+        press({ kRight });
+        const bool one = at(Tab::Graphics, -1);
+        press({ kRight, kRight });
+        const bool round = at(Tab::Display, -1);
+        press({ kLeft });
+        Check(one && round && at(Tab::Game, -1), who + "left and right walk the tabs, and round");
+        press({ kRight, kDown });
+        const bool down = at(Tab::Display, 0);
+        press({ kUp });
+        Check(down && at(Tab::Display, -1), who + "down enters the rows, up from the first leaves");
+        press({ kUp });
+        const bool up = at(Tab::Display, last);
+        press({ kDown });
+        Check(up && at(Tab::Display, -1), who + "and the last row is next to the tabs too");
+        press({ kRB });
+        const bool stays = at(Tab::Graphics, -1);
+        press({ kDown, kDown, kLB });
+        Check(stays && at(Tab::Display, 0), who + "Q and E still work, from the tabs and from a row");
+        press({ kUp });
+        Check(Press(kY, m, c).changed == Row::Count, who + "reset on the tabs changes nothing");
+        const Outcome o = Press(kA, m, c);
+        Check(inGame ? at(Tab::Display, 0) && !o.primary : at(Tab::Display, -1) && o.primary,
+              who + (inGame ? "Enter on the tabs goes to the first row" : "Enter on the tabs plays"));
+
+        c = {};
+        Repeater keys(50);
+        for (int t = 1000; t < 3000; t += 5)
+            if (const uint32_t b = keys.Update(kRight, uint64_t(t), Repeats(Selected(m, c), m)))
+                Press(b, m, c);
+        Check(at(Tab::Graphics, -1), who + "holding right turns one tab");
+        c = At(Row::FieldOfView, m);
+        for (int i = 0; i < 60; ++i)
+            Press(kRight, m, c);
+        Check(Selected(m, c) == Row::FieldOfView, who + "right at the end of a row stays on it");
+        Load("");
+    }
+    Check(ReadAll(g_file) == file, "none of it is saved");
+}
+
 static void Mouse()
 {
     std::printf("Mouse\n");
@@ -367,7 +424,7 @@ static void Mouse()
         Point(a, false, m, c);
         Check(c.tab == Tab::Display, who + "hovering a tab does not switch it");
         Point(a, true, m, c);
-        Check(c.tab == Tab::Graphics, who + "clicking it does");
+        Check(c.tab == Tab::Graphics && c.row == Cursor::kOnTabs, who + "clicking it does");
         a = find(draw(), [](const Action& x) { return x.row == 3 && !x.button; });
         Point(a, false, m, c);
         Check(Selected(m, c) == Row::Brightness, who + "hovering a row selects it");
@@ -464,7 +521,7 @@ static void Layout(const char* dump)
                                            "CZ_VK_SHADOW_TIER", "CZ_LANGUAGE", "CZ_VK_METALFX" })
                         Env(n, "1");
                 for (int t = 0; t < int(Tab::Count); ++t)
-                    for (int i = 0; i < int(Rows(Tab(t), m).size()); ++i)
+                    for (int i = Cursor::kOnTabs; i < int(Rows(Tab(t), m).size()); ++i)
                     {
                         Cursor c;
                         c.tab = Tab(t);
@@ -476,13 +533,13 @@ static void Layout(const char* dump)
                         }
                         c.quitAsked = (variant & 8) && !inGame && m.padPrompts;
                         const std::string name = std::string(inGame ? "panel" : "launcher") +
-                            "_" + lang.name + "_tab" + std::to_string(t) + "_row" +
-                            std::to_string(i) + "_v" + std::to_string(variant) +
+                            "_" + lang.name + "_tab" + std::to_string(t) +
+                            (i < 0 ? "_top" : "_row" + std::to_string(i)) + "_v" + std::to_string(variant) +
                             (file.empty() ? "" : "_wide");
                         if (inGame)
-                            look(DrawPanel(m, c, 1280, 720), 1280, 720, name, i == 0);
+                            look(DrawPanel(m, c, 1280, 720), 1280, 720, name, i <= 0);
                         else
-                            look(DrawLauncher(m, c, {}), kLauncherW, kLauncherH, name, i == 0);
+                            look(DrawLauncher(m, c, {}), kLauncherW, kLauncherH, name, i <= 0);
                     }
                 for (const char* n : { "CZ_VK_LUM_SCALE_FILE", "CZ_VK_SWAPCHAIN_FIFO",
                                        "CZ_VK_SHADOW_TIER", "CZ_LANGUAGE", "CZ_VK_METALFX" })
@@ -526,6 +583,7 @@ int main(int argc, char** argv)
     Pins();
     NextLaunch();
     Holding();
+    Tabs();
     Mouse();
     Layout(dump);
     std::error_code ec;

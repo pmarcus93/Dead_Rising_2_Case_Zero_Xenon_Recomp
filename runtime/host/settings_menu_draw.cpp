@@ -88,21 +88,30 @@ const char* KeyName(uint32_t button, const Machine& m)
         case kA:  return m.padPrompts ? "A" : UiText(UiStr::KeyEnter);
         case kB:  return m.padPrompts ? "B" : UiText(UiStr::KeyEsc);
         case kY:  return m.padPrompts ? "Y" : "R";
-        case kLB: return m.padPrompts ? "LB" : "Q";
-        case kRB: return m.padPrompts ? "RB" : "E";
+        case kRB: return "Q/E";   // in the hints for keys only: a pad's LB and RB stand by the tabs
         default:  return UiText(m.padPrompts ? UiStr::KeyDpad : UiStr::KeyArrows);
     }
 }
 
-// Q [DISPLAY] GRAPHICS GAME E. The two keys stand beside what they move.
+// < [DISPLAY] GRAPHICS GAME >. The arrows are there while the player is on the tabs, as
+// they are on a row; their place is kept, so the tabs stand still. A pad's LB and RB are
+// always named here, where a console menu has them.
 void DrawTabs(Painter& d, int x, int y, int right, const Machine& m, const Cursor& c)
 {
     static constexpr UiStr kNames[] = { UiStr::TabDisplay, UiStr::TabGraphics,
                                         UiStr::TabGame };
-    const std::string prev = KeyName(kLB, m), next = KeyName(kRB, m);
-    d.Text(x, y, prev, 2, kDim, right);
-    d.Click(x - 6, y - 7, int(prev.size()) * kChar + 10, 28, { .button = kLB });
-    x += int(prev.size()) * kChar + 16;
+    const bool here = c.row == Cursor::kOnTabs;
+    auto key = [&](const char* s, int at, Color color, uint32_t button) {
+        const int w = Painter::Width(s, 2);
+        d.Text(at, y, s, 2, color, right);
+        d.Click(at - 6, y - 7, w + 12, 28, { .button = button });
+        return at + w;
+    };
+    if (m.padPrompts)
+        x = key("LB", x, kDim, kLB) + 14;
+    if (here)
+        key("<", x, kSelectedValue, kLB);
+    x += kChar + 14;
     for (int i = 0; i < int(Tab::Count); ++i)
     {
         const std::string name = UiText(kNames[i]);
@@ -114,8 +123,11 @@ void DrawTabs(Painter& d, int x, int y, int right, const Machine& m, const Curso
         d.Click(x - 8, y - 7, w + 14, 28, { .tab = i });
         x += w + 28;
     }
-    d.Text(x - 4, y, next, 2, kDim, right);
-    d.Click(x - 10, y - 7, int(next.size()) * kChar + 10, 28, { .button = kRB });
+    x -= 6;
+    if (here)
+        key(">", x, kSelectedValue, kRB);
+    if (m.padPrompts)
+        key("RB", x + kChar + 12, kDim, kRB);
 }
 
 void DrawRows(Painter& d, int x, int y, int w, int pitch, const Machine& m, const Cursor& c)
@@ -183,10 +195,14 @@ void DrawFooter(Painter& d, int x, int y, int w, int hintGap, const Machine& m,
         prompts.push_back({ kA, nullptr });   // named by the big box
     else if (waiting)
         prompts.push_back({ kA, UiText(UiStr::DoApply) });
+    if (r == Row::Count)
+        prompts.push_back({ 0, UiText(UiStr::DoSection) });
     if (!waiting && (v.canLeft || v.canRight))
         prompts.push_back({ 0, UiText(UiStr::DoChange) });
     if (v.canLeft || v.canRight)
         prompts.push_back({ kY, UiText(UiStr::DoReset) });
+    if (r != Row::Count && !m.padPrompts)
+        prompts.push_back({ kRB, UiText(UiStr::DoSection) });
     prompts.push_back({ kB, UiText(m.inGame ? UiStr::DoClose : UiStr::DoQuit) });
     int px = x;
     const int py = y + 34 + 20 + hintGap;
@@ -212,7 +228,7 @@ Picture DrawPanel(const Machine& m, const Cursor& c, int canvasW, int canvasH)
     for (int t = 0; t < int(Tab::Count); ++t)
         rows = std::max(rows, Rows(Tab(t), m).size());
     Picture p;
-    p.w = 640;
+    p.w = 720;               // the hints in Spanish need it, and the launcher is as wide
     p.h = 96 + int(rows) * 40 + 98;
     p.x = (canvasW - p.w) / 2;
     p.y = std::max(8, (canvasH - p.h) / 2 - 30);
@@ -224,8 +240,8 @@ Picture DrawPanel(const Machine& m, const Cursor& c, int canvasW, int canvasH)
     const int right = p.x + p.w - 20;
     d.Text(p.x + 20, p.y + 16, UiText(UiStr::PcSettings), 3, kCream, right);
     DrawTabs(d, p.x + 20, p.y + 56, right, m, c);
-    DrawRows(d, p.x + 28, p.y + 96, 584, 40, m, c);
-    DrawFooter(d, p.x + 28, p.y + 96 + int(rows) * 40, 584, 12, m, c);
+    DrawRows(d, p.x + 28, p.y + 96, p.w - 56, 40, m, c);
+    DrawFooter(d, p.x + 28, p.y + 96 + int(rows) * 40, p.w - 56, 12, m, c);
     return p;
 }
 

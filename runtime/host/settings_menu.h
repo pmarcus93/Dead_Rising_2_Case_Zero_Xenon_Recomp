@@ -49,7 +49,7 @@ enum class Row : int
     Resolution, DisplayMode, VSync, FrameCap, FieldOfView, MetalFx,
     Shadows, ShadowBias, Msaa, Brightness, ZombieDetail, WorldDetail,
     MouseSensitivity, Subtitles, SkipIntroLogos,
-    Count   // also "no row"
+    Count   // also "no row": the player is on the tabs
 };
 
 // What the menu has to know about the machine it is on. Filled by the front end.
@@ -66,11 +66,15 @@ struct Machine
     bool rayTracing = false;     // offer the RT shadow values (parked, normally false)
 };
 
-// Where the player is. `pending` is a resolution stepped to in game and not applied yet.
+// Where the player is. The tabs are one more stop in the list, above the first row, so
+// the arrows alone reach every setting; the menu opens there, because that is where a
+// player sees that there are sections. `pending` is a resolution stepped to in game and
+// not applied yet.
 struct Cursor
 {
     Tab tab = Tab::Display;
-    int row = 0;                 // index into Rows(tab)
+    int row = kOnTabs;           // index into Rows(tab)
+    static constexpr int kOnTabs = -1;
     uint32_t pendingW = 0, pendingH = 0;
     bool quitAsked = false;      // the launcher: a pad's B was pressed once
 };
@@ -191,6 +195,6 @@ struct PanelInput
 };
 void QueuePanelInput(const PanelInput& in);
 std::vector<PanelInput> TakePanelInput();
-// Opening or closing the panel: back to the first row, nothing pending, queue emptied.
+// Opening or closing the panel: back to the tabs, nothing pending, queue emptied.
 void ResetPanel();
 } // namespace SettingsMenu
