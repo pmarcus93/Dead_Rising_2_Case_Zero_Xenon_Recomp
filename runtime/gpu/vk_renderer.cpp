@@ -17538,6 +17538,7 @@ bool CreateSwapchain(uint32_t wantW, uint32_t wantH);
 // reporting a gap that was not a frame.
 void PresentWait_Thread()
 {
+    ThreadBudget_NameSelf("cz-presentwait");
     auto& P = R->pw;
     std::chrono::steady_clock::time_point last{};
     bool haveLast = false;

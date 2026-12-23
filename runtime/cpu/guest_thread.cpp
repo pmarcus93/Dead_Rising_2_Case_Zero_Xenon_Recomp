@@ -281,6 +281,7 @@ void GuestThread::PinHostByName(const char* name)
             return;
         h = it->second;
     }
+    ThreadBudget_DescribeThread(h, name);
     ThreadBudget_PinNamedThread(name, h);
 }
 
