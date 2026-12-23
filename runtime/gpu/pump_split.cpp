@@ -89,23 +89,26 @@ uint32_t* g_log = nullptr;
 uint8_t* g_base = nullptr;
 void (*g_deliver)() = nullptr;
 
-uint64_t g_head = 0;                       // W-private write position
+// Each group below has ONE writing thread and starts its own pair of cache lines, so a
+// thread's private bookkeeping never shares a line with a word the other one polls.
+alignas(128) uint64_t g_head = 0;           // W-private write position
+uint64_t g_tailSeen = 0;                   // W-private: the last g_tail it loaded
 // The trailing register run, if the last record is one and it is unpublished: a run
 // contiguous with it is appended to it rather than started as a new record. The guest
 // writes its constants in many adjacent runs (part 109's census: 64.6% of runs are 1-7
 // dwords), and every record costs D a dependent header load.
 uint64_t g_lastRunHdr = ~0ull;
 uint32_t g_lastRunEnd = 0;                 // index just past the trailing run
-std::atomic<uint64_t> g_pub{ 0 };          // W -> D: records complete up to here
-std::atomic<uint64_t> g_tail{ 0 };         // D -> W: consumed up to here
-uint64_t g_tailLocal = 0;                  // D-private
+alignas(128) std::atomic<uint64_t> g_pub{ 0 };          // W -> D: records complete up to here
+alignas(128) std::atomic<uint64_t> g_tail{ 0 };         // D -> W: consumed up to here
+alignas(128) uint64_t g_tailLocal = 0;      // D-private
 
 // The interrupt hand-off (design point 2).
-std::atomic<uint64_t> g_irqRequested{ 0 };
+alignas(128) std::atomic<uint64_t> g_irqRequested{ 0 };
 std::atomic<uint64_t> g_irqDelivered{ 0 };
 
 // D's park when the stream is empty (menus, loads, a guest waiting on us).
-std::mutex g_parkMx;
+alignas(128) std::mutex g_parkMx;
 std::condition_variable g_parkCv;
 std::atomic<bool> g_dSleeping{ false };
 // W's nap between ticks, made interruptible so an interrupt request from D does not
@@ -237,8 +240,12 @@ inline uint32_t* Reserve(uint64_t need)
     const uint64_t pad = (off + need > kLogDwords) ? (kLogDwords - off) : 0;
     for (;;)
     {
-        const uint64_t tail = g_tail.load(std::memory_order_acquire);
-        if (g_head + pad + need - tail <= kLogDwords)
+        // The last tail seen is only ever too OLD, which understates the free space: load
+        // the shared word again only when it says the ring is full.
+        if (g_head + pad + need - g_tailSeen <= kLogDwords)
+            break;
+        g_tailSeen = g_tail.load(std::memory_order_acquire);
+        if (g_head + pad + need - g_tailSeen <= kLogDwords)
             break;
         ++g_stats.wSpaceWaits;
         ServiceInterrupts();
@@ -657,8 +664,10 @@ void LogRun(uint32_t index, uint32_t count, const uint32_t* src)
         {
             for (;;)
             {
-                const uint64_t tail = g_tail.load(std::memory_order_acquire);
-                if (g_head + count - tail <= kLogDwords)
+                if (g_head + count - g_tailSeen <= kLogDwords)
+                    break;
+                g_tailSeen = g_tail.load(std::memory_order_acquire);
+                if (g_head + count - g_tailSeen <= kLogDwords)
                     break;
                 ++g_stats.wSpaceWaits;
                 ServiceInterrupts();
