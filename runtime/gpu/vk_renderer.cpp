@@ -1636,6 +1636,10 @@ uint64_t g_guardProvenEntries = 0;
 // to be. So the change RATE within the proven set is the whole decision, and it has
 // never been measured.
 uint64_t g_guardProvenObs = 0, g_guardProvenChanged = 0;
+// CZ_VK_VERIFY_STALE's own counts; [1] is an exact check that a worker ran a frame early.
+const bool g_verifyStale = getenv("CZ_VK_VERIFY_STALE") != nullptr;
+uint64_t g_staleChecked = 0, g_staleServed[2] = {}, g_stalePrinted = 0;
+uint32_t g_staleWorst = 0;
 
 // The folding itself, at a CALLER-CHOSEN bound: exact up to `bound`, and above it eight
 // blocks of `bound/8` spread over the whole buffer — the first starting exactly at 0 and
@@ -5820,6 +5824,8 @@ struct Renderer
         uint64_t sampledGuard = 0;
         uint32_t sampledAgreed = 0;   // consecutive changes the sampled guard also saw
         bool needsExact = false;      // the sampled guard has been caught missing one
+        uint64_t liveGuard = 0;       // CZ_VK_VERIFY_STALE only: exact hash at the copy
+        uint32_t staleRun = 0;        // ...and for how many frames in a row it has been wrong
         // WHERE NEXT FRAME'S PRE-HASHED GUARD WILL BE (part 53 item 1.1). Written by the
         // pump when it guards this entry, so the next frame's lookup — which already does
         // `persistCache.find(key)` — costs nothing extra to find its answer. `preFrame`
@@ -19242,6 +19248,31 @@ StreamLoc UploadStream(uint8_t* base, uint32_t va, uint64_t bytes, uint32_t endi
                 // from some earlier frame. Nothing is copied.
                 ++R->persistStats.hits;
                 R->persistStats.hitBytes += bytes;
+                // CZ_VK_VERIFY_STALE=1: is the copy about to be drawn still what the guest
+                // has? The question behind every guard policy, asked of the bytes and not of
+                // the policy. It hashes everything, so never time a run with it on.
+                if (g_verifyStale)
+                {
+                    ++g_staleChecked;
+                    if (StreamGuardHash(src, size_t(bytes), nullptr, true) == e.liveGuard)
+                        e.staleRun = 0;
+                    else
+                    {
+                        ++g_staleServed[exactHere ? 1 : 0];
+                        ++e.staleRun;
+                        g_staleWorst = std::max(g_staleWorst, e.staleRun);
+                        if (e.staleRun == 2 && ++g_stalePrinted <= 60)
+                            fprintf(stderr, "[stale] frame %llu: %08X, %llu bytes, endian %u, drawn from an "
+                                    "old copy for a second frame (%s, probes %u, needsExact %d)\n",
+                                    (unsigned long long)R->frame, va, (unsigned long long)bytes, endian,
+                                    exactHere ? "exact check" : "sampled check", e.probes, int(e.needsExact));
+                    }
+                    if ((g_staleChecked & 0xFFFFF) == 0)
+                        fprintf(stderr, "[stale] %llu reuses checked: %llu old under a sampled check, %llu "
+                                "under an exact one, longest %u frames in a row\n",
+                                (unsigned long long)g_staleChecked, (unsigned long long)g_staleServed[0],
+                                (unsigned long long)g_staleServed[1], g_staleWorst);
+                }
                 copied = false;
                 loc = PersistHitLoc(e);
             }
@@ -19273,6 +19304,12 @@ StreamLoc UploadStream(uint8_t* base, uint32_t va, uint64_t bytes, uint32_t endi
                 // guard is the one being used, which is exactly when `sampled` was taken.
                 if (exactHere && !g_guardExact)
                 {
+                    // KNOWN TO FIRE FALSELY, AND LEFT SO (2026-12-23). For a stream above the
+                    // bound the fill stores a sampled hash and the first probe compares an
+                    // exact one with it, so unchanged bytes land here and latch. Comparing
+                    // like with like cut the hashing from 77 to 27 MB a frame and put spikes
+                    // on screen: the false latch is what covers the shared buffers the title
+                    // rewrites in part. docs/perf-more-cores.md; CZ_VK_VERIFY_STALE=1 counts.
                     if (e.sampledGuard != 0 && sampled == e.sampledGuard)
                     {
                         // The bytes changed and the sampled guard did NOT notice. This is
@@ -19307,6 +19344,11 @@ StreamLoc UploadStream(uint8_t* base, uint32_t va, uint64_t bytes, uint32_t endi
                         CopySwapped(R->persist.mapped + e.at, src, size_t(bytes), endian);
                     }
                     e.guard = guard;
+                    if (g_verifyStale)
+                    {
+                        e.liveGuard = StreamGuardHash(src, size_t(bytes), nullptr, true);
+                        e.staleRun = 0;
+                    }
                     ++R->persistStats.stale;
                     R->persistStats.staleBytes += bytes;
                     MirrorMark(e, e.at, bytes);
@@ -19333,6 +19375,8 @@ StreamLoc UploadStream(uint8_t* base, uint32_t va, uint64_t bytes, uint32_t endi
                 Renderer::PersistEntry e;
                 e.at = at;
                 e.guard = guard;
+                if (g_verifyStale)
+                    e.liveGuard = StreamGuardHash(src, size_t(bytes), nullptr, true);
                 e.lastFrame = R->frame;
                 e.bytes = uint32_t(bytes);
                 e.preSlot = slot;
