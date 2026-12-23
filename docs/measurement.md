@@ -344,7 +344,13 @@ It records the power source, the power mode and the load average, and warns on b
 low-power mode, on a busy machine, or when frames over 100 ms distort the mean. The real
 mouse and keyboard are ignored during a run. It refuses to report rather than report a false null: a
 `tile-once` run whose arms did not issue different draw counts is an error, and a soak that
-missed the crowd is marked INVALID and dropped by `compare`. `CZ_*` variables left in the
+missed the crowd is marked INVALID and dropped by `compare`. So is an uncapped run whose frame
+rate sat within 0.6% of 60, 120 or the display's rate for 10% of the soak, in streaks of 3 s or
+more. The cause is macOS throttling a covered window (M4 Pro, macOS 27, 2026-12-23): within one run, an opaque
+window over the whole game took it from about 157 to 120.0 fps in 2 s, and removing it gave
+about 153 back at once. While covered, `-[CAMetalLayer nextDrawable]` sits in a `usleep`, which no
+free run sampled had. It happens on a 120 Hz and a 75 Hz display alike. Keep the game's window
+uncovered during a run. `CZ_*` variables left in the
 shell reach the game, so they are printed and recorded with `--env`'s.
 
 ## Reading a performance A/B on the autonomous route (part 75's corrections)

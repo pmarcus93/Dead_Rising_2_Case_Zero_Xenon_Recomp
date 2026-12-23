@@ -102,6 +102,7 @@ OVERRIDES = {"vsync": "0", "fps_cap": "0", "display_mode": "0", "skip_intro_logo
 EDGE = 12        # frames dropped at each end of an alternating block
 SETTLE_S = 3     # seconds of the soak skipped after the last camera move
 MIN_DRAWS = 7000
+PINNED_SHARE = 0.1   # of the soak's seconds; free runs measured 0
 HITCH_MS = 100   # a frame this long moves a block's mean by itself, so it is reported
 
 
@@ -356,6 +357,37 @@ def score(rows):
             "draws": statistics.median(r["draws"] for r in rows)}
 
 
+def pinned_share(rows, soak_s, refresh_hz):
+    """(rate, share of the soak's seconds stuck on it) for the worst of 60, 120 and the
+    display's own rate. An uncapped run that sits on one of those is timing the presentation
+    path, not the game: on an M4 Pro some runs hold 119.5-120.5 fps for the whole soak, on a
+    75 Hz display too, while the GPU needs 6.2 of the 8.3 ms and a sister run does 186 fps.
+    The cause there is macOS throttling a window that another one covers (docs/measurement.md).
+    A second counts only within 0.6% of the rate and in a streak of 3: a crowd that happens to
+    run at 111-128 fps crosses 120 often and never stays."""
+    rates, t, n, total = [], 0.0, 0, 0.0
+    for r in reversed(rows):                 # back from the end, where the soak is
+        t += r["wall"]
+        n += 1
+        if t >= 1000:
+            rates.append(n * 1000 / t)
+            total += t
+            t, n = 0.0, 0
+        if total >= max(5.0, soak_s - SETTLE_S) * 1000:
+            break
+    worst = (0.0, 0.0)
+    for hz in sorted({60.0, 120.0, refresh_hz or 60.0}):
+        stuck = streak = 0
+        for x in rates + [0.0]:
+            if abs(x / hz - 1) <= 0.006:
+                streak += 1
+            else:
+                stuck += streak if streak >= 3 else 0
+                streak = 0
+        worst = max(worst, (hz, stuck / max(1, len(rates))), key=lambda v: v[1])
+    return worst
+
+
 FIELDS = [("mean", "frame, mean"), ("median", "frame, median"), ("p99", "frame, p99"),
           ("walk", "packet walk"), ("gpu", "GPU"), ("fence", "wait for GPU")]
 
@@ -470,6 +502,20 @@ def analyze_run(run_dir):
         lines.append(f"   soak: {r['frames']} frames, median {r['draws']:.0f} draws, "
                      f"{r['fps']:.1f} fps")
         lines.append("   ms: " + ", ".join(f"{name} {r[key]:.2f}" for key, name in FIELDS))
+    # A cap or VSync asked for with --set or --env is meant to hold a rate, so only an uncapped
+    # run is checked. The file is the one the run used.
+    used = (run_dir / "settings.txt").read_text(errors="replace")
+    asked = {"CZ_FPS_CAP", "CZ_VK_SWAPCHAIN_FIFO"} & set(meta["env"])
+    if (not asked and re.search(r"^vsync=0\s*$", used, re.M)
+            and re.search(r"^fps_cap=0\s*$", used, re.M)):
+        hz = re.findall(r"\[pace\] display refresh .*?\(([\d.]+) Hz\)", log_text)
+        rate, share = pinned_share(rows, meta["soak_s"], float(hz[-1]) if hz else 0)
+        r["pinned_hz"], r["pinned_share"] = rate, share
+        if share >= PINNED_SHARE:
+            warnings.append(f"INVALID: the frame rate was held at {rate:.0f} fps for "
+                            f"{share:.0%} of the soak though nothing asked for a cap. macOS "
+                            f"does this to a covered window: keep the game's window in view")
+            r["invalid"] = True
     lines += [f"   WARNING {w}" for w in warnings]
     s["warnings"] = warnings
     (run_dir / "summary.json").write_text(json.dumps(s, indent=2))
