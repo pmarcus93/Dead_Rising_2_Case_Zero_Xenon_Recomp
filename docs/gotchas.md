@@ -6491,6 +6491,8 @@ From phase C part 18 (the frame rate — and none of it was work):
     register is a struct field in memory that no optimisation level changes. Price a
     codegen arm by what the emitter lets the compiler see, not by what the flag promises;
     one clean build and three runs a side settles it in an hour. (part 116)
+    *Asked again 2026-12-23, after the register locals moved most guest registers out of that
+    struct: PGO on Windows gave the Main Thread 1%. Still true (`perf-more-cores.md`).*
 
 564. **The title's own profiler markers name every subtree of a flat profile.** Two
     thousand `sub_XXXXXXXX` at under 5% each became "half simulation, half render
@@ -7377,3 +7379,12 @@ From phase C part 18 (the frame rate — and none of it was work):
     to name it. Read `minos` off every Mach-O and compare it with the plist, build the static
     libraries for the same target too, and treat the linker's "built for newer" as an error.
     (Case Zero, 2026-12-22, `tools/release_build_macos.sh`.)
+
+648. **WHEN TWO THREADS ARE LEVEL, A REAL SAVING ON ONE OF THEM MEASURES AS ZERO.** Two changes
+    took 1.7 ms off the frame through the renderer thread; later ones aimed at the same
+    thread all read zero. The guest Main Thread had become equally long. Read every thread's
+    busy time against the frame before calling a change worthless, and again after each win.
+    A second trap in the same session: a change read -0.33 +/-0.14 ms with 23 of 32 blocks in
+    its favour, and -0.08 +/-0.08 on the repeat. When several switches are tried at once, one
+    of them will look good by luck, so repeat the winner before keeping it. (Case Zero,
+    2026-12-23, `docs/perf-more-cores.md`.)

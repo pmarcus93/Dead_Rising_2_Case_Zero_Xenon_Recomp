@@ -5588,3 +5588,18 @@ cap ... SNAPPED to ...`; the exact refresh is announced as `[refresh] display re
 Read pacing at a cap set in the SETTINGS FILE, not `CZ_FPS_CAP`: the env path's
 whole-millisecond vblank makes `CZ_FPS_CAP=60` a 16 ms (62.5 fps) cap, which is 4.2% off
 two 120 Hz refreshes and so a fractional cadence, not a whole one.
+
+## Many-core pass (2026-12-23, `perf-more-cores.md`)
+
+```
+CZ_AB=CZ_FOO,CZ_BAR,NULL:50   alternate switches inside one run (`cpu/ab_arm.h`): FOO on for 50
+                           frames, all off for 50, BAR, off, NULL, off, and round again. Only
+                           for switches read through `ab::Arm` (the three below). NULL is a name
+                           nothing reads: the noise floor. Needs CZ_VK_FRAME_TRACE=file; read
+                           with `tools/ab_blocks.py 50 <file> --arms CZ_FOO,CZ_BAR,NULL`
+CZ_PM4_EXTENT_DIRECT=0     control: the screen-extent answer goes through the renderer's queue
+CZ_PM4_SKIP_SAME_CONST=0   control: vertex-constant runs that change nothing are logged too
+CZ_VBLANK_REWALK=0         control: the walk sleeps after a vblank instead of running again
+tools/thread_cpu.py <exe|pid> [delay s] [window s]   CPU per named thread (Windows)
+tools/win_sample_thread.py record <pid> <out> --tid N   sample one chosen thread
+```
