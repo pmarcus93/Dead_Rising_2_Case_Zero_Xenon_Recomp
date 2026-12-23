@@ -595,7 +595,10 @@ static void RtlEnterCriticalSection_x(XRTL_CRITICAL_SECTION* cs)
     // remembered number from a binary that no longer exists.
     static const bool noBackoff = getenv("CZ_CS_NO_BACKOFF") != nullptr;
 
-    auto reportedAt = std::chrono::steady_clock::now();
+    // Read only for the trace: this runs ~2,200 times a frame and the clock was ~1% of the
+    // Main Thread, for a report that is off.
+    auto reportedAt = csTrace ? std::chrono::steady_clock::now()
+                              : std::chrono::steady_clock::time_point{};
     // Take the sequence number from the increment itself, not from a later load. The
     // first version of this counter reported from inside the `attempt != 0` branch and
     // tested a re-read total against `% 100000`, so a report needed a CONTENDED
