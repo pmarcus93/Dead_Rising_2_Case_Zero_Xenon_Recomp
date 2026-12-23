@@ -120,6 +120,10 @@ bool ThreadBudget_SetLowPriority(bool low);
 // this is a no-op (the per-thread readers this exists for are Linux tools).
 void ThreadBudget_NameSelf(const char* name);
 
+// Give an OS-visible name to a thread (Windows; the POSIX paths name their own), so a
+// profiler or tools/thread_cpu.py can say which thread is using a core.
+void ThreadBudget_DescribeThread(std::thread::native_handle_type h, const char* name);
+
 // Is the calling thread on a performance core of a hybrid CPU right now? 1 yes, 0 no (an
 // efficiency core), -1 where it cannot be told: not Windows, or every core the same class.
 // A sample, not a promise: the scheduler can move the thread the moment it returns.

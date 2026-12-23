@@ -149,6 +149,34 @@ option(CZ_SPLIT_DEBUG
        ${CZ_SPLIT_DEBUG_DEFAULT})
 
 file(GLOB PPC_SOURCES CONFIGURE_DEPENDS "${PPC_DIR}/*.cpp")
+
+# CZ_PPC_PLAIN: compile a copy of the recompiled TUs in which only the accesses a loop may be
+# waiting on are `volatile` (tools/plain_guest_access.py says why that is enough). The copy
+# lives in the build directory. On for Windows, where it was measured and checked; elsewhere
+# off until someone has done both (docs/perf-more-cores.md). -DCZ_PPC_PLAIN=OFF is the control.
+if(WIN32)
+    set(CZ_PPC_PLAIN_DEFAULT ON)
+else()
+    set(CZ_PPC_PLAIN_DEFAULT OFF)
+endif()
+option(CZ_PPC_PLAIN "Drop volatile from guest accesses that no loop waits on" ${CZ_PPC_PLAIN_DEFAULT})
+set(PPC_TU_DIR "${PPC_DIR}")
+if(CZ_PPC_PLAIN)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(PPC_TU_DIR "${CMAKE_CURRENT_BINARY_DIR}/ppc-plain")
+    set(plain_tool "${CMAKE_CURRENT_SOURCE_DIR}/../tools/plain_guest_access.py")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${plain_tool}" "${PPC_DIR}" "${PPC_TU_DIR}"
+        RESULT_VARIABLE plain_result OUTPUT_VARIABLE plain_says OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT plain_result EQUAL 0)
+        message(FATAL_ERROR "tools/plain_guest_access.py failed (-DCZ_PPC_PLAIN=OFF builds without it)")
+    endif()
+    message(STATUS "CZ_PPC_PLAIN: ${plain_says}")
+    # A regenerated ppc/ or a changed tool must reach the copy: both re-run this configure.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PPC_SOURCES} "${plain_tool}")
+    list(FILTER PPC_SOURCES EXCLUDE REGEX "/ppc_recomp\\.[^/]*$")
+    file(GLOB plain_sources "${PPC_TU_DIR}/ppc_recomp.*.cpp")
+    list(APPEND PPC_SOURCES ${plain_sources})
+endif()
 list(LENGTH PPC_SOURCES PPC_TU_COUNT)
 message(STATUS "Recompiled image: ${PPC_TU_COUNT} translation units")
 
@@ -201,6 +229,8 @@ endif()
 #   -DCZ_PPC_LTO=ON                   ThinLTO on the recompiled TUs (lld)
 set(CZ_PPC_OPT "" CACHE STRING "Optimisation flag for the recompiled TUs (default: the build type's)")
 set(CZ_PPC_PGO "" CACHE STRING "generate | <path>.profdata | empty")
+#   -DCZ_PGO_RUNTIME=ON               the same PGO setting over the runtime's own sources
+option(CZ_PGO_RUNTIME "Apply CZ_PPC_PGO to the runtime's own sources too" OFF)
 option(CZ_PPC_LTO "ThinLTO across the recompiled TUs" OFF)
 if(CZ_PPC_OPT)
     # Appended, so it comes AFTER the build type's -O2 on the command line and wins.
@@ -209,8 +239,16 @@ if(CZ_PPC_OPT)
 endif()
 if(CZ_PPC_PGO STREQUAL "generate")
     target_compile_options(ppc_image PRIVATE -fprofile-instr-generate)
-    # The profiling runtime is pulled in by the LINK, so the flag goes on the exe too.
-    target_link_options(cz_runtime_pgo_iface INTERFACE -fprofile-instr-generate)
+    # The profiling runtime is pulled in by the LINK, so the flag goes on the exe too. On
+    # Windows CMake calls lld-link itself, which knows no such flag: the objects name the
+    # library, and the linker only has to be told which directory it is in.
+    if(WIN32)
+        get_filename_component(_llvm_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        file(GLOB _prof_lib "${_llvm_bin}/../lib/clang/*/lib/windows/clang_rt.profile-x86_64.lib")
+        target_link_libraries(cz_runtime_pgo_iface INTERFACE ${_prof_lib})
+    else()
+        target_link_options(cz_runtime_pgo_iface INTERFACE -fprofile-instr-generate)
+    endif()
     message(STATUS "ppc_image: PGO INSTRUMENTED (ARM; LLVM_PROFILE_FILE selects the output)")
 elseif(CZ_PPC_PGO)
     if(NOT EXISTS "${CZ_PPC_PGO}")
@@ -219,8 +257,10 @@ elseif(CZ_PPC_PGO)
     target_compile_options(ppc_image PRIVATE
         "-fprofile-instr-use=${CZ_PPC_PGO}"
         # The recompiled sources are regenerated verbatim, so a hash mismatch means a
-        # stale ppc/ and should stop the build rather than silently drop the profile.
-        -Werror=profile-instr-unprofiled -Wno-profile-instr-out-of-date)
+        # stale ppc/ and should stop the build rather than silently drop the profile. A file
+        # with no profile at all is ordinary: `llvm-profdata merge -sparse` leaves out every
+        # function the recorded run never entered.
+        -Werror=profile-instr-out-of-date -Wno-profile-instr-unprofiled)
     message(STATUS "ppc_image: PGO-optimised from ${CZ_PPC_PGO} (ARM)")
 endif()
 if(CZ_PPC_LTO)
@@ -256,12 +296,12 @@ endif()
 # basenames:  cmake .. -DCZ_DEBUG_TUS="ppc_recomp.148.cpp"
 set(CZ_DEBUG_TUS "" CACHE STRING "Recompiled TU basenames to build at -O0")
 foreach(tu IN LISTS CZ_DEBUG_TUS)
-    if(EXISTS "${PPC_DIR}/${tu}")
+    if(EXISTS "${PPC_TU_DIR}/${tu}")
         message(STATUS "CZ_DEBUG_TUS: ${tu} at -O0 -fno-inline")
-        set_source_files_properties("${PPC_DIR}/${tu}" PROPERTIES COMPILE_OPTIONS
+        set_source_files_properties("${PPC_TU_DIR}/${tu}" PROPERTIES COMPILE_OPTIONS
             "-include;${CMAKE_CURRENT_SOURCE_DIR}/cpu/timebase.h;-O0;-fno-inline")
     else()
-        message(WARNING "CZ_DEBUG_TUS: no such TU ${PPC_DIR}/${tu}")
+        message(WARNING "CZ_DEBUG_TUS: no such TU ${PPC_TU_DIR}/${tu}")
     endif()
 endforeach()
 
@@ -642,6 +682,17 @@ target_include_directories(cz_runtime PRIVATE
 )
 
 target_link_libraries(cz_runtime PRIVATE ppc_image cz_runtime_pgo_iface)
+if(CZ_PPC_PGO STREQUAL "generate")
+    target_compile_definitions(cz_runtime PRIVATE CZ_PGO_GENERATE)
+endif()
+if(CZ_PGO_RUNTIME AND CZ_PPC_PGO STREQUAL "generate")
+    target_compile_options(cz_runtime PRIVATE -fprofile-instr-generate)
+elseif(CZ_PGO_RUNTIME AND CZ_PPC_PGO)
+    # Unlike ppc/, these sources are edited all the time: a function whose shape changed
+    # since the profile was taken simply loses its profile, which is not an error.
+    target_compile_options(cz_runtime PRIVATE "-fprofile-instr-use=${CZ_PPC_PGO}"
+        -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled)
+endif()
 
 # Windows: VirtualAlloc2 / MapViewOfFile3 / UnmapViewOfFileEx are the placeholder
 # mapping API kernel/memory.cpp uses for the guest's three aliased physical views.

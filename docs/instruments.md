@@ -1719,6 +1719,11 @@ CZ_VK_PERSIST_MB=N   where the CROSS-FRAME STREAM STORE STARTS, in MB. **The def
                    244.0/247.3/242.7 at 512 and **226.9/227.9 at 1024** — the biggest arm has
                    the lowest boot frame of the seven runs. A failed allocation walks a
                    LADDER, 1024 -> 512 -> 128 -> no store (gotcha 469)
+CZ_VK_VERIFY_STALE=1  compares every reused vertex copy with guest memory at the draw and
+                   counts the ones that are out of date, and for how many frames in a row:
+                   the check for spikes and stretched shapes, and for any change to the
+                   guards. The normal build shows about 2 in 15 million, one frame each. It
+                   hashes everything: never time a run with it on
 CZ_VK_STREAM_GUARD_EXACT=1  hash every byte whatever the size. The diagnostic that
                    identified 00c. Not for normal use: 75x the hashing and +11.9 points of
                    frame time against the 16 KB default's ~a quarter of that
@@ -4928,6 +4933,10 @@ CZ_VK_NO_DODRAW=1 (part 110) is the arm a GUEST-side change is read on: with the
                    hook — the first profiling run wrote 0 bytes), llvm-profdata merge ->
                    .profdata. Measured: PGO Main Thread −0.25 ms (monotone), floor −0.11
                    not monotone — KILLED at 0.3 ms. LTO and -O3: §4.3
+-DCZ_PPC_PLAIN=OFF   CMake: compile the recompiled TUs with every guest access `volatile`, as
+                   the recompiler writes them. ON is the default on Windows, OFF elsewhere
+                   (perf-more-cores.md). The first thing to try for a freeze with one core
+                   busy: a loop that waits on memory must never lose its `volatile`
 tools/part116_probe.sh <tag> [ENV=..]   the route + thread census + flat perf + (CG=1) a
                    5 s DWARF window, at 1920x1080; ARCHIVES the binary as <tag>.bin and
                    writes <tag>.symfs, which is what makes the perf.data readable after
@@ -5588,3 +5597,18 @@ cap ... SNAPPED to ...`; the exact refresh is announced as `[refresh] display re
 Read pacing at a cap set in the SETTINGS FILE, not `CZ_FPS_CAP`: the env path's
 whole-millisecond vblank makes `CZ_FPS_CAP=60` a 16 ms (62.5 fps) cap, which is 4.2% off
 two 120 Hz refreshes and so a fractional cadence, not a whole one.
+
+## Many-core pass (2026-12-23, `perf-more-cores.md`)
+
+```
+CZ_AB=CZ_FOO,CZ_BAR,NULL:50   alternate switches inside one run (`cpu/ab_arm.h`): FOO on for 50
+                           frames, all off for 50, BAR, off, NULL, off, and round again. Only
+                           for switches read through `ab::Arm` (the three below). NULL is a name
+                           nothing reads: the noise floor. Needs CZ_VK_FRAME_TRACE=file; read
+                           with `tools/ab_blocks.py 50 <file> --arms CZ_FOO,CZ_BAR,NULL`
+CZ_PM4_EXTENT_DIRECT=0     control: the screen-extent answer goes through the renderer's queue
+CZ_PM4_SKIP_SAME_CONST=0   control: vertex-constant runs that change nothing are logged too
+CZ_VBLANK_REWALK=0         control: the walk sleeps after a vblank instead of running again
+tools/thread_cpu.py <exe|pid> [delay s] [window s]   CPU per named thread (Windows)
+tools/win_sample_thread.py record <pid> <out> --tid N   sample one chosen thread
+```

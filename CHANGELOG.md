@@ -8,6 +8,17 @@ Frame times were measured on two machines: a Mac with an M4 Pro, and a Windows
 laptop (i5-13420H, RTX 4050). Each figure comes from the test of that one change, at the
 game's busiest street crowd. They do not add up, and your machine will differ.
 
+## [Unreleased]
+
+### Performance
+
+- All platforms: the busiest crowds run faster, because the two threads that handle the game's
+  graphics commands do less repeated work. On the Windows laptop a crowd frame went from 13.1
+  to 12.1 ms, or from 20.4 to 19.3 ms in its power-saving mode.
+- Windows: the game's own code runs faster, because the compiler may now optimise how it reads
+  and writes memory. A crowd frame went from 11.9 to 11.4 ms, or from 19.6 to 18.4 ms in
+  power-saving mode.
+
 ## [1.2.0] - 2026-12-22
 
 The first release of Case Zero Recomp Forward: everything since v1.1.3. It is for Windows and
