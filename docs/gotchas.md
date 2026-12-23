@@ -7388,3 +7388,17 @@ From phase C part 18 (the frame rate — and none of it was work):
     its favour, and -0.08 +/-0.08 on the repeat. When several switches are tried at once, one
     of them will look good by luck, so repeat the winner before keeping it. (Case Zero,
     2026-12-23, `docs/perf-more-cores.md`.)
+
+649. **A BUG MAY BE HOLDING SOMETHING UP. BEFORE FIXING A CHECK THAT FIRES TOO OFTEN, COUNT WHAT
+    GETS PAST THE FIXED ONE.** The vertex guard compared two kinds of hash and so marked
+    unchanged buffers as "hash fully" for ever. Correcting that cut the work by two thirds,
+    passed every gate, and put spikes on screen: the false marks were the only thing covering
+    buffers the title rewrites in part. A person watching the run saw it; no gate asked "is
+    what we are about to draw still what the guest has?" until `CZ_VK_VERIFY_STALE` did.
+    (Case Zero, 2026-12-23, `docs/perf-more-cores.md`.)
+
+650. **"IT CHANGES INSIDE THE LOOP" IS NOT "IT CHANGES EVERY TIME ROUND".** A rule that lets the
+    compiler cache a load must hold on every path back to it, the waiting path above all:
+    `while (!*p); ++p;` changes `p` and still waits on one address. Write the loops you fear
+    as test cases before trusting the rule on 57,800 functions. (Case Zero, 2026-12-23,
+    `tools/plain_guest_access.py --test`.)

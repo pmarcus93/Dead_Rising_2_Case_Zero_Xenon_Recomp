@@ -60,7 +60,50 @@ with a switch nothing reads (`NULL`) as the noise floor.
 PGO was asked again because part 116's null predates the register locals, which removed the
 reason given for it. The null stands (gotcha 563).
 
+## Second round: the recompiled code itself
+
+The Main Thread is flat, so the next question was what every guest function pays for.
+
+**Kept: `volatile` only where a loop may be waiting** (`CZ_PPC_PLAIN`, Windows only for now;
+`tools/plain_guest_access.py` has the rule and why it is enough). The recompiler makes all
+704,542 guest accesses `volatile`; 27,893 need it. Whole runs, alternated, four a side:
+
+| | volatile | plain | difference (paired) |
+|---|---|---|---|
+| balanced, mean frame | 12.34 ms | 11.65 ms | -0.69 ±0.05 |
+| balanced, at 4,200 draws | 11.85 | 11.37 | **-0.48 ±0.14** |
+| balanced, p99 | 17.42 | 15.63 | -1.78 ±0.25 |
+| balanced, Main Thread busy | 10.97 | 10.10 | -0.88 ±0.14 |
+| eco, mean frame | 20.07 | 19.16 | -0.91 ±0.53 |
+| eco, at 4,200 draws | 19.55 | 18.41 | **-1.14 ±0.34** |
+| eco, p99 | 29.05 | 26.66 | -2.39 ±1.18 |
+| eco, Main Thread busy | 17.93 | 15.71 | -2.22 ±0.58 |
+
+The balanced runs drew 2% less in the plain build, so read the 4,200-draw rows. They were
+faster in all eight pairs. The first version of the rule was wrong: it asked whether an
+address changes in the loop, not whether it changes on the way round that waits, so
+`while (!*p); ++p;` lost its `volatile`. `--test` holds nine loops with a known answer; that
+version fails two of them.
+
+**Tried and removed:**
+
+| idea | result |
+|---|---|
+| Compare a vertex guard's hash only with one of its own kind | Hashing fell from 77 to 27 MB a frame, and **spikes on screen**. The existing comparison is wrong (a sampled hash against an exact one, so an unchanged stream latches "needs exact"), but that false latch covers the 78 to 400 KB buffers the title rewrites in part. `CZ_VK_VERIFY_STALE=1`: 92 draws from an old copy, up to 11 frames in a row, against 2 of one frame. A denser sample (256 pieces of 64 bytes) still left 13 |
+| Copy the 150 most-called small functions into their callers (4,966 calls) | Main Thread 16.81 against 16.89 ms, three runs |
+| Drop a floating-point mode switch the next code cannot notice (46,605 to 31,404) | Main Thread 17.19 against 16.89 ms, three runs |
+| The Main Thread runs a queued job instead of waiting for it | -0.20 ±0.39 ms |
+
 ## What was checked, and what was not
+
+For `CZ_PPC_PLAIN`: `--smoke`, the draw-order gate, the ring trace (no truncation), validation
+(the same three messages as before) and title-screen pixel hashes, which agreed with the old
+build as often (11 and 11 frames) as two runs of the old build did (12). **Not checked: a long
+session, cutscenes, interiors, macOS or Linux.** What a wrong answer would look like is a rare
+freeze with one core busy; `-DCZ_PPC_PLAIN=OFF` is the first bisection.
+
+For the first round:
+
 
 Checked: `--smoke`; the draw-order gate, 4,658 crowd frames and 0 failures; the PM4 ring trace,
 no truncation; Vulkan and sync validation, the same three messages as the build before and no

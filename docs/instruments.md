@@ -1719,6 +1719,11 @@ CZ_VK_PERSIST_MB=N   where the CROSS-FRAME STREAM STORE STARTS, in MB. **The def
                    244.0/247.3/242.7 at 512 and **226.9/227.9 at 1024** — the biggest arm has
                    the lowest boot frame of the seven runs. A failed allocation walks a
                    LADDER, 1024 -> 512 -> 128 -> no store (gotcha 469)
+CZ_VK_VERIFY_STALE=1  compares every reused vertex copy with guest memory at the draw and
+                   counts the ones that are out of date, and for how many frames in a row:
+                   the check for spikes and stretched shapes, and for any change to the
+                   guards. The normal build shows about 2 in 15 million, one frame each. It
+                   hashes everything: never time a run with it on
 CZ_VK_STREAM_GUARD_EXACT=1  hash every byte whatever the size. The diagnostic that
                    identified 00c. Not for normal use: 75x the hashing and +11.9 points of
                    frame time against the 16 KB default's ~a quarter of that
@@ -4928,6 +4933,10 @@ CZ_VK_NO_DODRAW=1 (part 110) is the arm a GUEST-side change is read on: with the
                    hook — the first profiling run wrote 0 bytes), llvm-profdata merge ->
                    .profdata. Measured: PGO Main Thread −0.25 ms (monotone), floor −0.11
                    not monotone — KILLED at 0.3 ms. LTO and -O3: §4.3
+-DCZ_PPC_PLAIN=OFF   CMake: compile the recompiled TUs with every guest access `volatile`, as
+                   the recompiler writes them. ON is the default on Windows, OFF elsewhere
+                   (perf-more-cores.md). The first thing to try for a freeze with one core
+                   busy: a loop that waits on memory must never lose its `volatile`
 tools/part116_probe.sh <tag> [ENV=..]   the route + thread census + flat perf + (CG=1) a
                    5 s DWARF window, at 1920x1080; ARCHIVES the binary as <tag>.bin and
                    writes <tag>.symfs, which is what makes the perf.data readable after
