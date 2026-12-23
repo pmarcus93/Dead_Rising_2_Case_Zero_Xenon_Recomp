@@ -1,5 +1,6 @@
 #include "vk_renderer.h"
 #include "../cpu/fence_wait.h"
+#include "../cpu/ab_arm.h"
 
 #include "pm4.h"
 #include "pump_split.h"   // part 117: the draw context under the two-core pump
@@ -33072,6 +33073,7 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
     // than the wrong one.
     R->frontBuffer = frontBuffer;
     ++R->frame;
+    ab::g_frame.store(R->frame, std::memory_order_relaxed);
 
     // Part 98: land any background-built pipelines even when no draw is currently
     // missing them, so their keys reach the periodic save and a returning material
