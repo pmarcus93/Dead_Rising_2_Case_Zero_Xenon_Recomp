@@ -969,6 +969,12 @@ bool PendingStoreValue(uint32_t va, uint32_t* value)
     return false;
 }
 
+void ClearHeld()
+{
+    g_heldVa = 0;
+    g_heldPos = 0;
+}
+
 void NoteWaitSatisfiedByPending() { ++g_stats.waitsByPending; }
 
 void NoteWaitUnmet(uint32_t va)

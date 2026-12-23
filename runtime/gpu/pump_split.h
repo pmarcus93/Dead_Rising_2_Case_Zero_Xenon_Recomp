@@ -143,4 +143,7 @@ struct Stats
 };
 Stats GetStats();
 
+// W, before each walk: forget what the last one was held at (Nap reads it).
+void ClearHeld();
+
 } // namespace split
