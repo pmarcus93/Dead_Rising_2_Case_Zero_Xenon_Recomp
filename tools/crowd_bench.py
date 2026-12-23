@@ -17,6 +17,28 @@ TWO WAYS TO COMPARE, and the first is much stronger:
               the route. Two sets go through `compare`. The spawns make every run land in a
               slightly different place, so alternate the arms and use 3 runs a side.
 
+TWO ROUTES (--route). Both walk the same recorded path to the same spot; they are different
+camera views of it, so `compare` refuses to mix them.
+
+  fast   (default) Goes through the title's DebugJump screen as soon as the main menu exists,
+         and measures where the walk ends. In the crowd about 35 s after launch.
+  full   The recorded route untouched, for comparing with sets made before 2026-12-23. In the
+         crowd about 95 s after launch: 20 s of it is a fixed wait at the title, 11 s menus
+         and 46 s camera sweeps after the walk.
+
+How the fast route finds its moment, because a fixed delay fits only one machine's boot: the
+first F2 is held by the runtime until the title changes screen, START is tapped until that
+happens, and WAITJUMP parks the sequence until then. That first request is only a SIGNAL. It
+is made on the same instant as the title's own change to the main menu, and which of the two
+wins depends on the frame rate (at 30 fps DebugJump did, uncapped the menu did, and the
+presses meant for DebugJump then went to the save slots). So F2 is pressed again once the
+menu has settled. If the world is not up when the walk starts, the run is stopped there
+instead of measuring the wrong place for a minute.
+
+YOUR SAVES ARE NOT TOUCHED. The routes press A near the save slots, so the game gets a save
+folder inside the run directory: empty for fast, a copy of yours for full (its recorded
+detour through the save screen should see what it always saw).
+
 HOW A BLOCK'S ARM IS KNOWN. The runtime draws once in the even blocks of N swaps and per tile
 in the odd ones, and that parity is what this script uses. It then CHECKS it: a draw-once
 block has to issue well under its neighbours' draws (about 57% at the crowd), and a run where
@@ -36,13 +58,14 @@ mode, because both have produced a false regression here: a Windows 11 power mod
 "Best power efficiency" once cost a day of bisecting. It also records the load average, since
 a frame time from a busy machine is not admissible.
 
-Leave the machine alone during a run (about 3 minutes). The route is scripted and the real
-mouse and keyboard are ignored, but anything else you do competes with the game. The route
-has to reach a crowd of 7,000+ draws to count, and a run that does not is refused.
+Leave the machine alone during a run (about a minute, or 3 with --route full). The route is
+scripted and the real mouse and keyboard are ignored, but anything else you do competes with
+the game. The route has to reach a crowd of 7,000+ draws to count, and a run that does not is refused.
 
 Usage:
   python3 tools/crowd_bench.py tile-once [--block 120] [--set K=V ...] [--label L]
-  python3 tools/crowd_bench.py run [--runs 3] [--env K=V ...] [--set K=V ...] [--label L]
+  python3 tools/crowd_bench.py run [--runs 3] [--route full] [--env K=V ...] [--set K=V ...]
+                                   [--label L]
   python3 tools/crowd_bench.py compare SET_A SET_B
   python3 tools/crowd_bench.py analyze RUN_DIR [RUN_DIR ...]
 Output goes to ~/DR2CZ-troubleshooting/crowd-bench/<time>[-label]/run<N>/ by default.
@@ -53,6 +76,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -63,7 +87,17 @@ from title_bench import (REPO, config_lines, default_exe, git_describe, parse_en
                          percentile, stop)
 
 ROUTE = REPO / "config" / "part80_crowd_route.seq"
-FIRST_PRESS = b"synthetic START DOWN"
+# The log line each route's clock is timed from.
+ROUTE_BEGINS = {"full": b"synthetic START DOWN", "fast": b"WAITJUMP released"}
+# The fast route up to the walk. Unsuffixed entries take CZ_FAKE_PRESS_MS (500), which is also
+# how often START is tapped while parked. The last wait covers the world's load, which is paced
+# by frames: 2 to 5 s on an M4 Pro, and 5 s of wait was missed once in five runs. A machine
+# that needs more than 10 is caught by the check in run_once.
+FAST_LEAD_IN = ["F2", "START", "WAITJUMP", "NONE@1000", "F2@200", "NONE@1000",
+                "RIGHT@160", "NONE@648", "A@160", "NONE@10000"]
+WORLD_UP = b"[state] request InGame"
+WALK_BEGINS = b"synthetic LS"
+SOAK_S = {"fast": 30, "full": 60}
 OVERRIDES = {"vsync": "0", "fps_cap": "0", "display_mode": "0", "skip_intro_logos": "1"}
 EDGE = 12        # frames dropped at each end of an alternating block
 SETTLE_S = 3     # seconds of the soak skipped after the last camera move
@@ -168,19 +202,51 @@ def bench_settings(run_dir, extra):
     return dst
 
 
-def route(soak_s):
-    """(sequence, seconds from the first press to the end of the soak)."""
-    seq = [l for l in ROUTE.read_text(errors="replace").splitlines()
-           if l.startswith("CZ_FAKE_PRESS_SEQ=")][-1].split("=", 1)[1]
-    lead_in = int(re.match(r"NONE@(\d+),", seq)[1])
-    seq += f",NONE@{int(soak_s * 1000)},NONE"
-    return seq, (sum(int(m) for m in re.findall(r"@(\d+)", seq)) - lead_in) / 1000.0
+def route(name, soak_s):
+    """(sequence, seconds from ROUTE_BEGINS[name] to the end of the soak)."""
+    recorded = [l for l in ROUTE.read_text(errors="replace").splitlines()
+                if l.startswith("CZ_FAKE_PRESS_SEQ=")][-1].split("=", 1)[1].split(",")
+    if name == "fast":
+        # The walk is every entry that moves the left stick, taken from the recording so that
+        # there is one copy of it. What follows it there is camera sweeps.
+        moves = [i for i, e in enumerate(recorded) if e.startswith("LS")]
+        seq = FAST_LEAD_IN + recorded[moves[0]:moves[-1] + 1]
+        timed = seq[seq.index("WAITJUMP") + 1:]
+    else:
+        seq, timed = recorded, recorded[1:]     # [0] is the fixed wait before START
+    seconds = sum(int(e.split("@")[1]) for e in timed if "@" in e) / 1000 + soak_s
+    return ",".join(seq + [f"NONE@{int(soak_s * 1000)}", "NONE"]), seconds
+
+
+def bench_saves(run_dir, name):
+    """The save folder for this run. See YOUR SAVES ARE NOT TOUCHED above."""
+    dst = run_dir / "save"
+    src = user_settings_file().parent / "default"
+    if name == "full" and src.is_dir():
+        shutil.copytree(src, dst, dirs_exist_ok=True)
+    dst.mkdir(exist_ok=True)
+    return dst
+
+
+class LogTail:
+    """Finds markers in a log that is still being written, each read continuing the last."""
+
+    def __init__(self, path):
+        self.path, self.pos, self.text = path, 0, b""
+
+    def has(self, marker):
+        with open(self.path, "rb") as f:
+            f.seek(self.pos)
+            chunk = f.read()
+        self.pos += len(chunk)
+        self.text += chunk
+        return marker in self.text
 
 
 def run_once(args, run_dir, extra_env):
     run_dir.mkdir(parents=True, exist_ok=True)
     log_path = run_dir / "run.log"
-    seq, length_s = route(args.soak)
+    seq, length_s = route(args.route, args.soak)
     facts, warnings = machine_state()
     for w in warnings:
         print(f"[bench] WARNING {w}")
@@ -196,6 +262,7 @@ def run_once(args, run_dir, extra_env):
     env.update({
         "CZ_VKDRAW": "1", "CZ_PACING_GRAPH": "1", "CZ_BUG_REPORTS": "0",
         "CZ_DEBUG_MENU": "1", "CZ_FAKE_START_MS": "100", "CZ_FAKE_PRESS_SEQ": seq,
+        "CZ_SAVE_DIR": str(bench_saves(run_dir, args.route)),
         # The real mouse and keyboard are shut out. The scripted pad already replaces the
         # ordinary input path, but the native mouse camera is a second one: a mouse moved
         # during a run turned the camera off the crowd (3,000 draws, not 8,000).
@@ -205,6 +272,8 @@ def run_once(args, run_dir, extra_env):
         "CZ_SETTINGS_FILE": str(bench_settings(run_dir, args.set)),
         "CZ_VK_FRAME_TRACE": str(run_dir / "frames.tsv"),
     })
+    if args.route == "fast":
+        env.update({"CZ_FAKE_PRESS_MS": "500", "CZ_STATE_TRACE": "1"})
     if args.cmd == "tile-once":
         env["CZ_PM4_TILE_ONCE"] = str(args.block)
     env.update(extra_env)
@@ -216,8 +285,8 @@ def run_once(args, run_dir, extra_env):
                                 stdout=log, stderr=subprocess.STDOUT)
         try:
             # The route's clock starts at the title's first input poll, which boot time
-            # moves about. Its first press is in the log, so everything is timed from that.
-            t_start, t_press, pos, tail = time.monotonic(), None, 0, b""
+            # moves about. Its beginning is in the log, so everything is timed from that.
+            t_start, t_press, tail = time.monotonic(), None, LogTail(log_path)
             while t_press is None:
                 if proc.poll() is not None:
                     raise RuntimeError(f"the game exited (code {proc.returncode}) before the "
@@ -227,16 +296,19 @@ def run_once(args, run_dir, extra_env):
                                        f"(a first run builds the shader cache: raise "
                                        f"--boot-timeout); see {log_path}")
                 time.sleep(0.1)
-                with open(log_path, "rb") as f:
-                    f.seek(pos)
-                    chunk = f.read()
-                pos += len(chunk)
-                if FIRST_PRESS in tail + chunk:
+                if tail.has(ROUTE_BEGINS[args.route]):
                     t_press = time.monotonic()
-                tail = (tail + chunk)[-len(FIRST_PRESS):]
             print(f"[bench] {run_dir.name}: route began after {t_press - t_start:.0f} s, "
                   f"{length_s:.0f} s to go. Leave the machine alone.")
+            check_world = args.route == "fast"
             while time.monotonic() < t_press + length_s:
+                if check_world and tail.has(WALK_BEGINS):
+                    check_world = False
+                    before_walk = tail.text.split(WALK_BEGINS, 1)[0]
+                    if WORLD_UP not in before_walk:
+                        raise RuntimeError(f"the world was not up when the walk began, so the "
+                                           f"route missed (a menu press was lost, or the load "
+                                           f"took over 10 s); see {log_path}")
                 if proc.poll() is not None:
                     raise RuntimeError(f"the game exited (code {proc.returncode}) during the "
                                        f"route; see {log_path}")
@@ -247,6 +319,7 @@ def run_once(args, run_dir, extra_env):
     meta = {"label": args.label, "mode": args.cmd, "exe": str(exe), "source": git_describe(),
             "host": platform.platform(), "machine": facts, "warnings": warnings,
             "block": args.block if args.cmd == "tile-once" else 0, "soak_s": args.soak,
+            "route": args.route,
             "env": shown, "set": args.set, "when": time.strftime("%Y-%m-%d %H:%M:%S")}
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2))
     return analyze_run(run_dir)
@@ -349,10 +422,12 @@ def analyze_run(run_dir):
         raise RuntimeError(f"{run_dir}: the frame trace is empty; see run.log")
     log_text = (run_dir / "run.log").read_text(errors="replace")
     warnings = list(meta["warnings"])
-    s = {"run": str(run_dir), "mode": meta["mode"], "config": config_lines(run_dir / "run.log")}
+    route_name = meta.get("route", "full")     # runs from before the fast route have no key
+    s = {"run": str(run_dir), "mode": meta["mode"], "route": route_name,
+         "config": config_lines(run_dir / "run.log")}
 
     lines = [f"== {run_dir.name}" + (f"  [{meta['label']}]" if meta["label"] else "") +
-             f"  source {meta['source']}",
+             f"  source {meta['source']}  route {route_name}",
              "   machine: " + ", ".join(f"{k} {v}" for k, v in meta["machine"].items())]
     if meta["env"]:
         lines.append("   env: " + " ".join(f"{k}={v}" for k, v in meta["env"].items()))
@@ -424,6 +499,10 @@ def compare(a, b):
         print(f"{name} = {path} ({len(good)} runs" +
               (f", {len(runs) - len(good)} dropped)" if len(good) < len(runs) else ")"))
         sides.append(good)
+    routes = {r.get("route", "full") for side in sides for r in side}
+    if len(routes) > 1:
+        sys.exit("these runs used different routes, which end on different views of the crowd: "
+                 "run both sides with the same --route")
     if min(map(len, sides)) < 3:
         print("NOTE fewer than 3 runs a side: a difference here is not yet a measurement")
     print(f"{'':14} {'A median':>9} {'B median':>9} {'B-A':>8}   runs A | runs B")
@@ -446,8 +525,12 @@ def main():
                       ("run", "plain runs of one configuration, for `compare`")):
         p = sub.add_parser(cmd, help=text)
         p.add_argument("--runs", type=int, default=1, help="repeat N times (default 1)")
-        p.add_argument("--soak", type=float, default=60,
-                       help="seconds standing in the crowd at the end (default 60)")
+        p.add_argument("--route", choices=("fast", "full"), default="fast",
+                       help="fast skips the title wait, menus and camera sweeps (default); "
+                            "full is the original route, for sets made before 2026-12-23")
+        p.add_argument("--soak", type=float,
+                       help="seconds standing in the crowd at the end (default 30 for the "
+                            "fast route, 60 for full)")
         p.add_argument("--label", default="", help="a name for this set")
         p.add_argument("--exe", default=str(default_exe()), help="the cz_runtime to run")
         p.add_argument("--set", action="append", metavar="K=V",
@@ -477,6 +560,8 @@ def main():
                 sys.exit(f"{r}: {e}")
         return
 
+    if args.soak is None:
+        args.soak = SOAK_S[args.route]
     args.set, extra = parse_env(args.set), parse_env(args.env)
     if args.cmd == "tile-once" and args.block < 4 * EDGE:
         sys.exit(f"--block must be at least {4 * EDGE}")
@@ -489,7 +574,7 @@ def main():
         (time.strftime("%Y%m%d-%H%M%S") + (f"-{args.label}" if args.label else "")))
     out.mkdir(parents=True, exist_ok=True)
     print(f"[bench] {out}: {args.runs} run(s) of about "
-          f"{(route(args.soak)[1] + 30) / 60:.0f} minutes each")
+          f"{route(args.route, args.soak)[1] + (10 if args.route == 'fast' else 30):.0f} s each")
     failed = 0
     for i in range(1, args.runs + 1):
         try:

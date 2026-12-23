@@ -309,12 +309,29 @@ The throughput check, on macOS, Windows and Linux: it replays
 `config/part80_crowd_route.seq` and scores the crowd. Two ways to compare:
 
 ```
-python3 tools/crowd_bench.py tile-once                      # both arms in ONE run, about 3 minutes
+python3 tools/crowd_bench.py tile-once                      # both arms in ONE run, about a minute
 python3 tools/crowd_bench.py run --runs 3 --label base
 python3 tools/crowd_bench.py run --runs 3 --label fif2 --env CZ_VK_FRAMES_IN_FLIGHT=2
 python3 tools/crowd_bench.py compare <set-base> <set-fif2>
 python3 tools/crowd_bench.py analyze <run-dir>              # re-score a saved run
 ```
+
+**Two routes.** `--route fast` (the default since 2026-12-23) goes through the title's
+DebugJump screen as soon as the main menu exists and measures where the recorded walk ends:
+about 35 s from launch to the crowd. `--route full` is the original, about 95 s, of which 20 s
+is a fixed wait at the title, 11 s menus and 46 s camera sweeps. Both walk to the same spot
+but end on different views, so `compare` refuses to mix them; use `full` against sets made
+before that date. Three things the fast route rests on:
+
+- **A DebugJump request made on the first screen change is a race.** It is served on the same
+  instant as the title's own change to the main menu, and the frame rate decides which wins.
+  The route uses that first request only as a signal (`F2,START,WAITJUMP`), then presses F2
+  again a second later.
+- **Loading is paced by frames.** Under a 30 fps cap the world took 15 s to load on an M4 Pro,
+  against 2 to 5 s uncapped. The route allows 10 s, and a run whose world is not up when the
+  walk begins stops there.
+- **Saves are isolated.** Both routes press A near the save slots, so each run gets its own
+  `CZ_SAVE_DIR`.
 
 `tile-once` alternates `CZ_PM4_TILE_ONCE` (`tile-once.md`) every 120 frames and compares each
 draw-once block with the per-tile blocks on either side, so route drift, random spawns and
