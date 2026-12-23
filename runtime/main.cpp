@@ -55,7 +55,9 @@ extern "C" unsigned int __stdcall timeBeginPeriod(unsigned int uPeriod);
 // codegen arms are Linux measurements and COFF weak externals are a different mechanism.
 // ld64 also rejects an undefined weak reference unless told otherwise, so macOS takes
 // the null spelling too (the PGO arms are Linux measurements).
-#if !defined(_WIN32) && !defined(__APPLE__)
+#if defined(CZ_PGO_GENERATE)
+extern "C" int __llvm_profile_write_file(void);   // an instrumented build always links it
+#elif !defined(_WIN32) && !defined(__APPLE__)
 extern "C" int __llvm_profile_write_file(void) __attribute__((weak));
 #else
 static int (*const __llvm_profile_write_file)(void) = nullptr;
@@ -765,6 +767,18 @@ int main(int argc, char** argv)
             LogFile::Flush(2000);
             std::_Exit(128 + s);
         });
+
+#if defined(CZ_PGO_GENERATE)
+    // An instrumented build writes its profile every 20 s, because nothing else can be relied
+    // on: a run on Windows usually ends in TerminateProcess, which runs no handler at all.
+    std::thread([] {
+        for (;;)
+        {
+            std::this_thread::sleep_for(std::chrono::seconds(20));
+            __llvm_profile_write_file();
+        }
+    }).detach();
+#endif
 
     // Before any guest code runs: `mftb` is lowered to __rdtsc() scaled by this
     // calibration, and an uncalibrated timebase divides by zero (gotcha 1).

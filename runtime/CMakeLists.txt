@@ -201,6 +201,8 @@ endif()
 #   -DCZ_PPC_LTO=ON                   ThinLTO on the recompiled TUs (lld)
 set(CZ_PPC_OPT "" CACHE STRING "Optimisation flag for the recompiled TUs (default: the build type's)")
 set(CZ_PPC_PGO "" CACHE STRING "generate | <path>.profdata | empty")
+#   -DCZ_PGO_RUNTIME=ON               the same PGO setting over the runtime's own sources
+option(CZ_PGO_RUNTIME "Apply CZ_PPC_PGO to the runtime's own sources too" OFF)
 option(CZ_PPC_LTO "ThinLTO across the recompiled TUs" OFF)
 if(CZ_PPC_OPT)
     # Appended, so it comes AFTER the build type's -O2 on the command line and wins.
@@ -209,8 +211,16 @@ if(CZ_PPC_OPT)
 endif()
 if(CZ_PPC_PGO STREQUAL "generate")
     target_compile_options(ppc_image PRIVATE -fprofile-instr-generate)
-    # The profiling runtime is pulled in by the LINK, so the flag goes on the exe too.
-    target_link_options(cz_runtime_pgo_iface INTERFACE -fprofile-instr-generate)
+    # The profiling runtime is pulled in by the LINK, so the flag goes on the exe too. On
+    # Windows CMake calls lld-link itself, which knows no such flag: the objects name the
+    # library, and the linker only has to be told which directory it is in.
+    if(WIN32)
+        get_filename_component(_llvm_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        file(GLOB _prof_lib "${_llvm_bin}/../lib/clang/*/lib/windows/clang_rt.profile-x86_64.lib")
+        target_link_libraries(cz_runtime_pgo_iface INTERFACE ${_prof_lib})
+    else()
+        target_link_options(cz_runtime_pgo_iface INTERFACE -fprofile-instr-generate)
+    endif()
     message(STATUS "ppc_image: PGO INSTRUMENTED (ARM; LLVM_PROFILE_FILE selects the output)")
 elseif(CZ_PPC_PGO)
     if(NOT EXISTS "${CZ_PPC_PGO}")
@@ -219,8 +229,10 @@ elseif(CZ_PPC_PGO)
     target_compile_options(ppc_image PRIVATE
         "-fprofile-instr-use=${CZ_PPC_PGO}"
         # The recompiled sources are regenerated verbatim, so a hash mismatch means a
-        # stale ppc/ and should stop the build rather than silently drop the profile.
-        -Werror=profile-instr-unprofiled -Wno-profile-instr-out-of-date)
+        # stale ppc/ and should stop the build rather than silently drop the profile. A file
+        # with no profile at all is ordinary: `llvm-profdata merge -sparse` leaves out every
+        # function the recorded run never entered.
+        -Werror=profile-instr-out-of-date -Wno-profile-instr-unprofiled)
     message(STATUS "ppc_image: PGO-optimised from ${CZ_PPC_PGO} (ARM)")
 endif()
 if(CZ_PPC_LTO)
@@ -642,6 +654,17 @@ target_include_directories(cz_runtime PRIVATE
 )
 
 target_link_libraries(cz_runtime PRIVATE ppc_image cz_runtime_pgo_iface)
+if(CZ_PPC_PGO STREQUAL "generate")
+    target_compile_definitions(cz_runtime PRIVATE CZ_PGO_GENERATE)
+endif()
+if(CZ_PGO_RUNTIME AND CZ_PPC_PGO STREQUAL "generate")
+    target_compile_options(cz_runtime PRIVATE -fprofile-instr-generate)
+elseif(CZ_PGO_RUNTIME AND CZ_PPC_PGO)
+    # Unlike ppc/, these sources are edited all the time: a function whose shape changed
+    # since the profile was taken simply loses its profile, which is not an error.
+    target_compile_options(cz_runtime PRIVATE "-fprofile-instr-use=${CZ_PPC_PGO}"
+        -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled)
+endif()
 
 # Windows: VirtualAlloc2 / MapViewOfFile3 / UnmapViewOfFileEx are the placeholder
 # mapping API kernel/memory.cpp uses for the guest's three aliased physical views.
