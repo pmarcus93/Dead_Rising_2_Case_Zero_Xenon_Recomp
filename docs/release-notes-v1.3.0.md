@@ -1,9 +1,7 @@
 # Release notes: v1.3.0
 
-**NOT PUBLISHED.** The body is the text below the first `---`; `tools/release_publish.sh`
-sends that part to GitHub. This part is the internal record: fill in the table as each
-artifact is built, and cut from the body any platform that is not in the release. If it is
-published on another day, change the date in `CHANGELOG.md` before tagging.
+**Published on 2026-12-24.** The body is the text below the first `---`; `tools/release_publish.sh`
+sends that part to GitHub. This part is the internal record.
 
 | artifact | machine | built from | gates | played by a person |
 |---|---|---|---|---|
@@ -12,19 +10,16 @@ published on another day, change the date in `CHANGELOG.md` before tagging.
 | Linux tarball, AppImage | Apple Silicon Mac, Docker (x86-64 through Rosetta) | `v1.3.0` | tarball passed on `ubuntu:22.04`; AppImage passed on a copy with its three marker bytes (offset 8) zeroed | no |
 | Steam Deck tarball | the same | `v1.3.0` | passed on `ubuntu:22.04` | no |
 
-All five downloads are on the draft. The AppImage gate needed the copy because Docker on a Mac
-cannot start a file with those bytes; the uploaded file itself has not been launched. The iPad build is experimental and has no download (`ipad.md`).
+All five downloads are in the release. The AppImage gate needed the copy because Docker on a Mac
+cannot start a file with those bytes; the uploaded file itself has not been launched. The iPad
+build is experimental and has no download (`ipad.md`).
 
-Owed before publishing:
+The Windows and macOS builds, their play sessions and the real controllers were ticked off in
+pull request #39. Still owed after publishing:
 
-- Windows: a build of this version. The performance panel and the bone-palette fix (`ff65134`)
-  have not been built there.
-- Windows: a long session, for a rare freeze with one core busy. `-DCZ_PPC_PLAIN=OFF` is the
-  first bisection (`perf-more-cores.md`).
-- macOS: a play session with this version.
 - Linux and Steam Deck: a play session on real hardware. The gates have no graphics card, so
   the picture, sound and controllers are untested.
-- Windows and macOS: real PlayStation, Xbox and Nintendo controllers, and a look at cutscenes and interiors.
+- Windows and macOS: a look at cutscenes and interiors, which #39 does not mention.
 
 ---
 
