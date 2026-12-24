@@ -1,8 +1,7 @@
 # The iPad build (experimental)
 
 The game runs on an iPad Air M1 (8 GB, iPadOS 27.3.1), sideloaded with a free Apple ID. It
-reached the title screen with a correct picture on 2026-12-24. Nothing past the title screen
-has been played yet, so frame rate, heat and memory in a crowd are unknown.
+was first played on 2026-12-24, with a Pro Controller: see "How it performs".
 
 ## Build and install
 
@@ -59,6 +58,26 @@ Measured with a small probe app before any of the runtime was touched.
 - **A touch was a mouse click**, which is attack. Touches count only in the settings panel.
 - **There is no launcher**, and settings start at 1280x720, 30 fps, no MSAA and zombie detail
   1.0. The in-game settings panel changes them.
+
+## How it performs
+
+One play session of about ten minutes, 1280x800 with MetalFX, 60 fps cap, before the late-frame
+fix: most light scenes held 60 fps, and memory stayed near 3.1 to 3.4 GB. A scene of exactly
+5,090 draws ran at 53 fps for about two minutes, then fell to 48 and stayed there, with the CPU
+time of a frame up about 20% for the same work. That looks like the iPad slowing down as it
+warms, but the log could not say so then. It can now:
+
+- `[heat]`, every 10 s: the system's thermal state, and whether Low Power Mode is on.
+- **Game Mode** is on (`GCSupportsGameMode`), confirmed in Apple's Metal HUD. Its effect on frame
+  times is not measured.
+- **A frame late for the cap is released at once** (`CZ_CAP_LATE`, `present-pacing.md` section 8).
+  At a 60 fps cap it used to wait until 25 ms. On by default here; not measured on the iPad.
+
+Apple's HUD reads about 14 ms of GPU time in light and heavy scenes alike, so it does not say how
+close the GPU is to its limit: the GPU probably lowers its clock when it has time to spare.
+
+Owed: the crowd route with `CZ_CAP_LATE` at 1, 0 and 1. It needs the route's debug flags
+(`tools/part80_crowdroute.sh`), or Chuck dies and the run returns to the title.
 
 ## Not done
 

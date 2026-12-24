@@ -22,6 +22,8 @@
         <string>UIInterfaceOrientationLandscapeLeft</string>
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
+    <!-- Game Mode: fewer background tasks and lower controller latency while it is full screen. -->
+    <key>GCSupportsGameMode</key><true/>
     <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
 </dict>
 </plist>
