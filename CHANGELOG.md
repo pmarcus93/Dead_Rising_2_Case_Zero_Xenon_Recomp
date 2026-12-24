@@ -8,7 +8,10 @@ Frame times were measured on two machines: a Mac with an M4 Pro, and a Windows
 laptop (i5-13420H, RTX 4050). Each figure comes from the test of that one change, at the
 game's busiest street crowd. They do not add up, and your machine will differ.
 
-## [Unreleased]
+## [1.3.0] - 2026-12-24
+
+For Windows and macOS. Linux and Steam Deck downloads will follow once this version has been
+tested there.
 
 ### Performance
 
