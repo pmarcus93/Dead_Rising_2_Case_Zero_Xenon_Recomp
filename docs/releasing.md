@@ -35,6 +35,8 @@ XenosRecomp with `patches/` applied, XenonLive, XenonLive_Launcher) and a **fres
 
 1. Move the changelog's entries under `## [X.Y.Z] - YYYY-MM-DD` and set `VERSION`.
 2. Write `docs/release-notes-vX.Y.Z.md`. Text below the first `---` becomes the GitHub page.
+   Wrap it like any other file: the publish script joins the lines, because GitHub would show
+   every break. Text pasted into the page by hand needs one line per paragraph.
 3. Merge to `master`, then:
 
 ```
@@ -131,8 +133,8 @@ tools/release_publish.sh FOLDER --dry-run
 tools/release_publish.sh FOLDER            # --partial if a platform is not ready
 ```
 
-It checks the files against the machines that built them, writes `SHA256SUMS`, and opens a
-**draft** on `origin`. Do not use `gh release create` by hand: inside a fork, `gh` picks the
+The dry run prints the page's text. The script checks the files against the machines that built
+them, writes `SHA256SUMS`, and opens a **draft** on `origin`. Do not use `gh release create` by hand: inside a fork, `gh` picks the
 original repository. Read the draft on GitHub, then press Publish.
 
 A platform left out can join later with `gh release upload vX.Y.Z FILE -R <repository>`.
