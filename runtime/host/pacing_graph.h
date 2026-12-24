@@ -1,5 +1,8 @@
-// The real-time frame pacing graph (F6, or CZ_PACING_GRAPH=1 to start with it shown):
-// the interval between consecutive frames as the DISPLAY showed them, one bar per frame,
+// The performance panel (F6, the settings menu's PERFORMANCE PANEL row, or CZ_PACING_GRAPH=1
+// to start with it shown): the frame pacing graph, and under it what each part of the
+// machine is doing (host/perf_stats.h).
+//
+// The graph is the interval between consecutive frames as the DISPLAY showed them, one bar per frame,
 // over guide lines at 1, 2, 3... display refreshes. Pulled forward from story 4.1 of
 // docs/display-and-frame-pacing-plan.md so pacing can be watched while it is built.
 //
@@ -54,7 +57,8 @@ void Toggle();
 
 // The panel's logical size; Render draws it at an integer `scale`.
 constexpr int kLogicalW = 300;
-constexpr int kLogicalH = 128;
+constexpr int kGraphH = 128;    // the graph; the readings are below it
+constexpr int kLogicalH = 204;
 
 struct Info
 {

@@ -1,4 +1,5 @@
-// The iPad's own word for how hot it is, for the log (main.cpp prints it every 10 s).
+// The system's own word for how hot the machine is: for the performance panel
+// (perf_stats.cpp) and, on the iPad, the log (main.cpp prints it every 10 s).
 //
 // WHY. An iPad has no fan: it cools itself by slowing the processors, and a frame time from
 // a hot iPad is not comparable with one from a cool one. Low Power Mode slows them too, and
@@ -6,7 +7,7 @@
 // slower over ten minutes could be heat, a setting or a defect.
 #import <Foundation/Foundation.h>
 
-#include "device_heat_ios.h"
+#include "device_heat.h"
 
 const char* DeviceHeat_Name()
 {

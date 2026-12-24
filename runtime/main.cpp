@@ -46,7 +46,7 @@ extern "C" unsigned int __stdcall timeBeginPeriod(unsigned int uPeriod);
 #if TARGET_OS_IPHONE
 #include <SDL_main.h> // UIKit owns the real main(); SDL starts the app and calls ours
 #include <mach/mach.h>
-#include "host/device_heat_ios.h"
+#include "host/device_heat.h"
 #include <os/proc.h>
 #endif
 #endif

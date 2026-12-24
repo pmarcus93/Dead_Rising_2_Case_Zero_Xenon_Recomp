@@ -85,6 +85,9 @@ The row shows what AUTO found, `AUTO (PLAYSTATION)`, and plain `AUTO` with no pa
 The menu's own hints follow it too (`PadButtonName`); PlayStation's shapes are three extra
 characters of the 5x7 font.
 
+**PERFORMANCE PANEL** (`perf_panel`) shows the frame graph and the CPU, GPU, memory and heat
+readings (`instruments.md`). F6 is the same switch and is saved too.
+
 Ladders (field of view, brightness, detail) stop at their ends and repeat while held, after
 400 ms and then every 100 ms. Lists without an order (display mode, language, on/off) wrap
 and never repeat: a held key on DISPLAY MODE would flip the window ten times a second.
@@ -94,7 +97,7 @@ down together with left or right only moves.
 ## Checking it without a window
 
 `settings_menu_test` drives every row and lays out every tab, in four languages, for keys
-and for a pad, in both frames: 6,016 pictures, each checked for text or boxes past their
+and for a pad, in both frames: 6,272 pictures, each checked for text or boxes past their
 edge and for characters the 5x7 font does not have. `--dump DIR` writes them as PPM files.
 It was run against four deliberate faults (a longer label, a wrong brightness step, a slower
 repeat, a click area moved 37 pixels) and each failed the prediction that covers it; so did

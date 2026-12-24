@@ -458,7 +458,8 @@ add_executable(cz_runtime
     host/package_install.cpp         # the launcher's install: find, check, copy, unpack
     host/stfs_extract.cpp            # release E (§2.3 step 2): the in-process unpack
     host/overlay_gen.cpp             # release-github §0: first-run overlay generation
-    host/pacing_graph.cpp            # the F6 real-time frame pacing graph
+    host/pacing_graph.cpp            # the F6 performance panel: the frame pacing graph...
+    host/perf_stats.cpp              # ...and the CPU, GPU, memory and heat under it
     host/settings.cpp                # part 60: the PC options screen's persistent store
     host/ui_font.cpp                 # the 5x7 glyphs every host-drawn screen shares
     host/settings_menu.cpp           # one list of settings rows for the launcher and the in-game panel
@@ -621,12 +622,11 @@ target_link_libraries(cz_runtime PRIVATE Vulkan::Vulkan)
 # VK_EXT_metal_objects, so Linux and Windows builds never see it.
 if(APPLE)
     enable_language(OBJCXX)
-    target_sources(cz_runtime PRIVATE gpu/metalfx_upscaler.mm)
+    target_sources(cz_runtime PRIVATE gpu/metalfx_upscaler.mm host/device_heat_apple.mm)
     target_link_libraries(cz_runtime PRIVATE
         "-framework Foundation" "-framework Metal" "-framework MetalFX")
     if(IOS)
         target_compile_definitions(cz_runtime PRIVATE CZ_IOS_DEFAULTS) # host/settings.cpp
-        target_sources(cz_runtime PRIVATE host/device_heat_ios.mm)
     else()
         target_sources(cz_runtime PRIVATE host/file_picker_mac.mm)
         target_link_libraries(cz_runtime PRIVATE "-framework AppKit")

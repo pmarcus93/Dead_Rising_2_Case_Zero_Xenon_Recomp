@@ -30,6 +30,13 @@ game's busiest street crowd. They do not add up, and your machine will differ.
 - When a controller disconnects, another one that is already connected takes over.
 - Closing the in-game settings with B no longer closes the Help & Options menu behind them too.
 
+### Performance panel
+
+- **Performance panel**, a new row in the settings menu's Game tab, on every platform. It adds
+  CPU load, GPU load, memory and the time each part of the game takes to the frame graph that F6
+  already showed. On a Mac or an iPad it also says how hot the system is. F6 turns it on and
+  off too, and the choice is now remembered.
+
 ### Fixed
 
 - The in-game settings menu is centred on screens taller than 16:9, such as a MacBook's. It
