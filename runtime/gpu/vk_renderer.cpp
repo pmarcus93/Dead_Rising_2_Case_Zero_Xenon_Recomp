@@ -13572,13 +13572,15 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
         {
             Count("texture: uploaded a SINGLE REPEATED BLOCK — one flat colour");
             static int left = 12;
+            // A 1x1 texture holds fewer than the eight bytes printed: repeat what it has.
+            const auto px = [&](size_t i) { return pixels[i % pixels.size()]; };
             if (TakeOne(left))
                 fprintf(stderr,
                         "[vk] texture %08X %ux%u fmt=%u uploaded UNIFORM: every block is "
                         "%02X%02X%02X%02X%02X%02X%02X%02X — this surface can only render "
                         "one flat colour\n",
-                        t.address, t.width, t.height, t.format, pixels[0], pixels[1],
-                        pixels[2], pixels[3], pixels[4], pixels[5], pixels[6], pixels[7]);
+                        t.address, t.width, t.height, t.format, px(0), px(1), px(2),
+                        px(3), px(4), px(5), px(6), px(7));
         }
         if (allZero)
         {
