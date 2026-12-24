@@ -26,6 +26,7 @@ game's busiest street crowd. They do not add up, and your machine will differ.
   show its buttons.
 - Every controller is now read by the position of its buttons. A Nintendo Switch Pro controller
   used to go by the letters, which put attack on the top button.
+- Closing the in-game settings with B no longer closes the Help & Options menu behind them too.
 
 ## [1.2.0] - 2026-12-22
 

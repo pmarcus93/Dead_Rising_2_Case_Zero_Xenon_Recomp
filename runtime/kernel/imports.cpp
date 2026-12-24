@@ -74,6 +74,7 @@
 #include "../gpu/vk_renderer.h" // the exit paths save the pipeline cache (part 99)
 #include "../host/log_file.h"  // the exit paths drain the log file's tee (part 105)
 #include "../host/settings.h"
+#include "../host/settings_menu.h"   // HeldOver, the settings panel's closing press
 #include "../host/window.h"   // XamInputGetState's device (phase 3)
 #include "content.h"          // the save-data layer: enumerators and their message
 #include "guestcall.h"
@@ -5298,8 +5299,20 @@ PPC_FUNC(__imp__XamInputGetState)
             // fields the guest just received are zeroed so the hub underneath
             // does not also navigate. packetNumber stays — a frozen packet
             // number reads as a disconnected pad to some titles.
-            if (Settings_OverlayVisible())
+            const bool panelUp = Settings_OverlayVisible();
+            // And what is still held when it closes stays hidden until let go. Keys
+            // count: Esc and Enter reach the pad state too, once the panel is down.
+            static SettingsMenu::HeldOver heldOver;
+            const uint32_t hidden =
+                heldOver.Update(buttons | NativeKbm_PanelButtons(), panelUp);
+            if (panelUp)
                 memset(base + padState + 4, 0, 12);
+            else if (buttons & hidden)
+            {
+                const uint32_t shown = buttons & ~hidden;
+                base[padState + 4] = uint8_t(shown >> 8);
+                base[padState + 5] = uint8_t(shown);
+            }
         }
         // Part 92 round 3: the guest Visuals screen is driven by these BUTTON
         // bits, which the reduced native merge no longer produces from keys —

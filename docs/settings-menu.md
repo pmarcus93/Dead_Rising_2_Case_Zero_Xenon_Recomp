@@ -60,6 +60,15 @@ B asks in the launcher because pads are read by position. On one with Nintendo's
 the button marked A is B, and the first person to try one pressed it to play and saw the
 launcher vanish.
 
+**The press that closes the panel stays the panel's** (`HeldOver`, applied in `XamInputGetState`).
+The panel closes on the way down, so the game's next poll used to find B newly held and left HELP &
+OPTIONS as well. What is held at that moment is now hidden from the game until it is let go; other
+buttons pass. Checked 2026-12-24 on macOS with synthetic presses, 150 ms each: one B left the old
+build on the main menu and the new one in HELP & OPTIONS, where the next B worked. The route, from
+the title screen:
+`CZ_FAKE_START_MS=20000 CZ_FAKE_PRESS_MS=1000`
+`CZ_FAKE_PRESS_SEQ=START,NONE@3500,DOWN,A,NONE,DOWN,DOWN,DOWN,A,NONE,B,NONE,NONE,B,NONE`.
+
 **CONTROLLER LAYOUT** (`controller_layout`, 0 auto, 1 Xbox, 2 PlayStation, 3 Nintendo) says whose
 button names the prompts carry; it never moves a button. SDL's own default goes by the letter
 for pads it knows to be Nintendo's and by position for the rest, so two pads with the same

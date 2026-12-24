@@ -16,6 +16,7 @@
 //     polls the pad, host/window.cpp draws it and turns the mouse into actions.
 //
 // Rows are drawn with the 5x7 font (host/ui_font.h) in the SUBTITLES row's language.
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -136,6 +137,19 @@ private:
     uint32_t prev_ = 0;
     uint64_t lastEdge_ = 0;
     uint64_t next_ = UINT64_MAX;
+};
+
+// The other direction: the press that closed the panel must not act in the game. The panel
+// closes on the way down, so for as long as that finger rests the game would find a button
+// it had not seen before, and B backed out of the Options menu too.
+class HeldOver
+{
+public:
+    // Call on every poll with what is held; returns the part the game must not see.
+    uint32_t Update(uint32_t held, bool panelUp);
+
+private:
+    std::atomic<uint32_t> hidden_{ 0 };      // the title polls from more than one thread
 };
 
 // ---- drawing and the mouse -------------------------------------------------------

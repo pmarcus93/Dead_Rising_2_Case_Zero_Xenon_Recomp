@@ -707,6 +707,16 @@ uint32_t Repeater::Update(uint32_t held, uint64_t nowMs, bool leftRightRepeats)
     return OneThing(dirs);
 }
 
+uint32_t HeldOver::Update(uint32_t held, bool panelUp)
+{
+    if (panelUp)
+    {
+        hidden_.store(held, std::memory_order_relaxed);
+        return held;
+    }
+    return hidden_.fetch_and(held, std::memory_order_relaxed) & held;   // until let go
+}
+
 void Repeater::Swallow()
 {
     prev_ = ~0u;

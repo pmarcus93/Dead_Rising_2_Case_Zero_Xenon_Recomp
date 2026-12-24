@@ -473,6 +473,20 @@ static void Mouse()
     Check(Point(a, true, m, c).applyW, "panel: clicking NOT APPLIED applies");
 }
 
+static void ClosingPress()
+{
+    std::printf("The press that closes the panel\n");
+    HeldOver h;
+    Check(h.Update(kB, false) == 0, "a press in the game is the game's");
+    h.Update(0, true);
+    h.Update(kB, true);
+    Check(h.Update(kB, false) == kB && h.Update(kB, false) == kB,
+          "B that closed the panel stays hidden while held");
+    Check(h.Update(kB | kA, false) == kB, "another button gets through meanwhile");
+    h.Update(0, false);
+    Check(h.Update(kB, false) == 0, "and so does the next B, after letting go");
+}
+
 static void Dump(const Picture& p, int w, int h, const fs::path& file)
 {
     std::vector<uint8_t> px(size_t(w) * h * 3, 60);
@@ -603,6 +617,7 @@ int main(int argc, char** argv)
     Holding();
     Tabs();
     Mouse();
+    ClosingPress();
     Layout(dump);
     std::error_code ec;
     fs::remove(g_file, ec);
