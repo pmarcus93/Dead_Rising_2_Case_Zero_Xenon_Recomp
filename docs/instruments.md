@@ -3980,6 +3980,16 @@ CZ_NO_KB_PROMPTS=1  keep the PAD glyph art while the native keyboard is live —
                   CZ_NO_NATIVE_KBM=1 the overlay never engages.
 ```
 
+The same swap shows the other pads' buttons (`controller_layout`, `settings-menu.md`):
+`tools/gen_pad_icons.py` draws them into `tools/release/pad_chips/<layout>/`, and
+`native_kbm.cpp` writes them over the glyphs it has located. They are finished texels read
+at run time, so the player's generated banks do not change. A glyph with no file keeps the
+Xbox art. The log names what is on screen: `[kbm] prompt art -> PAD (Nintendo)`. The
+few texts that name a button follow as well, within the bytes of the text they replace
+(`ForLayout`), so PlayStation keeps PRESS START: OPTIONS is longer. Both
+variables above that keep the pad art (`CZ_NO_KB_PROMPTS`, `CZ_NO_NATIVE_KBM`) also keep it
+Xbox.
+
 `tools/big_decompress --force` (part 92) writes the decompressed bytes even when
 the .bct oracle fails, SAYING SO — the frontend .tex banks carry the same LZX
 framing around 05 01 01 E6 texture records that are not .bct files.

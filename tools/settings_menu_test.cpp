@@ -66,7 +66,8 @@ static void Load(const std::string& lines)
         << d.exposureX10 << "\ncrowd_lod_x10=" << d.crowdLodX10 << "\nworld_lod_x10="
         << d.worldLodX10 << "\nshadow_bias_x100=" << d.shadowBiasX100 << "\nmetalfx="
         << d.metalfx << "\nmouse_sens=" << d.mouseSens << "\nlanguage=" << d.language
-        << "\nskip_intro_logos=" << d.skipIntroLogos << "\n" << lines;
+        << "\nskip_intro_logos=" << d.skipIntroLogos << "\ncontroller_layout="
+        << int(d.padLayout) << "\n" << lines;
     Settings_Load(g_file.string());
 }
 
@@ -445,6 +446,19 @@ static void Mouse()
     Press(kDown, m, c);
     Check(!c.quitAsked && !Press(kB, m, c).close, "launcher: another button withdraws it");
     Check(Press(kB, m, c).close, "launcher: B again quits");
+    Check(std::string(PadButtonName(kA, CzPadLayout::Nintendo)) == "B" &&
+              std::string(PadButtonName(kB, CzPadLayout::Nintendo)) == "A" &&
+              std::string(PadButtonName(kLB, CzPadLayout::PlayStation)) == "L1" &&
+              std::string(PadButtonName(kA, CzPadLayout::Xbox)) == "A",
+          "a button is named by what the pad has in that place");
+    Settings_SetPadLayout(CzPadLayout::Auto);
+    m.padDetected = CzPadLayout::Auto;
+    Check(Value(Row::PadLayout, m) == "AUTO", "controller layout: AUTO alone without a pad");
+    m.padDetected = CzPadLayout::PlayStation;
+    Check(Value(Row::PadLayout, m) == "AUTO (PLAYSTATION)", "and it names the pad it found");
+    Settings_SetPadLayout(CzPadLayout::Nintendo);
+    Check(Value(Row::PadLayout, m) == "NINTENDO", "a chosen layout stands alone");
+    Settings_SetPadLayout(CzPadLayout::Auto);
     m.inGame = true;
     c = {};
     Check(Press(kB, m, c).close, "panel: B closes at once");
@@ -457,6 +471,31 @@ static void Mouse()
     Press(kRight, m, c);
     a = find(DrawPanel(m, c, 1280, 720), [](const Action& x) { return x.button == kX; });
     Check(Point(a, true, m, c).applyW, "panel: clicking NOT APPLIED applies");
+}
+
+static void Stick()
+{
+    std::printf("The left stick\n");
+    const auto x = [](uint32_t held, int v) { return StickDirections(held, v, kLeft, kRight); };
+    Check(x(0, 20000) == 0 && x(0, 32767) == kRight && x(0, -32768) == kLeft,
+          "a direction needs most of the way over");
+    Check(x(kRight, 12000) == kRight && x(kRight, 5000) == 0, "and stays until near the middle");
+    Check(x(kRight, -32768) == kLeft, "flicked across, it is the other one alone");
+    Check(x(kUp | kRight, 0) == kUp, "one axis leaves the other alone");
+}
+
+static void ClosingPress()
+{
+    std::printf("The press that closes the panel\n");
+    HeldOver h;
+    Check(h.Update(kB, false) == 0, "a press in the game is the game's");
+    h.Update(0, true);
+    h.Update(kB, true);
+    Check(h.Update(kB, false) == kB && h.Update(kB, false) == kB,
+          "B that closed the panel stays hidden while held");
+    Check(h.Update(kB | kA, false) == kB, "another button gets through meanwhile");
+    h.Update(0, false);
+    Check(h.Update(kB, false) == 0, "and so does the next B, after letting go");
 }
 
 static void Dump(const Picture& p, int w, int h, const fs::path& file)
@@ -501,11 +540,14 @@ static void Layout(const char* dump)
     for (const auto& lang : kLanguages)
         for (const std::string& file : { std::string(), wide })
             for (int variant = 0; variant < 16; ++variant)
+            for (int layout = 1; layout <= (variant & 2 ? 3 : 1); ++layout)
             {
                 Load(file + "language=" + std::to_string(lang.id) + "\n");
                 const bool inGame = variant & 1, pinned = variant & 4;
                 Machine m = Screen(3840, 2160, inGame);
                 m.padPrompts = variant & 2;
+                m.padLayout = CzPadLayout(layout);
+                m.padDetected = variant & 2 ? m.padLayout : CzPadLayout::Auto;
                 m.metalFx = true;
                 if (variant & 8)     // everything differs from what is running
                 {
@@ -535,6 +577,7 @@ static void Layout(const char* dump)
                         const std::string name = std::string(inGame ? "panel" : "launcher") +
                             "_" + lang.name + "_tab" + std::to_string(t) +
                             (i < 0 ? "_top" : "_row" + std::to_string(i)) + "_v" + std::to_string(variant) +
+                            (layout > 1 ? "_pad" + std::to_string(layout) : "") +
                             (file.empty() ? "" : "_wide");
                         if (inGame)
                             look(DrawPanel(m, c, 1280, 720), 1280, 720, name, i <= 0);
@@ -563,7 +606,7 @@ static void Layout(const char* dump)
                 for (size_t b = 0; b < boxes.size(); ++b)
                     look(DrawLauncher(m, {}, boxes[b]), kLauncherW, kLauncherH,
                          std::string("box_") + lang.name + "_" + std::to_string(b) +
-                             (m.padPrompts ? "_pad" : ""), !variant);
+                             (m.padPrompts ? "_pad" + std::to_string(layout) : ""), !variant);
             }
     for (const std::string& s : bad)
         std::printf("       %s\n", s.c_str());
@@ -585,6 +628,8 @@ int main(int argc, char** argv)
     Holding();
     Tabs();
     Mouse();
+    Stick();
+    ClosingPress();
     Layout(dump);
     std::error_code ec;
     fs::remove(g_file, ec);

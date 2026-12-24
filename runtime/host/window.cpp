@@ -181,6 +181,11 @@ void Host_VulkanDrawableSize(uint32_t* w, uint32_t* h) { if (w) *w = 0; if (h) *
 void Host_ShowRendererFailure(const char*) {}
 bool Host_DisplaySize(uint32_t* w, uint32_t* h) { if (w) *w = 0; if (h) *h = 0; return false; }
 SettingsMenu::Machine Host_PanelMachine() { SettingsMenu::Machine m; m.inGame = true; return m; }
+CzPadLayout Host_PadLayout()
+{
+    const CzPadLayout chosen = Settings_PadLayout();
+    return chosen != CzPadLayout::Auto ? chosen : CzPadLayout::Xbox;
+}
 
 #else
 
@@ -920,6 +925,38 @@ void PrintKeyMap()
                     "reach the guest.\n");
 }
 
+// What SDL knows the open pad to be. Written on the window thread, read by whoever draws
+// a prompt. Auto while there is no pad; Xbox for one SDL cannot name.
+std::atomic<int> g_detectedLayout{ int(CzPadLayout::Auto) };
+
+CzPadLayout LayoutOf(SDL_GameControllerType type)
+{
+    switch (type)
+    {
+        case SDL_CONTROLLER_TYPE_PS3:
+        case SDL_CONTROLLER_TYPE_PS4:
+        case SDL_CONTROLLER_TYPE_PS5:
+            return CzPadLayout::PlayStation;
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+            return CzPadLayout::Nintendo;
+        default:
+            return CzPadLayout::Xbox;
+    }
+}
+
+// EVERY PAD IS READ BY POSITION: the bottom face button is the game's A, whatever is
+// printed on it. By default SDL goes by the letter for pads it knows to be Nintendo's and
+// by position for all others, so a Switch Pro pad and an 8BitDo with the same lettering
+// played differently, and attack sat on the top button of one of them. The prompts follow
+// the lettering instead (CONTROLLER LAYOUT). Must run before SDL opens its first pad.
+void ReadPadsByPosition()
+{
+    SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
+}
+
 void OpenController(int deviceIndex)
 {
     if (g_controller || !SDL_IsGameController(deviceIndex))
@@ -933,8 +970,12 @@ void OpenController(int deviceIndex)
     }
     g_controllerId =
         SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_controller));
-    fprintf(stderr, "[host] controller attached: %s (instance %d)\n",
-            SDL_GameControllerName(g_controller), int(g_controllerId));
+    const SDL_GameControllerType type = SDL_GameControllerGetType(g_controller);
+    const CzPadLayout layout = LayoutOf(type);
+    g_detectedLayout.store(int(layout), std::memory_order_relaxed);
+    fprintf(stderr, "[host] controller attached: %s (instance %d, SDL type %d, %s layout)\n",
+            SDL_GameControllerName(g_controller), int(g_controllerId), int(type),
+            Settings_PadLayoutName(layout));
 }
 
 void CloseController(SDL_JoystickID which)
@@ -945,6 +986,11 @@ void CloseController(SDL_JoystickID which)
     SDL_GameControllerClose(g_controller);
     g_controller = nullptr;
     g_controllerId = -1;
+    g_detectedLayout.store(int(CzPadLayout::Auto), std::memory_order_relaxed);
+    // Another pad may have been waiting. Its own "added" event came and went while this one
+    // was open, so nothing else would ever look at it.
+    for (int i = 0; i < SDL_NumJoysticks() && !g_controller; i++)
+        OpenController(i);
 }
 
 // DRIVE THE MOTORS (part 108). Window thread only — SDL_GameControllerRumble writes
@@ -1844,6 +1890,8 @@ SettingsMenu::Machine LauncherMachine(SDL_Window* win, SDL_Renderer* ren, bool p
 {
     SettingsMenu::Machine m;
     m.padPrompts = pad;
+    m.padLayout = Host_PadLayout();
+    m.padDetected = CzPadLayout(g_detectedLayout.load(std::memory_order_relaxed));
     m.refreshNs = WindowRefreshNs(win);
 #if defined(__APPLE__)
     // Whether this Mac's GPU has it is only known once the renderer is up. The builds need
@@ -2040,6 +2088,7 @@ bool Host_RunLauncher(const std::string& xexPath)
     // Host_WindowInit runs its enumeration, whose OpenController early-returns. The
     // subsystem init is tolerated-on-failure — a missing controller subsystem must
     // cost the keyboard nothing.
+    ReadPadsByPosition();
     const bool padSubsys = SDL_WasInit(SDL_INIT_GAMECONTROLLER)
                            || SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0;
     if (padSubsys)
@@ -2247,6 +2296,8 @@ bool Host_RunLauncher(const std::string& xexPath)
             looked = ticks | 1;
         }
         machine.padPrompts = pad;
+        machine.padLayout = Host_PadLayout();
+        machine.padDetected = CzPadLayout(g_detectedLayout.load(std::memory_order_relaxed));
         SettingsMenu::LauncherBox box = problem;
         if (installed && box.kind == SettingsMenu::LauncherBox::Install)
             box.kind = SettingsMenu::LauncherBox::Play;
@@ -2307,24 +2358,17 @@ bool Host_RunLauncher(const std::string& xexPath)
                 break;
             case SDL_CONTROLLERAXISMOTION:
             {
-                // The left stick as a D-pad. The two thresholds are deliberately apart —
-                // a direction is entered at ~3/4 deflection and left below ~1/4 — because
-                // a single one makes a stick resting near it chatter. This exists so that
-                // a Steam Input layout emitting only a stick still works.
+                // The left stick as a D-pad, which also lets a Steam Input layout emitting
+                // only a stick work.
                 if (e.caxis.axis != SDL_CONTROLLER_AXIS_LEFTX &&
                     e.caxis.axis != SDL_CONTROLLER_AXIS_LEFTY)
                     break;
                 const bool vertical = e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY;
                 const uint32_t less = vertical ? SettingsMenu::kUp : SettingsMenu::kLeft;
                 const uint32_t more = vertical ? SettingsMenu::kDown : SettingsMenu::kRight;
-                const int v = e.caxis.value;
-                if (v > 24000 || v < -24000)
-                {
-                    stickHeld = (stickHeld & ~(less | more)) | (v > 0 ? more : less);
+                stickHeld = SettingsMenu::StickDirections(stickHeld, e.caxis.value, less, more);
+                if (stickHeld & (less | more))
                     pad = true;
-                }
-                else if (v > -8000 && v < 8000)
-                    stickHeld &= ~(less | more);
                 break;
             }
             case SDL_CONTROLLERBUTTONDOWN:
@@ -2437,6 +2481,7 @@ bool Host_WindowInit()
     // The signal-handler hint is set at the top of this function, above the headless
     // early return, so that a run with no window still gets it — see the comment there.
 
+    ReadPadsByPosition();
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0)
     {
         fprintf(stderr,
@@ -3054,6 +3099,8 @@ SettingsMenu::Machine Host_PanelMachine()
     SettingsMenu::Machine m;
     m.inGame = true;
     m.padPrompts = NativeKbm_LastInputIsPad();
+    m.padLayout = Host_PadLayout();
+    m.padDetected = CzPadLayout(g_detectedLayout.load(std::memory_order_relaxed));
     Host_DisplaySize(&m.screenW, &m.screenH);
     {
         std::lock_guard<std::mutex> lock(g_displayModesMutex);
@@ -3068,6 +3115,16 @@ SettingsMenu::Machine Host_PanelMachine()
     m.metalFx = VkRenderer_MetalFxAvailable();
     m.rayTracing = VkRenderer_RtAvailable();
     return m;
+}
+
+CzPadLayout Host_PadLayout()
+{
+    const CzPadLayout chosen = Settings_PadLayout();
+    if (chosen != CzPadLayout::Auto)
+        return chosen;
+    const CzPadLayout detected = CzPadLayout(g_detectedLayout.load(std::memory_order_relaxed));
+    // No pad: Xbox, the art the game ships.
+    return detected != CzPadLayout::Auto ? detected : CzPadLayout::Xbox;
 }
 
 bool Host_PadState(uint32_t userIndex, HostPadState& out)

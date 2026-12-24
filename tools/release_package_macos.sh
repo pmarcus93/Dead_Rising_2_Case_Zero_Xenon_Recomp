@@ -17,7 +17,7 @@
 #                                      non-code file in Contents/MacOS ("code object is not
 #                                      signed at all"), which the first version of this
 #                                      script hit on kbm_chips/
-#   Contents/Resources/{cz_defaults.env,prewarm.keys,vs_recipes.bin,kbm_chips/,licenses/}
+#   Contents/Resources/{cz_defaults.env,prewarm.keys,vs_recipes.bin,kbm_chips/,pad_chips/,licenses/}
 #                                      HostPaths::ShippedDir(), which is Contents/Resources
 #                                      inside a bundle and the exe's directory elsewhere
 #   Contents/Frameworks/               SDL2 (real, not sdl2-compat), LGPL libavcodec/
@@ -183,6 +183,12 @@ cp "$ROOT/tools/release/prewarm.keys" "$ROOT/tools/release/vs_recipes.bin" "$RES
 CHIPS=$(ls "$ROOT/tools/release/kbm_chips"/*.dxt | wc -l | tr -d ' ')
 [ "$CHIPS" -eq 26 ] || fail "tools/release/kbm_chips has $CHIPS of 26 chip blobs"
 mkdir -p "$RES/kbm_chips" && cp "$ROOT/tools/release/kbm_chips"/*.dxt "$RES/kbm_chips/"
+# The other pads' buttons (tools/gen_pad_icons.py): a missing one would show as an Xbox button.
+for LAYOUT in playstation nintendo; do
+    N=$(ls "$ROOT/tools/release/pad_chips/$LAYOUT"/*.dxt | wc -l | tr -d ' ')
+    [ "$N" -eq 18 ] || fail "tools/release/pad_chips/$LAYOUT has $N of 18 button icons"
+    mkdir -p "$RES/pad_chips/$LAYOUT" && cp "$ROOT/tools/release/pad_chips/$LAYOUT"/*.dxt "$RES/pad_chips/$LAYOUT/"
+done
 printf 'CZ_VKDRAW=1\nCZ_LAUNCHER=1\n' > "$RES/cz_defaults.env"
 
 cat > "$APP/Contents/Info.plist" <<PLIST

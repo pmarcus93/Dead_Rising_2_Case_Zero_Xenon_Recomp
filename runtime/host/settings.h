@@ -210,6 +210,15 @@ void Settings_SetLanguage(int id);
 // arm) wins over this.
 bool Settings_SkipIntroLogos();
 void Settings_SetSkipIntroLogos(bool on);
+
+// CONTROLLER LAYOUT: whose names and shapes the button prompts carry. It never moves a
+// button: every pad is read by position (host/window.cpp, ReadPadsByPosition). AUTO takes
+// what SDL says about the pad that is plugged in (Host_PadLayout); the other three are for
+// pads that do not say what they are, such as an 8BitDo with Nintendo's lettering.
+enum class CzPadLayout : int { Auto = 0, Xbox = 1, PlayStation = 2, Nintendo = 3 };
+CzPadLayout Settings_PadLayout();
+void Settings_SetPadLayout(CzPadLayout layout);
+const char* Settings_PadLayoutName(CzPadLayout layout);
 void Settings_SetRtShadows(int tier);
 void Settings_SetAspect(int aspect);
 
@@ -239,6 +248,7 @@ struct CzSettingsDefaults
     int shadowTier, msaa, fpsCap, fov, exposureX10, crowdLodX10, worldLodX10,
         shadowBiasX100, metalfx, mouseSens, language;
     bool skipIntroLogos;
+    CzPadLayout padLayout;
 };
 CzSettingsDefaults Settings_Defaults();
 

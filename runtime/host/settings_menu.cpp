@@ -8,6 +8,7 @@
 
 #include "refresh_caps.h"
 #include "settings.h"
+#include "ui_font.h"
 #include "ui_strings.h"
 
 namespace SettingsMenu
@@ -122,6 +123,7 @@ Range RangeOf(Row r, const Machine& m)
         case Row::DisplayMode:      return { 0, Settings_DisplayModeCount() - 1, 1, true };
         case Row::VSync:            return { 0, 1, 1, true };
         case Row::MetalFx:          return { 0, 1, 1, true };
+        case Row::PadLayout:        return { 0, 3, 1, true };
         case Row::Subtitles:        return { 0, 5, 1, true };
         case Row::SkipIntroLogos:   return { 0, 1, 1, true };
         // Degrees from the game's own camera (part 61).
@@ -146,6 +148,7 @@ int Get(Row r, const Machine& m)
         case Row::DisplayMode:      return int(Settings_DisplayMode());
         case Row::VSync:            return Settings_VSync() ? 1 : 0;
         case Row::MetalFx:          return Settings_MetalFx() ? 1 : 0;
+        case Row::PadLayout:        return int(Settings_PadLayout());
         case Row::Subtitles:        return LanguageIndex(Settings_Language());
         case Row::SkipIntroLogos:   return Settings_SkipIntroLogos() ? 1 : 0;
         case Row::FieldOfView:      return Settings_Fov();
@@ -170,6 +173,7 @@ void Set(Row r, int v)
         case Row::DisplayMode:      Settings_SetDisplayMode(CzDisplayMode(v)); break;
         case Row::VSync:            Settings_SetVSync(v != 0); break;
         case Row::MetalFx:          Settings_SetMetalFxMode(v); break;
+        case Row::PadLayout:        Settings_SetPadLayout(CzPadLayout(v)); break;
         case Row::Subtitles:        Settings_SetLanguage(kLanguageIds[v]); break;
         case Row::SkipIntroLogos:   Settings_SetSkipIntroLogos(v != 0); break;
         case Row::FieldOfView:      Settings_SetFov(v); break;
@@ -192,6 +196,7 @@ int Default(Row r)
         case Row::DisplayMode:      return int(d.displayMode);
         case Row::VSync:            return d.vsync ? 1 : 0;
         case Row::MetalFx:          return d.metalfx;
+        case Row::PadLayout:        return int(d.padLayout);
         case Row::Subtitles:        return LanguageIndex(d.language);
         case Row::SkipIntroLogos:   return d.skipIntroLogos ? 1 : 0;
         case Row::FieldOfView:      return d.fov;
@@ -217,6 +222,7 @@ std::string Text(Row r, int v)
         case Row::VSync:
         case Row::MetalFx:
         case Row::SkipIntroLogos: return UiText(v ? UiStr::On : UiStr::Off);
+        case Row::PadLayout: return Settings_PadLayoutName(CzPadLayout(v));
         case Row::Subtitles: return kLanguageNames[std::clamp(v, 0, 5)];
         case Row::Shadows: return UiText(kShadow[std::clamp(v, 0, 5)]);
         case Row::Msaa: return v == 0 ? UiText(UiStr::Off) : v == 1 ? "2X" : "4X";
@@ -387,6 +393,7 @@ UiStr LabelOf(Row r)
         case Row::ZombieDetail:     return UiStr::ZombieDetail;
         case Row::WorldDetail:      return UiStr::WorldDetail;
         case Row::MouseSensitivity: return UiStr::MouseSensitivity;
+        case Row::PadLayout:        return UiStr::PadLayout;
         case Row::Subtitles:        return UiStr::Subtitles;
         default:                    return UiStr::SkipIntroLogos;
     }
@@ -409,6 +416,7 @@ UiStr HelpOf(Row r)
         case Row::ZombieDetail:     return UiStr::HelpZombieDetail;
         case Row::WorldDetail:      return UiStr::HelpWorldDetail;
         case Row::MouseSensitivity: return UiStr::HelpMouseSensitivity;
+        case Row::PadLayout:        return UiStr::HelpPadLayout;
         case Row::Subtitles:        return UiStr::HelpSubtitles;
         default:                    return UiStr::HelpSkipIntroLogos;
     }
@@ -434,12 +442,30 @@ uint32_t ButtonForKey(uint16_t vk)
     }
 }
 
+const char* PadButtonName(uint32_t button, CzPadLayout layout)
+{
+    struct Names { uint32_t button; const char *xbox, *playStation, *nintendo; };
+    static constexpr Names kNames[] = {
+        { kA, "A", kUiCross, "B" },
+        { kB, "B", kUiCircle, "A" },
+        { kY, "Y", kUiTriangle, "X" },
+        { kLB, "LB", "L1", "L" },
+        { kRB, "RB", "R1", "R" },
+    };
+    for (const Names& n : kNames)
+        if (n.button == button)
+            return layout == CzPadLayout::PlayStation ? n.playStation
+                   : layout == CzPadLayout::Nintendo  ? n.nintendo
+                                                      : n.xbox;
+    return "";
+}
+
 const char* RowName(Row r)
 {
     static constexpr const char* kNames[] = {
         "resolution", "display mode", "vsync", "frame cap", "field of view", "metalfx",
         "shadows", "shadow bias", "msaa", "brightness", "zombie detail", "world detail",
-        "mouse sensitivity", "subtitles", "skip intro logos", "the tabs"
+        "controller layout", "mouse sensitivity", "subtitles", "skip intro logos", "the tabs"
     };
     static_assert(sizeof(kNames) / sizeof(kNames[0]) == size_t(Row::Count) + 1);
     return kNames[size_t(r)];
@@ -461,7 +487,8 @@ std::vector<Row> Rows(Tab tab, const Machine& m)
                      Row::ZombieDetail, Row::WorldDetail };
             break;
         default:
-            rows = { Row::MouseSensitivity, Row::Subtitles, Row::SkipIntroLogos };
+            rows = { Row::PadLayout, Row::MouseSensitivity, Row::Subtitles,
+                     Row::SkipIntroLogos };
             break;
     }
     return rows;
@@ -514,7 +541,7 @@ View Look(Row r, const Machine& m, const Cursor& c)
         {
             v.tag = UiText(UiStr::TagNotApplied);
             v.help = Format(UiText(UiStr::PressToApply),
-                            m.padPrompts ? "A" : UiText(UiStr::KeyEnter));
+                            m.padPrompts ? PadButtonName(kA, m.padLayout) : UiText(UiStr::KeyEnter));
         }
         else if (differs)
             v.tag = UiText(UiStr::TagNextLaunch);
@@ -532,6 +559,10 @@ View Look(Row r, const Machine& m, const Cursor& c)
     {
         const int now = Get(r, m);
         v.value = Text(r, now);
+        // AUTO alone would not say whether the pad was recognised.
+        if (r == Row::PadLayout && CzPadLayout(now) == CzPadLayout::Auto &&
+            m.padDetected != CzPadLayout::Auto)
+            v.value += std::string(" (") + Settings_PadLayoutName(m.padDetected) + ")";
         standard = Text(r, Default(r));
         if (r == Row::Msaa && m.inGame)
         {
@@ -674,6 +705,25 @@ uint32_t Repeater::Update(uint32_t held, uint64_t nowMs, bool leftRightRepeats)
     // From now rather than from the last one due, so a stall never pays out a burst.
     next_ = nowMs + kPeriodMs;
     return OneThing(dirs);
+}
+
+uint32_t StickDirections(uint32_t held, int value, uint32_t less, uint32_t more)
+{
+    if (value > 24000 || value < -24000)
+        return (held & ~(less | more)) | (value > 0 ? more : less);
+    if (value > -8000 && value < 8000)
+        return held & ~(less | more);
+    return held;
+}
+
+uint32_t HeldOver::Update(uint32_t held, bool panelUp)
+{
+    if (panelUp)
+    {
+        hidden_.store(held, std::memory_order_relaxed);
+        return held;
+    }
+    return hidden_.fetch_and(held, std::memory_order_relaxed) & held;   // until let go
 }
 
 void Repeater::Swallow()

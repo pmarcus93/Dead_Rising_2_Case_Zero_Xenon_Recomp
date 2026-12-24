@@ -19,6 +19,17 @@ game's busiest street crowd. They do not add up, and your machine will differ.
   and writes memory. A crowd frame went from 11.9 to 11.4 ms, or from 19.6 to 18.4 ms in
   power-saving mode.
 
+### Controls
+
+- **Controller layout**, a new row in the settings menu's Game tab: Auto, Xbox, PlayStation or
+  Nintendo. Auto follows the controller that is plugged in and names it, and the game's prompts
+  show its buttons.
+- Every controller is now read by the position of its buttons. A Nintendo Switch Pro controller
+  used to go by the letters, which put attack on the top button.
+- The left stick moves through the in-game settings, as it does in the launcher.
+- When a controller disconnects, another one that is already connected takes over.
+- Closing the in-game settings with B no longer closes the Help & Options menu behind them too.
+
 ## [1.2.0] - 2026-12-22
 
 The first release of Case Zero Recomp Forward: everything since v1.1.3. It is for Windows and

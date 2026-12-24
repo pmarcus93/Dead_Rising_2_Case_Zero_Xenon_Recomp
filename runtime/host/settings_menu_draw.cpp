@@ -86,9 +86,9 @@ const char* KeyName(uint32_t button, const Machine& m)
 {
     switch (button)
     {
-        case kA:  return m.padPrompts ? "A" : UiText(UiStr::KeyEnter);
-        case kB:  return m.padPrompts ? "B" : UiText(UiStr::KeyEsc);
-        case kY:  return m.padPrompts ? "Y" : "R";
+        case kA:  return m.padPrompts ? PadButtonName(kA, m.padLayout) : UiText(UiStr::KeyEnter);
+        case kB:  return m.padPrompts ? PadButtonName(kB, m.padLayout) : UiText(UiStr::KeyEsc);
+        case kY:  return m.padPrompts ? PadButtonName(kY, m.padLayout) : "R";
         case kRB: return "Q/E";   // in the hints for keys only: a pad's LB and RB stand by the tabs
         default:  return UiText(m.padPrompts ? UiStr::KeyDpad : UiStr::KeyArrows);
     }
@@ -109,7 +109,7 @@ void DrawTabs(Painter& d, int x, int y, int right, const Machine& m, const Curso
         return at + w;
     };
     if (m.padPrompts)
-        x = key("LB", x, kDim, kLB) + 14;
+        x = key(PadButtonName(kLB, m.padLayout), x, kDim, kLB) + 14;
     if (here)
         key("<", x, kSelectedValue, kLB);
     x += kChar + 14;
@@ -128,7 +128,7 @@ void DrawTabs(Painter& d, int x, int y, int right, const Machine& m, const Curso
     if (here)
         key(">", x, kSelectedValue, kRB);
     if (m.padPrompts)
-        key("RB", x + kChar + 12, kDim, kRB);
+        key(PadButtonName(kRB, m.padLayout), x + kChar + 12, kDim, kRB);
 }
 
 void DrawRows(Painter& d, int x, int y, int w, int pitch, const Machine& m, const Cursor& c)
