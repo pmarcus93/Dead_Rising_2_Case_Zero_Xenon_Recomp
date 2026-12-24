@@ -125,6 +125,16 @@ Known issues, none of which stop you playing ([full list](docs/open-items.md)):
   show holes while the camera moves.
 - On an ultrawide screen, the watch and the slot machines have black bars at the sides.
 
+## iPad (experimental)
+
+The game also runs on an iPad, but treat that version as a side project: **there is no download,
+and no plan to release one.** You can build it on your own Mac with Xcode and sideload it to your
+iPad with a free Apple ID, which needs a reinstall every 7 days. [docs/ipad.md](docs/ipad.md)
+has the steps.
+
+It has only been tested on an iPad Air M1. It needs a controller or a keyboard, slows down in
+big crowds as the iPad heats up, and still crashes now and then.
+
 ## Online play
 
 **There are no plans to implement online functionality in this project**, so JOIN CO-OP GAME,
