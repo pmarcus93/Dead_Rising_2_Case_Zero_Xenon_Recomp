@@ -5305,8 +5305,22 @@ PPC_FUNC(__imp__XamInputGetState)
             static SettingsMenu::HeldOver heldOver;
             const uint32_t hidden =
                 heldOver.Update(buttons | NativeKbm_PanelButtons(), panelUp);
+            // The left stick steers the panel as it does the launcher. Followed while the
+            // panel is down too, so that a stick already pushed over when it opens is old
+            // news like any button. Up is positive here (gotcha 102).
+            static std::atomic<uint32_t> stick{ 0 };
+            const auto& gp =
+                reinterpret_cast<const GuestInputState*>(base + padState)->gamepad;
+            using namespace SettingsMenu;
+            uint32_t dirs = StickDirections(stick.load(std::memory_order_relaxed),
+                                            int16_t(gp.thumbLX), kLeft, kRight);
+            dirs = StickDirections(dirs, int16_t(gp.thumbLY), kDown, kUp);
+            stick.store(dirs, std::memory_order_relaxed);
             if (panelUp)
+            {
+                buttons |= dirs;
                 memset(base + padState + 4, 0, 12);
+            }
             else if (buttons & hidden)
             {
                 const uint32_t shown = buttons & ~hidden;

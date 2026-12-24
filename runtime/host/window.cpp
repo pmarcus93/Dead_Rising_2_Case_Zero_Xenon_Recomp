@@ -2349,24 +2349,17 @@ bool Host_RunLauncher(const std::string& xexPath)
                 break;
             case SDL_CONTROLLERAXISMOTION:
             {
-                // The left stick as a D-pad. The two thresholds are deliberately apart —
-                // a direction is entered at ~3/4 deflection and left below ~1/4 — because
-                // a single one makes a stick resting near it chatter. This exists so that
-                // a Steam Input layout emitting only a stick still works.
+                // The left stick as a D-pad, which also lets a Steam Input layout emitting
+                // only a stick work.
                 if (e.caxis.axis != SDL_CONTROLLER_AXIS_LEFTX &&
                     e.caxis.axis != SDL_CONTROLLER_AXIS_LEFTY)
                     break;
                 const bool vertical = e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY;
                 const uint32_t less = vertical ? SettingsMenu::kUp : SettingsMenu::kLeft;
                 const uint32_t more = vertical ? SettingsMenu::kDown : SettingsMenu::kRight;
-                const int v = e.caxis.value;
-                if (v > 24000 || v < -24000)
-                {
-                    stickHeld = (stickHeld & ~(less | more)) | (v > 0 ? more : less);
+                stickHeld = SettingsMenu::StickDirections(stickHeld, e.caxis.value, less, more);
+                if (stickHeld & (less | more))
                     pad = true;
-                }
-                else if (v > -8000 && v < 8000)
-                    stickHeld &= ~(less | more);
                 break;
             }
             case SDL_CONTROLLERBUTTONDOWN:

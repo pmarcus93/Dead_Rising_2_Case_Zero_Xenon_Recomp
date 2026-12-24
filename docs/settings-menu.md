@@ -60,6 +60,11 @@ B asks in the launcher because pads are read by position. On one with Nintendo's
 the button marked A is B, and the first person to try one pressed it to play and saw the
 launcher vanish.
 
+**The left stick is a D-pad in both menus** (`StickDirections`): a direction is entered at about 3/4
+deflection and left below 1/4, and repeats like a held button. The panel reads it in
+`XamInputGetState` before the pad is hidden from the game. Checked 2026-12-24 on macOS with
+synthetic stick entries (`LSRIGHT@200`): the tabs, the rows and a held value all moved.
+
 **The press that closes the panel stays the panel's** (`HeldOver`, applied in `XamInputGetState`).
 The panel closes on the way down, so the game's next poll used to find B newly held and left HELP &
 OPTIONS as well. What is held at that moment is now hidden from the game until it is let go; other

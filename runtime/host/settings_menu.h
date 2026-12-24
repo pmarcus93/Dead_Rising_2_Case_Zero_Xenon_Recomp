@@ -139,6 +139,12 @@ private:
     uint64_t next_ = UINT64_MAX;
 };
 
+// The left stick as a D-pad, one axis at a time: `held` with this axis brought up to date.
+// `less` and `more` are the buttons for its negative and positive ends. A direction is
+// entered at about 3/4 deflection and left below 1/4, because with a single threshold a
+// stick resting near it chatters.
+uint32_t StickDirections(uint32_t held, int value, uint32_t less, uint32_t more);
+
 // The other direction: the press that closed the panel must not act in the game. The panel
 // closes on the way down, so for as long as that finger rests the game would find a button
 // it had not seen before, and B backed out of the Options menu too.

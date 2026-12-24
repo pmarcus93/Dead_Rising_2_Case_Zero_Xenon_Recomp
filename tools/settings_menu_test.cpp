@@ -473,6 +473,17 @@ static void Mouse()
     Check(Point(a, true, m, c).applyW, "panel: clicking NOT APPLIED applies");
 }
 
+static void Stick()
+{
+    std::printf("The left stick\n");
+    const auto x = [](uint32_t held, int v) { return StickDirections(held, v, kLeft, kRight); };
+    Check(x(0, 20000) == 0 && x(0, 32767) == kRight && x(0, -32768) == kLeft,
+          "a direction needs most of the way over");
+    Check(x(kRight, 12000) == kRight && x(kRight, 5000) == 0, "and stays until near the middle");
+    Check(x(kRight, -32768) == kLeft, "flicked across, it is the other one alone");
+    Check(x(kUp | kRight, 0) == kUp, "one axis leaves the other alone");
+}
+
 static void ClosingPress()
 {
     std::printf("The press that closes the panel\n");
@@ -617,6 +628,7 @@ int main(int argc, char** argv)
     Holding();
     Tabs();
     Mouse();
+    Stick();
     ClosingPress();
     Layout(dump);
     std::error_code ec;

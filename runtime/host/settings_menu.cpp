@@ -707,6 +707,15 @@ uint32_t Repeater::Update(uint32_t held, uint64_t nowMs, bool leftRightRepeats)
     return OneThing(dirs);
 }
 
+uint32_t StickDirections(uint32_t held, int value, uint32_t less, uint32_t more)
+{
+    if (value > 24000 || value < -24000)
+        return (held & ~(less | more)) | (value > 0 ? more : less);
+    if (value > -8000 && value < 8000)
+        return held & ~(less | more);
+    return held;
+}
+
 uint32_t HeldOver::Update(uint32_t held, bool panelUp)
 {
     if (panelUp)
