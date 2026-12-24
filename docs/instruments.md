@@ -1724,6 +1724,12 @@ CZ_VK_VERIFY_STALE=1  compares every reused vertex copy with guest memory at the
                    the check for spikes and stretched shapes, and for any change to the
                    guards. The normal build shows about 2 in 15 million, one frame each. It
                    hashes everything: never time a run with it on
+CZ_VK_PALETTE_BOUND_CHECK=0  the control arm for the bone-palette length check: a saved vertex
+                   constant copy is reused even when it holds fewer bones than the draw
+                   wrote, which stretches zombie polygons. Every run prints how many draws
+                   needed more bones than the slot held; with the check on they are given a
+                   fresh copy. To make the fault obvious, add `CZ_VK_GATHER_FILL=1`; to
+                   count it, `CZ_VK_VERIFY_CONST_MEMO=1`
 CZ_VK_STREAM_GUARD_EXACT=1  hash every byte whatever the size. The diagnostic that
                    identified 00c. Not for normal use: 75x the hashing and +11.9 points of
                    frame time against the 16 KB default's ~a quarter of that
