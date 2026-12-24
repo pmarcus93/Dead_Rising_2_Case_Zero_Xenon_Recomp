@@ -982,6 +982,10 @@ void CloseController(SDL_JoystickID which)
     g_controller = nullptr;
     g_controllerId = -1;
     g_detectedLayout.store(int(CzPadLayout::Auto), std::memory_order_relaxed);
+    // Another pad may have been waiting. Its own "added" event came and went while this one
+    // was open, so nothing else would ever look at it.
+    for (int i = 0; i < SDL_NumJoysticks() && !g_controller; i++)
+        OpenController(i);
 }
 
 // DRIVE THE MOTORS (part 108). Window thread only — SDL_GameControllerRumble writes
