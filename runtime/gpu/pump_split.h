@@ -113,6 +113,8 @@ const DrawCtx* CurrentDraw();
 // since the renderer last took them — the same semantic Pm4_TakeVsPaletteWrites has on
 // the one-thread pump, where the take runs only on dynamic-VS draws.
 Pm4VsPaletteWrites TakePalette();
+// The highest palette register written since the last take, without taking (0 = none).
+uint32_t PendingPaletteExtent();
 uint32_t PaletteHighWater();
 
 // Instruments: W's CPU clock (seconds; -1 when not split) for the [fps] line, and the

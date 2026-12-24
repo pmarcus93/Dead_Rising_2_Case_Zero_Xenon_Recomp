@@ -914,6 +914,8 @@ Pm4VsPaletteWrites TakePalette()
     return w;
 }
 
+uint32_t PendingPaletteExtent() { return std::max(g_palCover, g_palPartial); }
+
 uint32_t PaletteHighWater() { return g_palHigh; }
 
 double WalkCpuSeconds()

@@ -41,6 +41,18 @@ with a switch nothing reads (`NULL`) as the noise floor.
 | The two pump threads' counters and cursors no longer share cache lines | none | not priced alone |
 | Entering a guest critical section no longer reads the clock (~2,200 a frame) for a trace that is off | none | not priced alone; the clock was 0.8% of the Main Thread's samples |
 
+**Correction, 2026-12-24: dropping the unchanged constant runs stretched zombie polygons.** A
+skinned draw copies its bones only up to the end of the last burst the guest wrote. A mesh with
+12 bone registers was copied, then a mesh with 20 arrived whose values were already in the
+register file. The run was dropped, the version did not move, and the second mesh reused the
+12-register copy; its other bones were whatever the arena held. The renderer now also compares
+the extent the dropped run reports with the copy's length (`CZ_VK_PALETTE_BOUND_CHECK=0` is the
+control). Crowd route on a Mac: 9 to 117 such draws a run without the check, none with
+`CZ_PM4_SKIP_SAME_CONST=0`. With the check, 266 came up in three runs and none was served short.
+The verifiers missed it because they compare a copy only up to the length it claims: a check
+that trusts the length cannot find a wrong length. The -0.71 ms above was not measured again;
+the check costs one comparison a draw and refuses about one reuse in 10,000.
+
 `CZ_VBLANK_REWALK` has a caveat: in balanced mode its p99 read worse twice (+0.95 ±0.54,
 +0.75 ±0.40 ms) while the mean improved. The whole build's p99 is not worse than before.
 
