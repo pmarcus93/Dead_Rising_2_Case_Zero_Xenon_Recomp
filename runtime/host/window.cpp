@@ -181,6 +181,11 @@ void Host_VulkanDrawableSize(uint32_t* w, uint32_t* h) { if (w) *w = 0; if (h) *
 void Host_ShowRendererFailure(const char*) {}
 bool Host_DisplaySize(uint32_t* w, uint32_t* h) { if (w) *w = 0; if (h) *h = 0; return false; }
 SettingsMenu::Machine Host_PanelMachine() { SettingsMenu::Machine m; m.inGame = true; return m; }
+CzPadLayout Host_PadLayout()
+{
+    const CzPadLayout chosen = Settings_PadLayout();
+    return chosen != CzPadLayout::Auto ? chosen : CzPadLayout::Xbox;
+}
 
 #else
 
