@@ -10,8 +10,8 @@ game's busiest street crowd. They do not add up, and your machine will differ.
 
 ## [1.3.0] - 2026-12-24
 
-For Windows and macOS. Linux and Steam Deck downloads will follow once this version has been
-tested there.
+For Windows, macOS, Linux and the Steam Deck. The Linux and Steam Deck builds passed automated
+checks but had not been played when this version came out.
 
 ### Performance
 
