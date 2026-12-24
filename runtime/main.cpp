@@ -46,6 +46,7 @@ extern "C" unsigned int __stdcall timeBeginPeriod(unsigned int uPeriod);
 #if TARGET_OS_IPHONE
 #include <SDL_main.h> // UIKit owns the real main(); SDL starts the app and calls ours
 #include <mach/mach.h>
+#include "host/device_heat_ios.h"
 #include <os/proc.h>
 #endif
 #endif
@@ -759,6 +760,8 @@ int main(int argc, char** argv)
             fprintf(stderr, "[mem] footprint %llu MB, %llu MB left before iPadOS ends the app\n",
                     (unsigned long long)(info.phys_footprint >> 20),
                     (unsigned long long)(os_proc_available_memory() >> 20));
+            fprintf(stderr, "[heat] %s, low power mode %s\n", DeviceHeat_Name(),
+                    DeviceHeat_LowPowerMode() ? "ON" : "off");
             std::this_thread::sleep_for(std::chrono::seconds(10));
         }
     }).detach();

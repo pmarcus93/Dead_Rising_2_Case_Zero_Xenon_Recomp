@@ -626,6 +626,7 @@ if(APPLE)
         "-framework Foundation" "-framework Metal" "-framework MetalFX")
     if(IOS)
         target_compile_definitions(cz_runtime PRIVATE CZ_IOS_DEFAULTS) # host/settings.cpp
+        target_sources(cz_runtime PRIVATE host/device_heat_ios.mm)
     else()
         target_sources(cz_runtime PRIVATE host/file_picker_mac.mm)
         target_link_libraries(cz_runtime PRIVATE "-framework AppKit")
