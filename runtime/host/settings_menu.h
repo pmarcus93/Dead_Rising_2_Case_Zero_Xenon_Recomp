@@ -64,6 +64,7 @@ struct Machine
     bool inGame = false;         // the panel; false = the launcher
     bool padPrompts = false;     // name pad buttons rather than keys
     CzPadLayout padLayout = CzPadLayout::Xbox;   // and whose: Host_PadLayout(), never Auto
+    CzPadLayout padDetected = CzPadLayout::Auto; // the pad plugged in; Auto = none
     uint32_t screenW = 0, screenH = 0;                    // 0 = unknown
     std::vector<std::pair<uint32_t, uint32_t>> sizes;     // the Resolution row's list
     uint64_t refreshNs = 0;      // the screen's refresh period (host/refresh_caps.h)

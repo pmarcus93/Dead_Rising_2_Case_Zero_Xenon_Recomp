@@ -559,6 +559,10 @@ View Look(Row r, const Machine& m, const Cursor& c)
     {
         const int now = Get(r, m);
         v.value = Text(r, now);
+        // AUTO alone would not say whether the pad was recognised.
+        if (r == Row::PadLayout && CzPadLayout(now) == CzPadLayout::Auto &&
+            m.padDetected != CzPadLayout::Auto)
+            v.value += std::string(" (") + Settings_PadLayoutName(m.padDetected) + ")";
         standard = Text(r, Default(r));
         if (r == Row::Msaa && m.inGame)
         {

@@ -22,8 +22,8 @@ game's busiest street crowd. They do not add up, and your machine will differ.
 ### Controls
 
 - **Controller layout**, a new row in the settings menu's Game tab: Auto, Xbox, PlayStation or
-  Nintendo. Auto follows the controller that is plugged in, and the game's prompts show its
-  buttons.
+  Nintendo. Auto follows the controller that is plugged in and names it, and the game's prompts
+  show its buttons.
 - Every controller is now read by the position of its buttons. A Nintendo Switch Pro controller
   used to go by the letters, which put attack on the top button.
 

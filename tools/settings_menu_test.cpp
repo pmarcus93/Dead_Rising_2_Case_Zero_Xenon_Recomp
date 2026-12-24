@@ -451,6 +451,14 @@ static void Mouse()
               std::string(PadButtonName(kLB, CzPadLayout::PlayStation)) == "L1" &&
               std::string(PadButtonName(kA, CzPadLayout::Xbox)) == "A",
           "a button is named by what the pad has in that place");
+    Settings_SetPadLayout(CzPadLayout::Auto);
+    m.padDetected = CzPadLayout::Auto;
+    Check(Value(Row::PadLayout, m) == "AUTO", "controller layout: AUTO alone without a pad");
+    m.padDetected = CzPadLayout::PlayStation;
+    Check(Value(Row::PadLayout, m) == "AUTO (PLAYSTATION)", "and it names the pad it found");
+    Settings_SetPadLayout(CzPadLayout::Nintendo);
+    Check(Value(Row::PadLayout, m) == "NINTENDO", "a chosen layout stands alone");
+    Settings_SetPadLayout(CzPadLayout::Auto);
     m.inGame = true;
     c = {};
     Check(Press(kB, m, c).close, "panel: B closes at once");
@@ -514,6 +522,7 @@ static void Layout(const char* dump)
                 Machine m = Screen(3840, 2160, inGame);
                 m.padPrompts = variant & 2;
                 m.padLayout = CzPadLayout(layout);
+                m.padDetected = variant & 2 ? m.padLayout : CzPadLayout::Auto;
                 m.metalFx = true;
                 if (variant & 8)     // everything differs from what is running
                 {

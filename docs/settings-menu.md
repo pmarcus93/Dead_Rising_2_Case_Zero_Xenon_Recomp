@@ -67,6 +67,7 @@ lettering played differently. `ReadPadsByPosition` (`host/window.cpp`) turns tha
 with SDL's virtual pads: a Switch Pro id's first button reads as B by default and as A with the
 hint at 0, and Xbox, PS4, PS5 and 8BitDo ids read as A both ways. AUTO asks
 `SDL_GameControllerGetType`; a pad SDL cannot name counts as Xbox, which is why the row exists.
+The row shows what AUTO found, `AUTO (PLAYSTATION)`, and plain `AUTO` with no pad plugged in.
 The menu's own hints follow it too (`PadButtonName`); PlayStation's shapes are three extra
 characters of the 5x7 font.
 

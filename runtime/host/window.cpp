@@ -921,8 +921,8 @@ void PrintKeyMap()
 }
 
 // What SDL knows the open pad to be. Written on the window thread, read by whoever draws
-// a prompt. Xbox while there is no pad, or one SDL cannot name: it is what the game ships.
-std::atomic<int> g_detectedLayout{ int(CzPadLayout::Xbox) };
+// a prompt. Auto while there is no pad; Xbox for one SDL cannot name.
+std::atomic<int> g_detectedLayout{ int(CzPadLayout::Auto) };
 
 CzPadLayout LayoutOf(SDL_GameControllerType type)
 {
@@ -981,7 +981,7 @@ void CloseController(SDL_JoystickID which)
     SDL_GameControllerClose(g_controller);
     g_controller = nullptr;
     g_controllerId = -1;
-    g_detectedLayout.store(int(CzPadLayout::Xbox), std::memory_order_relaxed);
+    g_detectedLayout.store(int(CzPadLayout::Auto), std::memory_order_relaxed);
 }
 
 // DRIVE THE MOTORS (part 108). Window thread only — SDL_GameControllerRumble writes
@@ -1882,6 +1882,7 @@ SettingsMenu::Machine LauncherMachine(SDL_Window* win, SDL_Renderer* ren, bool p
     SettingsMenu::Machine m;
     m.padPrompts = pad;
     m.padLayout = Host_PadLayout();
+    m.padDetected = CzPadLayout(g_detectedLayout.load(std::memory_order_relaxed));
     m.refreshNs = WindowRefreshNs(win);
 #if defined(__APPLE__)
     // Whether this Mac's GPU has it is only known once the renderer is up. The builds need
@@ -2287,6 +2288,7 @@ bool Host_RunLauncher(const std::string& xexPath)
         }
         machine.padPrompts = pad;
         machine.padLayout = Host_PadLayout();
+        machine.padDetected = CzPadLayout(g_detectedLayout.load(std::memory_order_relaxed));
         SettingsMenu::LauncherBox box = problem;
         if (installed && box.kind == SettingsMenu::LauncherBox::Install)
             box.kind = SettingsMenu::LauncherBox::Play;
@@ -3096,6 +3098,7 @@ SettingsMenu::Machine Host_PanelMachine()
     m.inGame = true;
     m.padPrompts = NativeKbm_LastInputIsPad();
     m.padLayout = Host_PadLayout();
+    m.padDetected = CzPadLayout(g_detectedLayout.load(std::memory_order_relaxed));
     Host_DisplaySize(&m.screenW, &m.screenH);
     {
         std::lock_guard<std::mutex> lock(g_displayModesMutex);
@@ -3115,9 +3118,11 @@ SettingsMenu::Machine Host_PanelMachine()
 CzPadLayout Host_PadLayout()
 {
     const CzPadLayout chosen = Settings_PadLayout();
-    return chosen != CzPadLayout::Auto
-               ? chosen
-               : CzPadLayout(g_detectedLayout.load(std::memory_order_relaxed));
+    if (chosen != CzPadLayout::Auto)
+        return chosen;
+    const CzPadLayout detected = CzPadLayout(g_detectedLayout.load(std::memory_order_relaxed));
+    // No pad: Xbox, the art the game ships.
+    return detected != CzPadLayout::Auto ? detected : CzPadLayout::Xbox;
 }
 
 bool Host_PadState(uint32_t userIndex, HostPadState& out)
