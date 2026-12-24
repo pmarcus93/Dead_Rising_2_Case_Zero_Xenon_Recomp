@@ -355,6 +355,7 @@ def run_once(args, run_dir, extra_env):
         # ordinary input path, but the native mouse camera is a second one: a mouse moved
         # during a run turned the camera off the crowd (3,000 draws, not 8,000).
         "CZ_NO_NATIVE_KBM": "1",
+        "CZ_NO_AUDIO_OUT": "1",     # silent: decoding and mixing still run, no device opens
         # The route's own flags: nobody dies, and nothing pushes the player off the spot.
         "CZ_DEBUG_FLAGS": "CHUCK GOD MODE,DISABLE DEATH SEQUENCE,ZOMBIES IGNORE ALL HUMANS",
         "CZ_SETTINGS_FILE": str(settings),
