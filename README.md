@@ -30,7 +30,7 @@ The **whole game**, start to finish, with the Xbox 360's own audio, plus:
 
 ### Made for the Mac
 
-The Mac version is developed and tuned on Apple Silicon, not just ported to it:
+The Mac version is developed and tuned on Apple Silicon:
 
 - **Crowds about a third faster** in v1.2.0, measured on an M4 Pro.
 - **MetalFX upscaling** and sharp, full Retina resolution.
