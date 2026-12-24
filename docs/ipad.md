@@ -114,9 +114,51 @@ Owed: the crowd route with `CZ_CAP_LATE` at 1, 0 and 1. It needs the route's deb
 | `CZ_VK_NO_DODRAW=1` (no draw work) | 16.66 | 4% | 6.16 | 2.10 | 6.62 |
 
 One run each. **The title's Main Thread needs 6 ms when we do not draw and 16 when we do**, so most of
-its time is not its own code. How that divides between slower cores, a lower clock and shared
-memory is not measured. A Time Profiler run found the four frame threads on the efficiency cores
+its time is not its own code. **The next section measured why: the iPad lowers its clock.** A Time Profiler run found the four frame threads on the efficiency cores
 for about half of their time.
+
+### Why the crowd is slow: the clock, not the work (2026-12-24)
+
+`CZ_THREAD_COUNTERS=120`, one run in the crowd that started cool (`nominal`), one with
+`CZ_VK_NO_DODRAW=1` that started hot (`serious`). Main Thread:
+
+| moment | CPU ms | instructions, M | fast cores | slow cores | time on the slow cores |
+|---|---|---|---|---|---|
+| in the crowd, first 6 s | 6.3 | 29 | 3.00 GHz | 2.06 GHz | 7% |
+| about 15 s later | 9.6 | 32 | 1.78 | 2.06 | 15% |
+| end of the run | 15.4 | 35 | 1.34 | 1.63 | 70% |
+| no draw work, end of the run | 6.5 | 33 | 2.51 | 2.05 | 4% |
+
+The work is nearly the same in every row. **Cool, the crowd is far inside a 60 fps frame** (6.3 ms
+of game logic, 4.5 ms of `cz-draw`); then the fast cores fall from 3.0 to 1.3 GHz and
+the scheduler moves the threads to the slow ones. Every thread slows together, which is
+why it looked as if drawing slowed the game's logic. So what counts on the iPad is the energy of a
+frame, CPU and GPU together. How it divides between them is not measured.
+
+A third run, on battery and after a longer rest, held 3.0 GHz in the crowd for about 48 s, then fell
+to about 1.4 GHz within a few seconds, while the system still said `nominal`. The first run was
+plugged in and held it for about 7 s. Two things changed at once (the cable and the rest), so this
+does not say which one mattered. **A run shorter than a minute from cool can miss the drop entirely.**
+
+**The same frame costs three times the CPU energy at full clock.** One run on battery, about seven
+minutes after the previous one, energy as the kernel bills it (CPU only):
+
+| in the crowd | CPU power | CPU energy a frame | fps |
+|---|---|---|---|
+| full clock (3.0 GHz), about 18 s | 4.1 W | 72 mJ | 57 |
+| after the drop | 1.0 W | 25 mJ | 42 |
+
+The game's threads need only a part of the frame at 3.0 GHz (6 ms of 16.7 for the Main Thread), so they
+sprint and then wait, which is the most expensive way to do the work. The lever this points to: let
+work that is not on the critical path run on the slow cores (2.06 GHz), and need less peak clock on
+the rest. Not tried yet. The GPU's power is not in these figures and is not measured; Xcode's
+Power Profiler gave no data over Wi-Fi (a running app is missing from the process list, and
+the template refuses "all processes").
+
+Refuted on the way: the Draw Thread's instructions (33 M a frame, as many as the Main Thread's, at
+a low CPI) are not its 50 us fence spin. `CZ_FENCE_PARK_SPIN_US=0` left them at 33 M. Worth knowing
+for any spin on Apple silicon (measured on an M4 Pro): `yield` does not slow a loop at all, `isb`
+takes 8 ns, and `wfe` rests the core for about 1.35 us or until the watched line is written.
 
 **Asking for the fast cores: no gain shown, not kept.** Quality-of-service classes on the frame's
 threads (user interactive) and the guard workers (user initiated), alternated on and off:
@@ -142,6 +184,19 @@ jump) and 28 with `CZ_MVK_SYNC_SUBMIT=1`, so nothing here says whether the async
 involved. MoltenVK 1.4.2 signals a fence only after it has finished reading the command buffers,
 and the waits before our resets read correct. An AddressSanitizer build of the runtime (not of the
 generated code or MoltenVK) reached the menu and the crowd on a Mac with no bad write.
+
+A fourth, on 2026-12-24 at 13:57, again as the DebugJump screen came up, and the first with Apple's
+full report: signal 6, `abort()` inside Apple's GPU driver (`AGX::RenderContext`, starting a render
+encoder) < `MVKCmdClearImage::encode`, on MoltenVK's queue thread. The only colour clear a normal
+frame records is the one that blackens the bars of the swapchain image (`vkCmdClearColorImage` on
+`R->swap.images`), so that is probably the one. At that moment `cz-draw` was recording the next
+frame, inside `SnapshotViewSlot` > `RunImmediate` > `vkQueueWaitIdle`. 2.7 GB in use, 5.5 GB free,
+heat `nominal`. Checked and not the cause as far as the code shows: MoltenVK's `waitIdle` does wait
+for the queue thread; no command pool is used by two threads; Vulkan validation on a Mac through
+the same screen reports no lifetime or threading error. **Suspected, not proven:** MoltenVK 1.4.2
+releases a swapchain image's old drawable inside `vkAcquireNextImageKHR` without a lock, while its
+queue thread may still use it. Our fence order leaves little room for that overlap.
+The reports are on the iPad: `devicectl device copy from --domain-type systemCrashLogs`.
 
 **Open: a regular spike.** About every 0.85 s the Main Thread spends 5 to 15 ms in `sub_825A3FC0`,
 which clips triangles against six planes (it looks like decal placement). In a windowed run the

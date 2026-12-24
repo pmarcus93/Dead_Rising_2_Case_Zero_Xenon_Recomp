@@ -21,6 +21,8 @@
 #include <cstdint>
 #include <thread>
 
+#include <string>
+
 #include "../kernel/kobject.h"
 
 constexpr uint32_t kDefaultGuestStackSize = 0x40000;
@@ -121,6 +123,8 @@ struct GuestThread
     // so the guest's own CPU per frame is on the same line, over the same window, as
     // the pump's (part 116 — the quantity a guest-side change is measured by).
     static double CpuSecondsOf(const char* name);
+    // What the title named the calling thread, or its guest id in hex.
+    static std::string NameOfThisThread();
     // CZ_GUEST_PIN (part 118): move the host thread the title just named onto its
     // reserved core, if the arm reserves one for that name. No-op otherwise.
     static void PinHostByName(const char* name);

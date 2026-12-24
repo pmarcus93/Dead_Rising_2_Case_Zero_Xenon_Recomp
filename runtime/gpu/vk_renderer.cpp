@@ -25,6 +25,7 @@
 #include "../cpu/guest_thread.h"
 #include "../cpu/speedrun_block.h"   // the state name CZ_PACING_LOG tags presents with
 #include "../cpu/thread_budget.h"
+#include "../cpu/thread_counters.h"
 
 #include <vulkan/vulkan.h>
 #if defined(__APPLE__)
@@ -2692,6 +2693,7 @@ void GuardWorker(unsigned workerIdx)
             seen = gp.generation;
         }
         const uint64_t busy0 = NowNs();
+        ThreadCounters::Tick("cz-guard");
         // Record chunks FIRST: a chunk blocks THIS frame's submit where a guard job
         // is a prediction for the next frame — the priorities are not symmetric.
         ParRec_WorkerDrain(workerIdx);

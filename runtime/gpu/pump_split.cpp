@@ -43,6 +43,7 @@
 #include "../cpu/fence_wait.h"
 #include "../cpu/speedrun_block.h"
 #include "../cpu/thread_budget.h"
+#include "../cpu/thread_counters.h"
 #include "../cpu/timebase.h"
 #include "../host/window.h"
 #include "pm4.h"
@@ -476,6 +477,8 @@ void Consume(uint64_t limit)
                 const uint32_t hh = g_log[(t + 3) & kLogMask];
                 t += 4;
                 VkRenderer_OnSwap(g_base, front, w, hh);
+                ThreadCounters::Frame();
+                ThreadCounters::Tick("cz-draw");
                 Host_Present(front, w, hh);
                 SpeedrunBlock_Publish(g_base);   // the other swap site; see pm4.cpp
                 cz_timebase::AdvanceFrame();
@@ -762,6 +765,7 @@ void EnqueueTileClear(uint32_t control, uint32_t color, uint32_t depth)
 
 void EnqueueSwap(uint32_t frontBuffer, uint32_t width, uint32_t height)
 {
+    ThreadCounters::Tick("cz-pump");
     uint32_t* p = Reserve(4);
     p[0] = kSwap;
     p[1] = frontBuffer;

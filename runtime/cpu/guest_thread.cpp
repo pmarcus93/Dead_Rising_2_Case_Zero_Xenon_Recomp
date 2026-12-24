@@ -42,6 +42,7 @@ static int HostTid()
 #endif
 }
 #include "thread_budget.h"
+#include "thread_counters.h"
 
 constexpr size_t kPcrSize = 0xAB0;
 constexpr size_t kTlsSize = 0x100; // 64 slots x 4 bytes — matches the XEX header
@@ -261,7 +262,10 @@ static void WaitCallerRecord(GuestThread::WaitKind kind, uint64_t ns)
     }
 }
 
-GuestThread::WaitScope::WaitScope(WaitKind k) : kind(k), t0(MonoNs()) {}
+GuestThread::WaitScope::WaitScope(WaitKind k) : kind(k), t0(MonoNs())
+{
+    ThreadCounters::Tick();
+}
 GuestThread::WaitScope::~WaitScope()
 {
     const uint64_t ns = MonoNs() - t0;
@@ -283,6 +287,20 @@ void GuestThread::PinHostByName(const char* name)
     }
     ThreadBudget_DescribeThread(h, name);
     ThreadBudget_PinNamedThread(name, h);
+}
+
+std::string GuestThread::NameOfThisThread()
+{
+    const uint32_t tid = GetCurrentThreadId();
+    {
+        std::lock_guard lk(g_hostThreadMutex);
+        for (const auto& [name, id] : g_tidByName)
+            if (id == tid)
+                return name;
+    }
+    char hex[16];
+    snprintf(hex, sizeof hex, "%08X", tid);
+    return hex;
 }
 
 double GuestThread::CpuSecondsOf(const char* name)
