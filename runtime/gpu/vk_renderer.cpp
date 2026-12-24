@@ -18175,15 +18175,15 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
             const size_t bytes = size_t(ow) * oh * 4;
             const HostOverlayMap at = Host_OverlayMap(R->swap.width, R->swap.height, baseW, baseH);
             const double sc = at.scale;
-            // Centered horizontally when the window is wider than the panel's 16:9
-            // logical frame (a 21:9 window, part 60): the height ratio alone would
-            // park a "centered" panel left of the window's center.
-            const double offX = at.offX;
+            // The panel's 16:9 logical frame is centered in the window both ways, whether
+            // the window is wider (21:9) or taller (16:10, an iPad).
+            const double offX = at.offX, offY = at.offY;
             const int32_t dx0 = int32_t(std::max(0.0, offX + ox * sc));
-            const int32_t dy0 = int32_t(std::max(0.0, oy * sc));
+            const int32_t dy0 = int32_t(std::max(0.0, offY + oy * sc));
             const int32_t dx1 =
                 int32_t(std::min(double(R->swap.width), offX + (ox + ow) * sc));
-            const int32_t dy1 = int32_t(std::min(double(R->swap.height), (oy + oh) * sc));
+            const int32_t dy1 =
+                int32_t(std::min(double(R->swap.height), offY + (oy + oh) * sc));
             const bool fits = dx1 > dx0 && dy1 > dy0;
 
             if (fits && (!R->swap.overlay.image || R->swap.overlay.width != ow ||

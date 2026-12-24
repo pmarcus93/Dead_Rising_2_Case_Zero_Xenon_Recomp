@@ -3133,7 +3133,8 @@ static void PanelPointer(int mx, int my, SettingsMenu::PanelInput::Kind kind, in
     const SettingsMenu::Picture p =
         SettingsMenu::DrawPanel(Host_PanelMachine(), SettingsMenu::PanelCursor(), cw, ch);
     SettingsMenu::PanelInput in{ kind, {}, notches };
-    if (SettingsMenu::Hit(p, int((mx - at.offX) / at.scale), int(my / at.scale), in.action))
+    if (SettingsMenu::Hit(p, int((mx - at.offX) / at.scale), int((my - at.offY) / at.scale),
+                          in.action))
         SettingsMenu::QueuePanelInput(in);
 }
 

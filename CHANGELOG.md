@@ -19,6 +19,11 @@ game's busiest street crowd. They do not add up, and your machine will differ.
   and writes memory. A crowd frame went from 11.9 to 11.4 ms, or from 19.6 to 18.4 ms in
   power-saving mode.
 
+### Fixed
+
+- The in-game settings menu is centred on screens taller than 16:9, such as a MacBook's. It
+  used to sit to the right.
+
 ## [1.2.0] - 2026-12-22
 
 The first release of Case Zero Recomp Forward: everything since v1.1.3. It is for Windows and
