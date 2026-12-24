@@ -91,6 +91,7 @@ struct State
                                 // launcher (pre-boot) is its home (part 99).
     bool skipIntroLogos = false; // skip LegalScreen/BCGIntro at boot (part 99).
                                  // OFF by default: they are legal notices.
+    CzPadLayout padLayout = CzPadLayout::Auto;
 };
 
 // The frame cap: 0 (OFF) or 20..500 fps. Until 2026-12-21 a set (30 60 90 120 240 480);
@@ -148,13 +149,15 @@ void SaveLocked()
             "mouse_sens=%d\n"     // 1..10
             "language=%d\n"       // Xbox ID: 1=en 2=ja 4=fr 5=es 6=it 7=ko
             "skip_intro_logos=%d\n" // 1 = jump straight to the title screen
-            "metalfx=%d\n",      // macOS: 0 off, 1 on
+            "metalfx=%d\n"       // macOS: 0 off, 1 on
+            "controller_layout=%d\n", // 0 auto, 1 Xbox, 2 PlayStation, 3 Nintendo
             int(g_state.displayMode), g_state.resW, g_state.resH, g_state.renderScale,
             g_state.vsync ? 1 : 0, g_state.shadowTier, g_state.msaa, g_state.fpsCap,
             g_state.fov, g_state.aspect, g_state.rtShadows, g_state.exposureX10,
             g_state.crowdLodX10, g_state.worldLodX10, g_state.shadowBiasX100,
             g_state.mouseSens,
-            g_state.language, g_state.skipIntroLogos ? 1 : 0, g_state.metalfx);
+            g_state.language, g_state.skipIntroLogos ? 1 : 0, g_state.metalfx,
+            int(g_state.padLayout));
     fclose(f);
 }
 
@@ -257,6 +260,8 @@ static void LoadLocked(const std::string& path)
             g_state.mouseSens = int(v);
         else if (!strcmp(key, "skip_intro_logos"))
             g_state.skipIntroLogos = v != 0;
+        else if (!strcmp(key, "controller_layout") && v >= 0 && v <= 3)
+            g_state.padLayout = CzPadLayout(v);
         else if (!strcmp(key, "language"))
         {
             // Only the six IDs whose banks the disc carries. 3 (de) and 8 (zh)
@@ -484,6 +489,30 @@ void Settings_SetSkipIntroLogos(bool on)
     SaveLocked();
 }
 
+CzPadLayout Settings_PadLayout()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.padLayout;
+}
+
+void Settings_SetPadLayout(CzPadLayout layout)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_state.padLayout = layout;
+    SaveLocked();
+}
+
+const char* Settings_PadLayoutName(CzPadLayout layout)
+{
+    switch (layout)
+    {
+        case CzPadLayout::Xbox:        return "XBOX";
+        case CzPadLayout::PlayStation: return "PLAYSTATION";
+        case CzPadLayout::Nintendo:    return "NINTENDO";
+        default:                       return "AUTO";
+    }
+}
+
 int Settings_Language()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -638,7 +667,7 @@ CzSettingsDefaults Settings_Defaults()
     const State d;
     return { d.displayMode, d.resW, d.resH, d.vsync, d.shadowTier, d.msaa, d.fpsCap, d.fov,
              d.exposureX10, d.crowdLodX10, d.worldLodX10, d.shadowBiasX100, d.metalfx,
-             d.mouseSens, d.language, d.skipIntroLogos };
+             d.mouseSens, d.language, d.skipIntroLogos, d.padLayout };
 }
 
 int Settings_BootLanguage()

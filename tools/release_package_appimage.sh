@@ -23,7 +23,7 @@
 #                             (tools/release/make_icon.py) — no Capcom byte ships
 #   usr/                      the staged bundle minus assets/: cz_runtime, lib/ (SDL2,
 #                             ffmpeg, libstdc++, libdxcompiler.so), prewarm.keys,
-#                             vs_recipes.bin, kbm_chips/, cz_defaults.env, README,
+#                             vs_recipes.bin, kbm_chips/, pad_chips/, cz_defaults.env, README,
 #                             THIRD_PARTY.md, LICENSE, tools/extract_stfs.py
 #
 # The runtime binary is fetched once from the type2-runtime project's releases and cached

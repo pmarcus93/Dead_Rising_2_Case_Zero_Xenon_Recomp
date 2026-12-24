@@ -16,11 +16,14 @@
 //     polls the pad, host/window.cpp draws it and turns the mouse into actions.
 //
 // Rows are drawn with the 5x7 font (host/ui_font.h) in the SUBTITLES row's language.
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "settings.h"
 
 namespace SettingsMenu
 {
@@ -42,13 +45,17 @@ enum Button : uint32_t
 // Q / E = LB / RB. `vk` is a Windows virtual-key code, on every platform.
 uint32_t ButtonForKey(uint16_t vk);
 
+// What is printed on the pad where the Xbox pad has this button (kA, kB, kY, kLB, kRB).
+// PlayStation's shapes are characters of the font (host/ui_font.h).
+const char* PadButtonName(uint32_t button, CzPadLayout layout);
+
 enum class Tab : int { Display, Graphics, Game, Count };
 
 enum class Row : int
 {
     Resolution, DisplayMode, VSync, FrameCap, FieldOfView, MetalFx,
     Shadows, ShadowBias, Msaa, Brightness, ZombieDetail, WorldDetail,
-    MouseSensitivity, Subtitles, SkipIntroLogos,
+    PadLayout, MouseSensitivity, Subtitles, SkipIntroLogos,
     Count   // also "no row": the player is on the tabs
 };
 
@@ -57,6 +64,8 @@ struct Machine
 {
     bool inGame = false;         // the panel; false = the launcher
     bool padPrompts = false;     // name pad buttons rather than keys
+    CzPadLayout padLayout = CzPadLayout::Xbox;   // and whose: Host_PadLayout(), never Auto
+    CzPadLayout padDetected = CzPadLayout::Auto; // the pad plugged in; Auto = none
     uint32_t screenW = 0, screenH = 0;                    // 0 = unknown
     std::vector<std::pair<uint32_t, uint32_t>> sizes;     // the Resolution row's list
     uint64_t refreshNs = 0;      // the screen's refresh period (host/refresh_caps.h)
@@ -128,6 +137,25 @@ private:
     uint32_t prev_ = 0;
     uint64_t lastEdge_ = 0;
     uint64_t next_ = UINT64_MAX;
+};
+
+// The left stick as a D-pad, one axis at a time: `held` with this axis brought up to date.
+// `less` and `more` are the buttons for its negative and positive ends. A direction is
+// entered at about 3/4 deflection and left below 1/4, because with a single threshold a
+// stick resting near it chatters.
+uint32_t StickDirections(uint32_t held, int value, uint32_t less, uint32_t more);
+
+// The other direction: the press that closed the panel must not act in the game. The panel
+// closes on the way down, so for as long as that finger rests the game would find a button
+// it had not seen before, and B backed out of the Options menu too.
+class HeldOver
+{
+public:
+    // Call on every poll with what is held; returns the part the game must not see.
+    uint32_t Update(uint32_t held, bool panelUp);
+
+private:
+    std::atomic<uint32_t> hidden_{ 0 };      // the title polls from more than one thread
 };
 
 // ---- drawing and the mouse -------------------------------------------------------

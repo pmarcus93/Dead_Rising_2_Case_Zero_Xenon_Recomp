@@ -231,6 +231,16 @@ mkdir -p "$STAGE/kbm_chips"
 cp "$ROOT/tools/release/kbm_chips"/*.dxt "$STAGE/kbm_chips/"
 echo "    kbm_chips/                      26 key-cap prompt icons (our art)"
 
+# The other pads' buttons (tools/gen_pad_icons.py), read by cpu/native_kbm.cpp. A missing
+# one would show as an Xbox button among the others, so all 18 of each or refuse.
+for LAYOUT in playstation nintendo; do
+    N=$(ls "$ROOT/tools/release/pad_chips/$LAYOUT"/*.dxt 2>/dev/null | wc -l)
+    [ "$N" -eq 18 ] || fail "tools/release/pad_chips/$LAYOUT has $N of 18 button icons"
+    mkdir -p "$STAGE/pad_chips/$LAYOUT"
+    cp "$ROOT/tools/release/pad_chips/$LAYOUT"/*.dxt "$STAGE/pad_chips/$LAYOUT/"
+done
+echo "    pad_chips/                      2 x 18 controller button icons (our art)"
+
 # RELEASE DEFAULTS (part 85). Every dev recipe says CZ_VKDRAW=1 out loud and the
 # binary defaults it off, because the same binary with it unset is the control arm for
 # every renderer claim. A player gets the opposite default from this file, which

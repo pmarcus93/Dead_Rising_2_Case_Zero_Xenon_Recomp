@@ -58,7 +58,32 @@ below gives the variable and what it is set to, because that is often in another
 
 B asks in the launcher because pads are read by position. On one with Nintendo's lettering
 the button marked A is B, and the first person to try one pressed it to play and saw the
-launcher vanish. SDL swaps the letters only for pads it knows to be Nintendo's.
+launcher vanish.
+
+**The left stick is a D-pad in both menus** (`StickDirections`): a direction is entered at about 3/4
+deflection and left below 1/4, and repeats like a held button. The panel reads it in
+`XamInputGetState` before the pad is hidden from the game. Checked 2026-12-24 on macOS with
+synthetic stick entries (`LSRIGHT@200`): the tabs, the rows and a held value all moved.
+
+**The press that closes the panel stays the panel's** (`HeldOver`, applied in `XamInputGetState`).
+The panel closes on the way down, so the game's next poll used to find B newly held and left HELP &
+OPTIONS as well. What is held at that moment, the left stick included, is now hidden from the game
+until it is let go; other buttons pass. Checked 2026-12-24 on macOS with synthetic presses, 150 ms each: one B left the old
+build on the main menu and the new one in HELP & OPTIONS, where the next B worked. The route, from
+the title screen:
+`CZ_FAKE_START_MS=20000 CZ_FAKE_PRESS_MS=1000`
+`CZ_FAKE_PRESS_SEQ=START,NONE@3500,DOWN,A,NONE,DOWN,DOWN,DOWN,A,NONE,B,NONE,NONE,B,NONE`.
+
+**CONTROLLER LAYOUT** (`controller_layout`, 0 auto, 1 Xbox, 2 PlayStation, 3 Nintendo) says whose
+button names the prompts carry; it never moves a button. SDL's own default goes by the letter
+for pads it knows to be Nintendo's and by position for the rest, so two pads with the same
+lettering played differently. `ReadPadsByPosition` (`host/window.cpp`) turns that off. Checked
+with SDL's virtual pads: a Switch Pro id's first button reads as B by default and as A with the
+hint at 0, and Xbox, PS4, PS5 and 8BitDo ids read as A both ways. AUTO asks
+`SDL_GameControllerGetType`; a pad SDL cannot name counts as Xbox, which is why the row exists.
+The row shows what AUTO found, `AUTO (PLAYSTATION)`, and plain `AUTO` with no pad plugged in.
+The menu's own hints follow it too (`PadButtonName`); PlayStation's shapes are three extra
+characters of the 5x7 font.
 
 Ladders (field of view, brightness, detail) stop at their ends and repeat while held, after
 400 ms and then every 100 ms. Lists without an order (display mode, language, on/off) wrap
@@ -69,7 +94,7 @@ down together with left or right only moves.
 ## Checking it without a window
 
 `settings_menu_test` drives every row and lays out every tab, in four languages, for keys
-and for a pad, in both frames: 2,880 pictures, each checked for text or boxes past their
+and for a pad, in both frames: 6,016 pictures, each checked for text or boxes past their
 edge and for characters the 5x7 font does not have. `--dump DIR` writes them as PPM files.
 It was run against four deliberate faults (a longer label, a wrong brightness step, a slower
 repeat, a click area moved 37 pixels) and each failed the prediction that covers it; so did

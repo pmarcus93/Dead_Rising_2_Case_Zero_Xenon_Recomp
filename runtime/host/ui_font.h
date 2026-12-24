@@ -8,3 +8,6 @@
 // character the font does not have (a space included), which draws as a gap. Lower case
 // draws as upper case.
 const char* UiGlyph(char c);
+
+// PlayStation's face buttons, as strings of one character each.
+inline constexpr char kUiCross[] = "\x01", kUiCircle[] = "\x02", kUiTriangle[] = "\x03";
