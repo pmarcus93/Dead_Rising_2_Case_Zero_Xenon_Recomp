@@ -67,9 +67,8 @@ STROKES = {
 }
 
 
-def text(dr, s, cx, cy, height, weight, fill):
+def text(dr, s, cx, cy, height, weight, fill, gap=0.30):
     """Centre s, a string or a list of STROKES names, on (cx, cy). Round joints and ends, so no corner of a stroke is notched."""
-    gap = 0.30
     x = cx - (sum(WIDTH[c] for c in s) + gap * (len(s) - 1)) * height / 2
     for c in s:
         for line in STROKES[c]:
@@ -119,8 +118,10 @@ def round_button(n, legend, small, face=((74, 76, 82), (36, 37, 41)),
     return img
 
 
-def shoulder(n, legend, small, shape, ring, face, ink, size, cy=0.51):
-    """A bumper or trigger: `shape` is the left one's outline, mirrored for the right."""
+def shoulder(n, legend, small, shape, ring, face, ink, size, cy=0.51,
+             weight=0.10, gap=0.30):
+    """A bumper or trigger: `shape` is the left one's outline, mirrored for the right.
+    `weight` is the small size's; the large one has pixels enough for one weight."""
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     if "R" in legend:
         shape = [(1 - x, y) for x, y in shape]
@@ -148,7 +149,7 @@ def shoulder(n, legend, small, shape, ring, face, ink, size, cy=0.51):
         body(0.04, *ring)
     body(0.08 if ring else 0.05, *face)
     text(ImageDraw.Draw(img), legend, n / 2, n * cy, n * size,
-         n * (0.10 if small else 0.085), ink)
+         n * (weight if small else 0.085), ink, gap)
     return img
 
 
@@ -172,8 +173,11 @@ def nintendo():
         for side in "LR":
             glyphs[f"{side}Bbutton{suffix}"] = (
                 n, shoulder, (side, small, NINTENDO_BUMPER, *NINTENDO_GREY, 0.31))
+            # At 32 pixels the Z's flat strokes ran into the letter beside it: thinner and
+            # further apart there.
+            spec = (0.31, 0.51, 0.075, 0.42) if small else (0.31,)
             glyphs[f"{side}Tbutton{suffix}"] = (
-                n, shoulder, ("Z" + side, small, NINTENDO_TRIGGER, *NINTENDO_GREY, 0.31))
+                n, shoulder, ("Z" + side, small, NINTENDO_TRIGGER, *NINTENDO_GREY, *spec))
     return glyphs
 
 
