@@ -140,6 +140,21 @@ to about 1.4 GHz within a few seconds, while the system still said `nominal`. Th
 plugged in and held it for about 7 s. Two things changed at once (the cable and the rest), so this
 does not say which one mattered. **A run shorter than a minute from cool can miss the drop entirely.**
 
+**The same frame costs three times the CPU energy at full clock.** One run on battery, about seven
+minutes after the previous one, energy as the kernel bills it (CPU only):
+
+| in the crowd | CPU power | CPU energy a frame | fps |
+|---|---|---|---|
+| full clock (3.0 GHz), about 18 s | 4.1 W | 72 mJ | 57 |
+| after the drop | 1.0 W | 25 mJ | 42 |
+
+The game's threads need only a part of the frame at 3.0 GHz (6 ms of 16.7 for the Main Thread), so they
+sprint and then wait, which is the most expensive way to do the work. The lever this points to: let
+work that is not on the critical path run on the slow cores (2.06 GHz), and need less peak clock on
+the rest. Not tried yet. The GPU's power is not in these figures and is not measured; Xcode's
+Power Profiler gave no data over Wi-Fi (a running app is missing from the process list, and
+the template refuses "all processes").
+
 Refuted on the way: the Draw Thread's instructions (33 M a frame, as many as the Main Thread's, at
 a low CPI) are not its 50 us fence spin. `CZ_FENCE_PARK_SPIN_US=0` left them at 33 M. Worth knowing
 for any spin on Apple silicon (measured on an M4 Pro): `yield` does not slow a loop at all, `isb`

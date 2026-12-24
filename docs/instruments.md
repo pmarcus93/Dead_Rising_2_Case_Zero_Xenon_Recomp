@@ -3267,6 +3267,8 @@ CZ_THREAD_COUNTERS=<frames>   **Apple only.** Per thread, every N frames: CPU ms
                    work from a slower clock, and on the iPad it was the clock (docs/ipad.md).
                    A thread prints only when it uses 0.05 ms a frame or more; the three cz-guard
                    threads print one line each under one name.
+                   A `process CPU energy` line gives watts and millijoules a frame, as the kernel
+                   bills them: the CPU only, the GPU is not in it.
 CZ_VK_FRAME_TRACE=<file>   **STANDALONE since part 83 — it used to require CZ_FPS_LOG and
                    say nothing when armed without it.** The write sits inside the
                    `if (fpsLogSec > 0)` block, so arming the trace alone opened no file,

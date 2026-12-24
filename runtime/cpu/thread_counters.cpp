@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 #include "guest_thread.h"
@@ -9,6 +10,8 @@
 #if defined(__APPLE__)
 #include <dlfcn.h>
 #include <mach/mach_time.h>
+#include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 namespace ThreadCounters
@@ -69,6 +72,38 @@ double TicksToMs(uint64_t t)
     }();
     return double(t) * k;
 }
+
+// The energy the kernel bills this process for: the CPU's, not the GPU's. Watts say how close
+// a run is to the heat limit, millijoules a frame say what a frame costs whatever the clock.
+void ReportEnergy(uint64_t frame, uint64_t frames)
+{
+    using Usage = int (*)(int pid, int flavor, void* out);
+    static const Usage fn = Usage(dlsym(RTLD_DEFAULT, "proc_pid_rusage"));
+    static uint64_t lastNj = 0, lastFastNj = 0, lastNs = 0;   // cz-draw only
+    rusage_info_v6 u{};
+    if (!fn || fn(getpid(), RUSAGE_INFO_V6, &u) != 0 || u.ri_energy_nj == 0)
+    {
+        static bool said = false;
+        if (!said)
+            fprintf(stderr, "[counters] this system gives no CPU energy figure\n");
+        said = true;
+        return;
+    }
+    const uint64_t ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (lastNs)
+    {
+        const double nj = double(u.ri_energy_nj - lastNj);
+        fprintf(stderr,
+                "[counters] frame %llu  process CPU energy  %.2f W  %.1f mJ a frame  fast cores "
+                "%.0f%%  %.1f fps\n",
+                (unsigned long long)frame, nj / double(ns - lastNs), nj * 1e-6 / double(frames),
+                nj > 0 ? 100.0 * double(u.ri_penergy_nj - lastFastNj) / nj : 0.0,
+                double(frames) * 1e9 / double(ns - lastNs));
+    }
+    lastNj = u.ri_energy_nj;
+    lastFastNj = u.ri_penergy_nj;
+    lastNs = ns;
+}
 }   // namespace
 
 void Report(const char* name)
@@ -118,6 +153,8 @@ void Report(const char* name)
                     ghz[1], 100.0 * ms[1] / total, 100.0 * TicksToMs(sum.systemTime) / total);
         }
     }
+    if (name && strcmp(name, "cz-draw") == 0)
+        ReportEnergy(frame, frame - last.frame);
     last.frame = frame;
     for (int i = 0; i < kMaxLevels; i++)
         last.c[i] = now[i];
