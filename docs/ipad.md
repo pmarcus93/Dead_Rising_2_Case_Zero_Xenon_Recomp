@@ -101,6 +101,36 @@ close the GPU is to its limit: the GPU probably lowers its clock when it has tim
 Owed: the crowd route with `CZ_CAP_LATE` at 1, 0 and 1. It needs the route's debug flags
 (`tools/part80_crowdroute.sh`), or Chuck dies and the run returns to the title.
 
+### The crowd route, 2026-12-24
+
+`crowd_bench.py run --ipad`, 20 s standing in the crowd (about 4,400 to 5,000 draws), fullscreen,
+1280x800 with MetalFX, no cap. The iPad said `serious` at the start and end of every run.
+
+| run | frame, mean ms | missed 60 fps | game logic, CPU ms | cz-draw, CPU ms | GPU ms |
+|---|---|---|---|---|---|
+| normal, first | 18.89 | 65% | 15.85 | 11.11 | 13.07 |
+| normal, last | 19.79 | 80% | 16.80 | 11.91 | 13.81 |
+| 1920x1200 | 22.98 | 84% | 15.59 | 11.80 | 16.03 |
+| `CZ_VK_NO_DODRAW=1` (no draw work) | 16.66 | 4% | 6.16 | 2.10 | 6.62 |
+
+One run each. **The title's Main Thread needs 6 ms when we do not draw and 16 when we do**, so most of
+its time is not its own code. How that divides between slower cores, a lower clock and shared
+memory is not measured. A Time Profiler run found the four frame threads on the efficiency cores
+for about half of their time.
+
+**Asking for the fast cores: no gain shown, not kept.** Quality-of-service classes on the frame's
+threads (user interactive) and the guard workers (user initiated), alternated on and off:
+18.83 / 20.89 / 21.10 ms on, 20.79 / crashed / 21.28 off. The one large difference is the first pair,
+the start of the set. Not checked: whether the threads did move to the fast cores.
+
+**Open: a crash, once in 12 fullscreen runs.** In the menu, before the crowd: signal 11 in Apple's
+`IOGPUResourceSetPurgeable`, with an address that is not a resource. The report could not say which
+call led there; since then it prints the host's call stack on Apple systems.
+
+**Open: a regular spike.** About every 0.85 s the Main Thread spends 5 to 15 ms in `sub_825A3FC0`,
+which clips triangles against six planes (it looks like decal placement). In a windowed run the
+slow frames came with a period of about a second. The link is likely, not proven.
+
 ## Not done
 
 - **Vertex shaders the cache lacks cannot be translated**: DXC is not built for iPadOS, so
