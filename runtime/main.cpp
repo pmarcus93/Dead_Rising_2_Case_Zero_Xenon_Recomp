@@ -41,6 +41,14 @@ extern "C" unsigned int __stdcall timeBeginPeriod(unsigned int uPeriod);
 #include <gnu/libc-version.h>
 #include <sys/utsname.h>
 #endif
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#include <SDL_main.h> // UIKit owns the real main(); SDL starts the app and calls ours
+#include <mach/mach.h>
+#include <os/proc.h>
+#endif
+#endif
 
 #include <image.h> // XenonUtils: Image::ParseImage (devkit-key + LZX; see gotchas 15/16)
 
@@ -544,6 +552,12 @@ int main(int argc, char** argv)
                     key.c_str(), val.c_str(), key.c_str());
         }
     }
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    // The pipeline and texture caches default to ~/.cache, which the sandbox refuses: every
+    // launch compiled every pipeline again. Library/Caches is the app's own place for them.
+    if (const char* home = getenv("HOME"))
+        setenv("XDG_CACHE_HOME", (std::string(home) + "/Library/Caches").c_str(), 0);
+#endif
     Pm4_ReadTileOnceEnv();
 
 #if defined(__APPLE__)
@@ -732,6 +746,23 @@ int main(int argc, char** argv)
             return 1;
         }
     }
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    // iPadOS kills an app at its memory limit with no signal and no message, so the log has
+    // to have said how close it was. The footprint is the figure the limit is applied to.
+    std::thread([] {
+        for (;;)
+        {
+            task_vm_info_data_t info{};
+            mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+            task_info(mach_task_self(), TASK_VM_INFO, task_info_t(&info), &count);
+            fprintf(stderr, "[mem] footprint %llu MB, %llu MB left before iPadOS ends the app\n",
+                    (unsigned long long)(info.phys_footprint >> 20),
+                    (unsigned long long)(os_proc_available_memory() >> 20));
+            std::this_thread::sleep_for(std::chrono::seconds(10));
+        }
+    }).detach();
+#endif
 
     // Before anything can fault. A SIGSEGV in recompiled code otherwise reports only
     // a host backtrace, which names the guest function but not the address, object or

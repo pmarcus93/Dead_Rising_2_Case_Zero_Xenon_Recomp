@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Not only the memory limit: without it an app on an iPad Air M1 has 3.8 GB of address
+         space left beside the 4 GB guest map; with it, 63 GB. A free Apple ID may use it. -->
+    <key>com.apple.developer.kernel.increased-memory-limit</key><true/>
+</dict>
+</plist>

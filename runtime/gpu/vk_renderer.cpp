@@ -27,6 +27,7 @@
 
 #include <vulkan/vulkan.h>
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
 // VK_EXT_metal_objects' structs. Without __OBJC__ the header spells every Metal object as
 // an opaque void*, which is all the renderer ever does with them: it hands them to
 // metalfx_upscaler.mm, the only file that talks Metal.
@@ -9276,12 +9277,14 @@ bool CreateDevice()
             }
     }
 #if defined(__APPLE__)
+#if !TARGET_OS_IPHONE // the iPad links MoltenVK directly: there is no loader to ask
     // MoltenVK is a PORTABILITY driver: the loader hides it from vkEnumeratePhysicalDevices
     // unless the instance opts in, and the failure is "no Vulkan device", not a named
     // extension. Inserted FIRST because the validation fallbacks below pop_back() the
     // extensions they added and must not pop this one.
     instExts.insert(instExts.begin(), VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
     ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+#endif
     // MetalFX exports the MTLDevice (MetalFx_Init), and VK_EXT_metal_objects allows that
     // only from an instance created saying so (VUID-VkExportMetalObjectsInfoEXT-pNext-06791).
     // Declared under the same condition MetalFX is brought up on (a swapchain run without
@@ -38169,7 +38172,7 @@ bool VkRenderer_Diag()
     app.apiVersion = VK_API_VERSION_1_3;
     VkInstanceCreateInfo ici{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
     ici.pApplicationInfo = &app;
-#if defined(__APPLE__)
+#if defined(__APPLE__) && !TARGET_OS_IPHONE // the iPad links MoltenVK: no loader to ask
     const char* portExt[] = { VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME };
     ici.enabledExtensionCount = 1;
     ici.ppEnabledExtensionNames = portExt;

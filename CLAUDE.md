@@ -58,6 +58,7 @@ Then, by subject (all under `docs/`):
 | the launcher and the in-game settings panel | `settings-menu.md` |
 | speedrun interface | `speedrunning.md` (the handout), `speedrun-block.md` (the record) |
 | Steam Deck | `steam-deck-plan.md`, `steam-deck-testing.md` |
+| iPad (experimental) | `ipad.md` |
 | formats | `big-archive-format.md`, `xtr-decoder.md` |
 | captures | `xenia-capture-requests.md`, `../Xenia logs/Xenia_Run_Content.md` |
 | what transfers to another port | `reusability.md` |

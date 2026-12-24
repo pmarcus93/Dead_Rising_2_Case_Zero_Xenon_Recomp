@@ -30,6 +30,9 @@ struct State
 #ifdef CZ_DECK_DEFAULTS
     CzDisplayMode displayMode = CzDisplayMode::Borderless;
     uint32_t resW = 1280, resH = 800;   // the INTERNAL resolution (primary since rev 3)
+#elif defined(CZ_IOS_DEFAULTS)
+    CzDisplayMode displayMode = CzDisplayMode::Borderless;
+    uint32_t resW = 1280, resH = 720;   // the INTERNAL resolution (primary since rev 3)
 #else
     CzDisplayMode displayMode = CzDisplayMode::Windowed;
     uint32_t resW = 1280, resH = 720;   // the INTERNAL resolution (primary since rev 3)
@@ -37,11 +40,19 @@ struct State
     uint32_t renderScale = 1;           // legacy mirror, kept in sync for old readers
     bool vsync = false;         // false = MAILBOX (the part-54 default), true = FIFO
     int shadowTier = 2;         // the title rendered at full shadow resolution until now
+#ifdef CZ_IOS_DEFAULTS
+    int msaa = 0;               // a fanless tablet: no MSAA, and a 30 fps cap below
+#else
     int msaa = 2;               // EDRAM sample count: 0 = off (single-sample), 2, 4.
                                 // The part-93 default is 2x. Applies at the NEXT
                                 // LAUNCH (the persistent EDRAM is one image and every
                                 // pipeline states its count); CZ_VK_MSAA wins (part 108).
+#endif
+#ifdef CZ_IOS_DEFAULTS
+    int fpsCap = 30;
+#else
     int fpsCap = 0;             // 0 = OFF, i.e. the part-54 500-ceiling that never binds
+#endif
     int fov = 0;                // degrees of fov adjustment, -10..+30; 0 = OG (part 61)
     int aspect = 0;             // 0 = 16:9 (the title's own), 1 = 21:9 (part 60 wide mode)
     int rtShadows = 0;          // 0 = none (default), 1/2/3 = RT LOW/MED/HIGH.
@@ -59,7 +70,7 @@ struct State
     // the Deck "for performance reason" — twice the close-model zombies is twice their
     // draws, and the Deck is the GPU that cannot spare them. A setting the player has
     // saved wins over either default.
-#ifdef CZ_DECK_DEFAULTS
+#if defined(CZ_DECK_DEFAULTS) || defined(CZ_IOS_DEFAULTS)
     int crowdLodX10 = 10;
 #else
     int crowdLodX10 = 20;

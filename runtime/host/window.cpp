@@ -201,6 +201,7 @@ SettingsMenu::Machine Host_PanelMachine() { SettingsMenu::Machine m; m.inGame = 
 #include <vulkan/vulkan.h>
 #include <SDL_vulkan.h>
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
 #include <SDL_metal.h>
 #include <vulkan/vulkan_metal.h>
 #endif
@@ -3363,6 +3364,23 @@ void Host_WindowRun()
                     resized = true;   // malformed: complain once by doing nothing further
             }
         }
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+        // A TOUCH IS NOT A MOUSE IN PLAY. SDL reports a finger as the left mouse button, which
+        // is attack, and its drag as the camera, so a brush of the screen fought the pad and
+        // flipped the prompts to the keyboard's. The settings panel is where a tap means
+        // something. Changed only between touches: SDL drops the release of one it stopped
+        // following, and the button would stay down.
+        {
+            static int touchIsMouse = -1;
+            const int want = Settings_OverlayVisible() ? 1 : 0;
+            if (want != touchIsMouse && !SDL_GetMouseState(nullptr, nullptr))
+            {
+                SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, want ? "1" : "0");
+                touchIsMouse = want;
+            }
+        }
+#endif
 
         // Mouse capture tracks the focus and the overlays — the mouse camera is
         // ALWAYS ON (operator instruction, release session; the panel row is

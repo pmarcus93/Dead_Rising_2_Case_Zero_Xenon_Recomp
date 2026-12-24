@@ -1,5 +1,8 @@
 // See file_picker.h. macOS's half is file_picker_mac.mm.
 #include "file_picker.h"
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 #if defined(_WIN32)
 
@@ -50,6 +53,17 @@ Answer Open(void* owner, const std::function<void()>&, std::filesystem::path& ou
     if (SUCCEEDED(com))
         CoUninitialize();
     return answer;
+}
+} // namespace FilePicker
+
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+
+// The iPad app has no launcher: the game's data is copied into its Documents folder.
+namespace FilePicker
+{
+Answer Open(void*, const std::function<void()>&, std::filesystem::path&)
+{
+    return Answer::NoPicker;
 }
 } // namespace FilePicker
 
