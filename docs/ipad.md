@@ -14,6 +14,9 @@ tools/build_deps_ios.sh                                      # once: SDL2, ffmpe
 CZ_TEAM=<team id> tools/build_ios.sh --install <device id>   # `xcrun devicectl list devices`
 ```
 
+The app icon is cut from the box art in your unpacked game when the app is built, and is the
+project's own icon when there is none. No game art is in the repository.
+
 Copy the game's data once; reinstalling the app keeps it. The overlay folders
 (`game_patched`, `game_kbm`, `game_bootskip`) are optional, the app generates missing ones.
 

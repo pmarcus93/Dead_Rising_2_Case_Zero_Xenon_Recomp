@@ -35,6 +35,7 @@ vtool -set-build-version ios "$MIN" 26.0 -replace -output "$BUILD/cz_runtime.sta
 [ -f "$BUILD/cz_runtime.stamped" ] || fail "vtool wrote nothing"
 
 [ -n "${CZ_TEAM:-}" ] || { echo "compiled; set CZ_TEAM to sign and package"; exit 0; }
+swift "$ROOT/tools/ios/make_icon.swift" "$ROOT" "$SHELL_BUILD/Assets.xcassets"
 cmake -S "$ROOT/tools/ios" -B "$SHELL_BUILD" -G Xcode -DCMAKE_SYSTEM_NAME=iOS \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN" -DCZ_RUNTIME="$BUILD/cz_runtime.stamped" > /dev/null
 rm -rf "$SHELL_BUILD/Release-iphoneos"
