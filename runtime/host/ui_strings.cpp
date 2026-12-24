@@ -13,6 +13,9 @@
 #include "ui_strings.h"
 
 #include <cstdio>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 #include "settings.h"
 
@@ -229,7 +232,9 @@ constexpr Entry kTable[] = {
     // DoQuit
     {"QUIT", "QUITTER", "ESCI", "SALIR"},
     // PcSettings
-#if defined(__APPLE__)
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    {"IPAD SETTINGS", "PARAMETRES IPAD", "IMPOSTAZIONI IPAD", "AJUSTES IPAD"},
+#elif defined(__APPLE__)
     {"MAC SETTINGS", "PARAMETRES MAC", "IMPOSTAZIONI MAC", "AJUSTES MAC"},
 #else
     {"PC SETTINGS", "PARAMETRES PC", "IMPOSTAZIONI PC", "AJUSTES PC"},
