@@ -135,6 +135,11 @@ the scheduler moves the threads to the slow ones. Every thread slows together, w
 why it looked as if drawing slowed the game's logic. So what counts on the iPad is the energy of a
 frame, CPU and GPU together. How it divides between them is not measured.
 
+A third run, on battery and after a longer rest, held 3.0 GHz in the crowd for about 48 s, then fell
+to about 1.4 GHz within a few seconds, while the system still said `nominal`. The first run was
+plugged in and held it for about 7 s. Two things changed at once (the cable and the rest), so this
+does not say which one mattered. **A run shorter than a minute from cool can miss the drop entirely.**
+
 Refuted on the way: the Draw Thread's instructions (33 M a frame, as many as the Main Thread's, at
 a low CPI) are not its 50 us fence spin. `CZ_FENCE_PARK_SPIN_US=0` left them at 33 M. Worth knowing
 for any spin on Apple silicon (measured on an M4 Pro): `yield` does not slow a loop at all, `isb`
@@ -164,6 +169,19 @@ jump) and 28 with `CZ_MVK_SYNC_SUBMIT=1`, so nothing here says whether the async
 involved. MoltenVK 1.4.2 signals a fence only after it has finished reading the command buffers,
 and the waits before our resets read correct. An AddressSanitizer build of the runtime (not of the
 generated code or MoltenVK) reached the menu and the crowd on a Mac with no bad write.
+
+A fourth, on 2026-12-24 at 13:57, again as the DebugJump screen came up, and the first with Apple's
+full report: signal 6, `abort()` inside Apple's GPU driver (`AGX::RenderContext`, starting a render
+encoder) < `MVKCmdClearImage::encode`, on MoltenVK's queue thread. The only colour clear a normal
+frame records is the one that blackens the bars of the swapchain image (`vkCmdClearColorImage` on
+`R->swap.images`), so that is probably the one. At that moment `cz-draw` was recording the next
+frame, inside `SnapshotViewSlot` > `RunImmediate` > `vkQueueWaitIdle`. 2.7 GB in use, 5.5 GB free,
+heat `nominal`. Checked and not the cause as far as the code shows: MoltenVK's `waitIdle` does wait
+for the queue thread; no command pool is used by two threads; Vulkan validation on a Mac through
+the same screen reports no lifetime or threading error. **Suspected, not proven:** MoltenVK 1.4.2
+releases a swapchain image's old drawable inside `vkAcquireNextImageKHR` without a lock, while its
+queue thread may still use it. Our fence order leaves little room for that overlap.
+The reports are on the iPad: `devicectl device copy from --domain-type systemCrashLogs`.
 
 **Open: a regular spike.** About every 0.85 s the Main Thread spends 5 to 15 ms in `sub_825A3FC0`,
 which clips triangles against six planes (it looks like decal placement). In a windowed run the
