@@ -3891,6 +3891,8 @@ uint64_t g_constMemoPsHits = 0;
 uint64_t g_constMemoMisses = 0;
 uint64_t g_constMemoChecked = 0;
 uint64_t g_constMemoStale = 0;
+// Draws whose memoised bone palette was shorter than the one the guest wrote for them.
+uint64_t g_constMemoShort = 0;
 // The vertex-fetch memo census (§6eb §4). A plain global compare on the hot path, not a
 // static-init guard, which is the shape part 76 had to take back off the per-draw path
 // (gotcha 453).
@@ -26967,10 +26969,24 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
     // key stays exactly as it was — that path has to remain the pre-part-72 renderer
     // byte for byte, because it is both the control arm and, since part 74, the default.
     const bool shaderKeyed = !ConstGatherOff();
-    const bool vsHit = memoOn && R->constMemoVsValid &&
-                       R->constMemoVsVersion == vsVersion &&
-                       R->constMemoVsBase == memoVsBase &&
-                       (!shaderKeyed || R->constMemoVsFor == &vs);
+    const bool vsSame = memoOn && R->constMemoVsValid &&
+                        R->constMemoVsVersion == vsVersion &&
+                        R->constMemoVsBase == memoVsBase &&
+                        (!shaderKeyed || R->constMemoVsFor == &vs);
+    // UNCHANGED IS NOT THE SAME AS COPIED. A bounded palette slot holds bones only up to
+    // the last write burst's end (TakeVsPaletteBound). The walk drops a run that rewrites
+    // the values already there (CZ_PM4_SKIP_SAME_CONST), so a mesh with a LONGER palette
+    // can arrive with the version unmoved; its bones above the slot's bound are arena
+    // residue, and the vertices on them stretch across the screen. The dropped run still
+    // reports its extent, so ask that. CZ_VK_PALETTE_BOUND_CHECK=0 is the control arm.
+    static const bool boundCheck = [] {
+        const char* e = Env("CZ_VK_PALETTE_BOUND_CHECK");
+        return !(e && *e == '0');
+    }();
+    const bool vsShort = vsSame && vs.aluDynamic && R->constMemoVsDynBound && split::g_on &&
+                         split::PendingPaletteExtent() > R->constMemoVsDynBound;
+    g_constMemoShort += uint32_t(vsShort);
+    const bool vsHit = vsSame && !(vsShort && boundCheck);
     const bool psHit = memoOn && R->constMemoPsValid &&
                        R->constMemoPsVersion == psVersion &&
                        R->constMemoPsBase == memoPsBase &&
@@ -27453,7 +27469,8 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
                 return false;
             };
             bad = cmpStage(haveVs, scratch.data(), vs, R->constMemoVsDynBound) ||
-                  cmpStage(havePs, scratch.data() + 256 * 4, ps, 0);
+                  cmpStage(havePs, scratch.data() + 256 * 4, ps, 0) ||
+                  (vsHit && vsShort);   // the compare above stops at the slot's bound
             if (bad)
             {
                 if (g_constMemoStale < 8)
@@ -37399,6 +37416,9 @@ void VkRenderer_DumpStats()
                     200.0 * double(g_constMemoRunPsHits) / double(tot),
                     double(g_constMemoRunHits) * 4096.0 / 1073741824.0,
                     g_constMemoOff ? " [CZ_VK_NO_CONST_MEMO: the copy ran every draw]" : "");
+        if (tot)
+            fprintf(stderr, "[vk]   const memo: %llu draws needed more bones than the slot "
+                            "held\n", (unsigned long long)g_constMemoShort);
     }
 
     // The polygon offset, printed on every run: an arm with no counter cannot be shown to
