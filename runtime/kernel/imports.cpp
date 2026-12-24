@@ -5316,16 +5316,26 @@ PPC_FUNC(__imp__XamInputGetState)
                                             int16_t(gp.thumbLX), kLeft, kRight);
             dirs = StickDirections(dirs, int16_t(gp.thumbLY), kDown, kUp);
             stick.store(dirs, std::memory_order_relaxed);
+            // Apart from the buttons: the D-pad has the same bits.
+            static SettingsMenu::HeldOver stickHeldOver;
+            const uint32_t hiddenDirs = stickHeldOver.Update(dirs, panelUp);
             if (panelUp)
             {
                 buttons |= dirs;
                 memset(base + padState + 4, 0, 12);
             }
-            else if (buttons & hidden)
+            else
             {
-                const uint32_t shown = buttons & ~hidden;
-                base[padState + 4] = uint8_t(shown >> 8);
-                base[padState + 5] = uint8_t(shown);
+                if (buttons & hidden)
+                {
+                    const uint32_t shown = buttons & ~hidden;
+                    base[padState + 4] = uint8_t(shown >> 8);
+                    base[padState + 5] = uint8_t(shown);
+                }
+                if (hiddenDirs & (kLeft | kRight))
+                    memset(base + padState + 8, 0, 2);       // thumbLX
+                if (hiddenDirs & (kUp | kDown))
+                    memset(base + padState + 10, 0, 2);      // thumbLY
             }
         }
         // Part 92 round 3: the guest Visuals screen is driven by these BUTTON
