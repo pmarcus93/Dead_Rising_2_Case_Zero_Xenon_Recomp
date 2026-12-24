@@ -134,6 +134,15 @@ a garbage pointer. So the command list being encoded was already damaged. Not pr
 buffer reset or freed while the asynchronous submit still walks it. `CZ_MVK_SYNC_SUBMIT=1` (encode
 inside the submit) is the first thing to try.
 
+A third crash the same day, at the same moment, on `cz-draw` itself: `MVKCmdPushConstants::setContent`
+< `ParRec_RecordInstance` < `EndRendering`, at address 0x2400. Three crashes in three places under
+MoltenVK or Metal suggests damaged memory. **It could not be repeated:** 86 further starts past
+that moment, no crash. 58 submitted asynchronously (30 of them the exact crowd benchmark up to the
+jump) and 28 with `CZ_MVK_SYNC_SUBMIT=1`, so nothing here says whether the asynchronous submit is
+involved. MoltenVK 1.4.2 signals a fence only after it has finished reading the command buffers,
+and the waits before our resets read correct. An AddressSanitizer build of the runtime (not of the
+generated code or MoltenVK) reached the menu and the crowd on a Mac with no bad write.
+
 **Open: a regular spike.** About every 0.85 s the Main Thread spends 5 to 15 ms in `sub_825A3FC0`,
 which clips triangles against six planes (it looks like decal placement). In a windowed run the
 slow frames came with a period of about a second. The link is likely, not proven.
