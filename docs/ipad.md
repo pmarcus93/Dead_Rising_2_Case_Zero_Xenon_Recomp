@@ -114,9 +114,31 @@ Owed: the crowd route with `CZ_CAP_LATE` at 1, 0 and 1. It needs the route's deb
 | `CZ_VK_NO_DODRAW=1` (no draw work) | 16.66 | 4% | 6.16 | 2.10 | 6.62 |
 
 One run each. **The title's Main Thread needs 6 ms when we do not draw and 16 when we do**, so most of
-its time is not its own code. How that divides between slower cores, a lower clock and shared
-memory is not measured. A Time Profiler run found the four frame threads on the efficiency cores
+its time is not its own code. **The next section measured why: the iPad lowers its clock.** A Time Profiler run found the four frame threads on the efficiency cores
 for about half of their time.
+
+### Why the crowd is slow: the clock, not the work (2026-12-24)
+
+`CZ_THREAD_COUNTERS=120`, one run in the crowd that started cool (`nominal`), one with
+`CZ_VK_NO_DODRAW=1` that started hot (`serious`). Main Thread:
+
+| moment | CPU ms | instructions, M | fast cores | slow cores | time on the slow cores |
+|---|---|---|---|---|---|
+| in the crowd, first 6 s | 6.3 | 29 | 3.00 GHz | 2.06 GHz | 7% |
+| about 15 s later | 9.6 | 32 | 1.78 | 2.06 | 15% |
+| end of the run | 15.4 | 35 | 1.34 | 1.63 | 70% |
+| no draw work, end of the run | 6.5 | 33 | 2.51 | 2.05 | 4% |
+
+The work is nearly the same in every row. **Cool, the crowd is far inside a 60 fps frame** (6.3 ms
+of game logic, 4.5 ms of `cz-draw`); then the fast cores fall from 3.0 to 1.3 GHz and
+the scheduler moves the threads to the slow ones. Every thread slows together, which is
+why it looked as if drawing slowed the game's logic. So what counts on the iPad is the energy of a
+frame, CPU and GPU together. How it divides between them is not measured.
+
+Refuted on the way: the Draw Thread's instructions (33 M a frame, as many as the Main Thread's, at
+a low CPI) are not its 50 us fence spin. `CZ_FENCE_PARK_SPIN_US=0` left them at 33 M. Worth knowing
+for any spin on Apple silicon (measured on an M4 Pro): `yield` does not slow a loop at all, `isb`
+takes 8 ns, and `wfe` rests the core for about 1.35 us or until the watched line is written.
 
 **Asking for the fast cores: no gain shown, not kept.** Quality-of-service classes on the frame's
 threads (user interactive) and the guard workers (user initiated), alternated on and off:
