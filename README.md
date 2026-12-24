@@ -19,8 +19,7 @@ The **whole game**, start to finish, with the Xbox 360's own audio, plus:
 - **A new settings menu**, the same in the launcher and in the game. Change resolution (720p to
   5K), display mode, VSync, frame cap, shadows, MSAA, field of view, brightness, language and
   more, with a mouse, keyboard or controller.
-- **Better performance, above all in crowds**, and frames timed to your screen: 60 fps, or
-  any other cap it can show evenly.
+- **Faster crowds and smoother motion**, at 60 fps or any other cap your screen can show evenly.
 - **A performance panel** you can turn on in the settings menu or with **F6**: a live frame
   graph, CPU and GPU load, memory, and the time each part of the game takes.
 - **More detail at a distance.** Zombie Detail, World Detail and Shadow Bias show zombies,
@@ -31,13 +30,11 @@ The **whole game**, start to finish, with the Xbox 360's own audio, plus:
 
 ### Made for the Mac
 
-The Mac version has had a lot of work of its own:
+The Mac version is developed and tuned on Apple Silicon, not just ported to it:
 
-- **Much faster crowds.** On an M4 Pro, a frame in the busiest crowd went from about 12 to about
-  8 ms in v1.2.0, by preparing Metal commands on another thread and one more frame ahead.
-- **MetalFX upscaling**, and sharp rendering at full Retina resolution.
-- **The freeze on Apple Silicon is fixed**, and the game uses about 1 GB less memory.
-- The performance panel also shows how hot the Mac is running.
+- **Crowds about a third faster** in v1.2.0, measured on an M4 Pro.
+- **MetalFX upscaling** and sharp, full Retina resolution.
+- **No more freezes** when the game is left idle, and about 1 GB less memory used.
 
 ### Controls
 
