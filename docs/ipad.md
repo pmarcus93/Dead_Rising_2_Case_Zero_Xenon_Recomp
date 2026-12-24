@@ -36,6 +36,23 @@ panel in all three layouts, with synthetic input and no controller connected.
 Mac and takes a screenshot. The app also writes `cz_runtime.log` in its Documents folder. An
 app signed with a free Apple ID stops opening after 7 days; install it again to renew it.
 
+## Measuring it
+
+`python3 tools/crowd_bench.py run --ipad <device id>` walks the recorded route into the busiest
+crowd on the iPad and scores it, as it does on a computer: frame times, the share of frames that
+missed 60 fps, CPU time per thread and the heat at both ends. It takes a bit over a minute, runs
+fullscreen with the cap off, and uses a copy of the iPad's own settings. The iPad must be unlocked.
+Compare runs only when they started at the same heat.
+
+The performance panel (settings, Game tab) shows the same things on the screen. For which
+function takes the time, Instruments' Time Profiler attaches to the running app by its process id:
+
+```
+xcrun devicectl device info processes --device <device id> | grep CaseZero
+xcrun xctrace record --template 'Time Profiler' --device <udid> --attach <pid> \
+    --time-limit 8s --output cpu.trace
+```
+
 ## What iPadOS does differently
 
 Measured with a small probe app before any of the runtime was touched.
