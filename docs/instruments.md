@@ -5185,8 +5185,8 @@ CZ_DRAW_DELTA_CENSUS=1    `[drawdelta]` every 500,000 draws: the share whose sha
                           of draws, 0 wrong of 30.5 M) took 0.03-0.10 ms off the frame, and was
                           dropped. Never time a run with it on.
 CZ_CAP_LATE=0             the control for a frame that is late under a frame cap being released at
-                          once (=1, the default on Windows since 2026-12-22; elsewhere 0,
-                          unmeasured). The cap is two vblanks and the title releases a frame only
+                          once (=1, the default on Windows since 2026-12-22 and on iPadOS;
+                          elsewhere 0, unmeasured). The cap is two vblanks and the title releases a frame only
                           on one, so at 75 fps a 14 ms frame was held to 20. When the title has
                           queued a frame for the very next vblank and a whole cap period has
                           passed since its last release, that vblank is brought forward

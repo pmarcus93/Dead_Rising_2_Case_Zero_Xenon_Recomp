@@ -295,4 +295,7 @@ p99 21.0 -> 17.3 ms (32 of 33). The prediction was -1.5 ms or more: the control 
 already near 75 fps in that run, so there was little left to gain in the mean. A 37.5 fps
 cap stayed even through light scenes and a minimise and restore (no crowd run).
 
-Owed: macOS and Linux, where the default is off; a crowd at 37.5 and 25; cap OFF under vsync.
+On by default on iPadOS too since 2026-12-24: at a 60 fps cap on its 60 Hz screen a late frame
+was held to 25 ms, which that screen cannot show evenly. Its effect there is not measured yet.
+
+Owed: the iPad measurement; macOS and Linux, where the default is off; a crowd at 37.5 and 25; cap OFF under vsync.
