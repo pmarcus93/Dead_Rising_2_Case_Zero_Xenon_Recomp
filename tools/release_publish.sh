@@ -7,6 +7,8 @@
 #   * SHA256SUMS must describe the files being uploaded. It is computed from them here, and
 #     each is also compared with the .sha256 its packager wrote on the machine that built
 #     it, which catches a copy cut short between machines.
+#   * GitHub shows every line break of a release page, though not of a file. The notes are
+#     wrapped at 100 columns, so their paragraphs are joined into one line each here.
 #   * A release goes out as a draft. Publishing it is a button a person presses on GitHub.
 #
 # The release can go out with fewer platforms (some may be built later): it says which are
@@ -53,11 +55,22 @@ mv "$DIR/SHA256SUMS.new" "$DIR/SHA256SUMS"
 
 # The body is the text below the first `---`; what is above it is for the maintainer.
 NOTES=$(mktemp); trap 'rm -f "$NOTES"' EXIT
-awk 'on {print} /^---$/ {on=1}' "$ROOT/docs/release-notes-$TAG.md" > "$NOTES"
+# Each paragraph and list item becomes one line. Code blocks, tables, headings, quotes and a
+# line ending in two spaces (a break on purpose) stay as they are.
+awk '
+    function flush() { if (held) print line; held = 0 }
+    { sub(/\r$/, "") }
+    !on { if (/^---$/) on = 1; next }
+    /^ *```/ { flush(); print; code = !code; next }
+    code || /^ *$/ || /^ *[#|>]/ { flush(); print; next }
+    held && line !~ /  $/ && !/^ *([-*+]|[0-9]+\.) / { sub(/^ +/, ""); line = line " " $0; next }
+    { flush(); line = $0; held = 1 }
+    END { flush() }
+' "$ROOT/docs/release-notes-$TAG.md" > "$NOTES"
 [ -s "$NOTES" ] || fail "docs/release-notes-$TAG.md has nothing below a '---' line"
 
 echo "==> draft release $TAG on $REPO"
-if [ $DRY = 1 ]; then echo "    dry run: nothing was sent"; exit 0; fi
+if [ $DRY = 1 ]; then cat "$NOTES"; echo "    dry run: nothing was sent"; exit 0; fi
 git -C "$ROOT" ls-remote --exit-code --tags "https://github.com/$REPO" "$TAG" >/dev/null \
     || fail "$REPO has no tag $TAG yet: git push origin $TAG"
 gh release create "$TAG" -R "$REPO" --draft --verify-tag \
