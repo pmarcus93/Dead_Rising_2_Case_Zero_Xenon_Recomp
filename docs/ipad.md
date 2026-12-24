@@ -127,6 +127,13 @@ the start of the set. Not checked: whether the threads did move to the fast core
 `IOGPUResourceSetPurgeable`, with an address that is not a resource. The report could not say which
 call led there; since then it prints the host's call stack on Apple systems.
 
+It came back once on 2026-12-24, again before the crowd route began, now with a
+host stack: `MVKCommandEncoder::encode` < `MVKCommandBuffer::submit` <
+`MVKQueueFullCommandBufferSubmission::submitCommandBuffers`, on a MoltenVK dispatch worker, reading
+a garbage pointer. So the command list being encoded was already damaged. Not proven: a command
+buffer reset or freed while the asynchronous submit still walks it. `CZ_MVK_SYNC_SUBMIT=1` (encode
+inside the submit) is the first thing to try.
+
 **Open: a regular spike.** About every 0.85 s the Main Thread spends 5 to 15 ms in `sub_825A3FC0`,
 which clips triangles against six planes (it looks like decal placement). In a windowed run the
 slow frames came with a period of about a second. The link is likely, not proven.
