@@ -123,7 +123,7 @@ threads (user interactive) and the guard workers (user initiated), alternated on
 18.83 / 20.89 / 21.10 ms on, 20.79 / crashed / 21.28 off. The one large difference is the first pair,
 the start of the set. Not checked: whether the threads did move to the fast cores.
 
-**Open: a crash, once in 12 fullscreen runs.** In the menu, before the crowd: signal 11 in Apple's
+**Open: a crash, once in 11 fullscreen runs.** In the menu, before the crowd: signal 11 in Apple's
 `IOGPUResourceSetPurgeable`, with an address that is not a resource. The report could not say which
 call led there; since then it prints the host's call stack on Apple systems.
 
