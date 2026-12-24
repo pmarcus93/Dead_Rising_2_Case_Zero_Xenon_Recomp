@@ -12,6 +12,48 @@ with a Vulkan renderer.
 **No game data is included**: you need your own copy. This project is not affiliated with, or
 endorsed by, Capcom or Microsoft.
 
+## Features
+
+The **whole game**, start to finish, with the Xbox 360's own audio, plus:
+
+- **A new settings menu**, the same in the launcher and in the game. Change resolution (720p to
+  5K), display mode, VSync, frame cap, shadows, MSAA, field of view, brightness, language and
+  more, with a mouse, keyboard or controller.
+- **Better performance, above all in crowds**, and frames timed to your screen: 60 fps, or
+  any other cap it can show evenly.
+- **A performance panel** you can turn on in the settings menu or with **F6**: a live frame
+  graph, CPU and GPU load, memory, and the time each part of the game takes.
+- **More detail at a distance.** Zombie Detail, World Detail and Shadow Bias show zombies,
+  buildings and shadows from much further away than the Xbox did.
+- **21:9 ultrawide.** Set Field of View to at least **+10**, or Chuck looks stretched.
+- **Level cap raised to 50**, from the original 5, with all fifteen skills.
+- **A guided install** in the launcher, and an option to skip the intro logos.
+
+### Made for the Mac
+
+The Mac version has had a lot of work of its own:
+
+- **Much faster crowds.** On an M4 Pro, a frame in the busiest crowd went from about 12 to about
+  8 ms in v1.2.0, by preparing Metal commands on another thread and one more frame ahead.
+- **MetalFX upscaling**, and sharp rendering at full Retina resolution.
+- **The freeze on Apple Silicon is fixed**, and the game uses about 1 GB less memory.
+- The performance panel also shows how hot the Mac is running.
+
+### Controls
+
+- **PlayStation, Xbox and Nintendo Switch Pro controllers**, each with its own button icons in the
+  game's prompts. The game recognizes the one you connect, or you can choose the layout
+  in the settings menu. The exception is the game's controls screen, which still shows the
+  original Xbox 360 controller.
+- **Other controllers** that SDL recognizes work too, and vibration is supported.
+- **Keyboard and mouse**, with the Dead Rising 2 PC scheme: WASD to move, mouse to look,
+  left-click attack, right-click aim, Space jump, E to use or pick up, Tab for the map, 1/3 to
+  cycle items, arrow keys for the d-pad. Prompts follow whichever you touched last.
+
+To change the keys, put a `kbmap.txt` in the game folder, beside `assets`. It replaces the
+built-in map, so it needs the full list of `COMMAND_...` lines from
+[`runtime/cpu/kbm_default_map.h`](runtime/cpu/kbm_default_map.h), without the quotes and `\n`.
+
 ## Where this comes from
 
 **[wivi514](https://github.com/wivi514) made this port**, and nearly everything you see on
@@ -85,30 +127,6 @@ Known issues, none of which stop you playing ([full list](docs/open-items.md)):
 - Some rooftop props and signs pop in and out at a distance, and the "LAS VEGAS 46" sign can
   show holes while the camera moves.
 - On an ultrawide screen, the watch and the slot machines have black bars at the sides.
-
-## Features
-
-- The **whole game**, start to finish, with the Xbox 360's own audio.
-- **60 fps**, or any other cap your screen can show evenly. **F6** shows a live graph.
-- **Level cap raised to 50**, from the original 5, with all fifteen skills.
-- **PC settings**, in the launcher and in the game: resolution from 720p to 5K, display mode,
-  VSync, shadows, MSAA, field of view, and language.
-- **ZOMBIE DETAIL, WORLD DETAIL and SHADOW BIAS**, which show distant zombies, buildings and
-  shadows from much further away than the Xbox did.
-- **21:9 ultrawide.** Set Field of View to at least **+10**, or Chuck looks stretched.
-- **MetalFX upscaling** and full Retina resolution on Macs.
-
-## Controls
-
-- **Keyboard and mouse**, with the Dead Rising 2 PC scheme: WASD to move, mouse to look,
-  left-click attack, right-click aim, Space jump, E to use or pick up, Tab for the map, 1/3 to
-  cycle items, arrow keys for the d-pad.
-- **Any controller SDL recognizes** (Xbox layout), with vibration. On-screen prompts follow
-  whichever you touched last.
-
-To change the keys, put a `kbmap.txt` in the game folder, beside `assets`. It replaces the
-built-in map, so it needs the full list of `COMMAND_...` lines from
-[`runtime/cpu/kbm_default_map.h`](runtime/cpu/kbm_default_map.h), without the quotes and `\n`.
 
 ## Online play
 
