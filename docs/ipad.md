@@ -27,6 +27,10 @@ for d in game shader_spv; do
 done
 ```
 
+The app carries the button icons (`kbm_chips`, `pad_chips`). It needs both to show a PlayStation
+or Nintendo pad's own buttons: `game_kbm` holds the table the icons are swapped by, and is only
+generated when `kbm_chips` is there. Not yet seen on the iPad.
+
 `tools/run_ios.sh <device id> <out dir> [seconds] [KEY=VALUE ...]` runs it with the log on the
 Mac and takes a screenshot. The app also writes `cz_runtime.log` in its Documents folder. An
 app signed with a free Apple ID stops opening after 7 days; install it again to renew it.

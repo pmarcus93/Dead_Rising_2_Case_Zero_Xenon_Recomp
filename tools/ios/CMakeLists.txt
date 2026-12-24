@@ -16,6 +16,21 @@ add_executable(CaseZero MACOSX_BUNDLE "${CMAKE_BINARY_DIR}/stub.c" ${RES})
 set_source_files_properties(${RES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 add_custom_command(TARGET CaseZero POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy "${CZ_RUNTIME}" "$<TARGET_FILE:CaseZero>")
+# The button icons, beside the executable where HostPaths::ShippedDir looks. kbm_chips is
+# needed for the pad's icons too: the swap table is only made when it is there. Counted, as
+# in the other packages, because a missing icon would show as an Xbox button.
+foreach(CHIPS "kbm_chips;26" "pad_chips/playstation;18" "pad_chips/nintendo;18")
+    list(GET CHIPS 0 DIR)
+    list(GET CHIPS 1 WANT)
+    set(FROM "${CMAKE_CURRENT_SOURCE_DIR}/../release/${DIR}")
+    file(GLOB ICONS "${FROM}/*.dxt")
+    list(LENGTH ICONS HAVE)
+    if(NOT HAVE EQUAL WANT)
+        message(FATAL_ERROR "${FROM} has ${HAVE} of ${WANT} button icons")
+    endif()
+    add_custom_command(TARGET CaseZero POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${FROM}" "$<TARGET_FILE_DIR:CaseZero>/${DIR}")
+endforeach()
 set_target_properties(CaseZero PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist"
     XCODE_ATTRIBUTE_INFOPLIST_FILE "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist"
