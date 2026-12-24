@@ -402,6 +402,7 @@ add_executable(cz_runtime
     cpu/boot_skip.cpp                # part 99: the skip-intro-logos launcher toggle
     cpu/speedrun_block.cpp           # the fixed-address load/cutscene block for load removers
     cpu/thread_budget.cpp
+    cpu/thread_counters.cpp          # CZ_THREAD_COUNTERS: instructions, clock and core type per thread
     cpu/fence_wait.cpp               # part 107: the Draw Thread fence wait, parked on a futex
     cpu/trial_flag.cpp               # co-op part 6: enable_trial_experience follows the licence
     cpu/prop_attach_guard.cpp        # co-op part 6: a destroyed prop leaves its attachment slot

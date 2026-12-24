@@ -3260,6 +3260,13 @@ tools/play_session.sh KEY=VALUE ...   trailing env passes through, same conventi
                    BLOCKED ON THE GPU; sleep is the pump idle; residual is not the renderer
                    at all. GPU comes from two timestamps in the frame's OWN command buffer,
                    read back deferred (after that slot's fence) so it never stalls
+CZ_THREAD_COUNTERS=<frames>   **Apple only.** Per thread, every N frames: CPU ms, instructions and
+                   cycles per instruction a frame, the clock the thread really got on the fast and
+                   the slow cores, its share of time on the slow ones, and its kernel share
+                   (`[counters]` lines, cpu/thread_counters.cpp). CPU ms alone cannot tell more
+                   work from a slower clock, and on the iPad it was the clock (docs/ipad.md).
+                   A thread prints only when it uses 0.05 ms a frame or more; the three cz-guard
+                   threads print one line each under one name.
 CZ_VK_FRAME_TRACE=<file>   **STANDALONE since part 83 — it used to require CZ_FPS_LOG and
                    say nothing when armed without it.** The write sits inside the
                    `if (fpsLogSec > 0)` block, so arming the trace alone opened no file,
