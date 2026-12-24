@@ -118,22 +118,32 @@ uint32_t PaletteHighWater();
 // Instruments: W's CPU clock (seconds; -1 when not split) for the [fps] line, and the
 // queue's own counters for the stats block.
 double WalkCpuSeconds();
+// Two halves, one per WRITING thread, each on cache lines of its own: both threads bump
+// their counters several times a draw, and until 2026-12-23 the two sets shared lines.
 struct Stats
 {
-    uint64_t ops, draws, stores, storesQueued, interrupts, swaps, logDwords, runs, runsMerged;
+    // W, the walk
+    alignas(128) uint64_t ops;
+    uint64_t storesQueued, logDwords, runs, runsMerged;
     uint64_t wSpaceWaits;    // W stalled for queue space (must be ~0 at any load)
-    uint64_t dEmptyWaits;    // D found the queue empty and parked
-    uint64_t dIrqWaitNs;     // D's time waiting for W to deliver an interrupt
     uint64_t irqDelivered;
-    uint64_t dIdleNs;        // D with nothing to do (spinning or parked)
-    uint64_t waitsUnmet;     // W: WAIT_REG_MEM evaluations that failed...
+    uint64_t waitsUnmet;     // WAIT_REG_MEM evaluations that failed...
     uint64_t waitsOnOurStore;// ...of which the word is one D has a store pending to
     uint64_t waitsByPending; // ...and of THOSE, the ones the pending value satisfies (run-ahead)
-    uint64_t tailPublishes;  // D: g_tail release stores (deferred after draws; see Consume)
-    uint64_t dIdleByKindNs[5];  // idle after: other, draw, store, irq, swap
-    uint32_t waitVa[4];         // the first four polled words seen unmet, and how often
+    uint32_t waitVa[4];      // the first four polled words seen unmet, and how often
     uint64_t waitVaCount[4];
+    // D, the renderer thread
+    alignas(128) uint64_t draws;
+    uint64_t stores, interrupts, swaps;
+    uint64_t dEmptyWaits;    // D found the queue empty and parked
+    uint64_t dIrqWaitNs;     // D's time waiting for W to deliver an interrupt
+    uint64_t dIdleNs;        // D with nothing to do (spinning or parked)
+    uint64_t tailPublishes;  // g_tail release stores (deferred after draws; see Consume)
+    uint64_t dIdleByKindNs[5];  // idle after: other, draw, store, irq, swap
 };
 Stats GetStats();
+
+// W, before each walk: forget what the last one was held at (Nap reads it).
+void ClearHeld();
 
 } // namespace split

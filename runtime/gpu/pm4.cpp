@@ -22,6 +22,7 @@
 #include "../cpu/timebase.h"
 #include "../host/window.h"
 #include "pump_split.h"   // part 117: the walk on one core, the renderer on another
+#include "../cpu/ab_arm.h"
 #include "vk_renderer.h"
 #include "xenos.h"   // register indices, for the bin trace's window scissor
 
@@ -1270,6 +1271,22 @@ void WriteScreenExtent(uint8_t* base, uint32_t addrDword)
     // (1 = 8-in-16 here) is what turns that into halfwords a `lhz` reads. StoreGpu
     // already applies exactly that conversion, so passing the pair the other way round
     // would transpose minX with maxX — a silent swap that reads as an empty rect.
+    //
+    // WRITTEN BY THE WALK ITSELF, not queued behind the draws (CZ_PM4_EXTENT_DIRECT=0 is
+    // the control). The queue exists so that a FENCE cannot reach the guest before the draws
+    // it covers have copied their streams. These three words are constants that depend on no
+    // draw and signal nothing, and landing early is still before the fence that lets the
+    // guest read them. Queued, they were most of the ~10,000 stores a crowd frame carries,
+    // each with its own publish on both threads and a scan of the 64-entry store table.
+    static const ab::Arm direct("CZ_PM4_EXTENT_DIRECT", 1);
+    const uint32_t va0 = PhysToVa(addrDword & ~3u);
+    if (split::g_on && direct.Get() && va0 >= kPhysArenaBase && va0 + 12 <= kPhysArenaEnd)
+    {
+        GuestStore32(base, va0, GpuSwapResidual((uint32_t(kExtentMax) << 16), addrDword));
+        GuestStore32(base, va0 + 4, GpuSwapResidual((uint32_t(kExtentMax) << 16), addrDword));
+        GuestStore32(base, va0 + 8, GpuSwapResidual((uint32_t(1) << 16), addrDword));
+        return;
+    }
     StoreGpu(base, addrDword, (uint32_t(kExtentMax) << 16) | 0u, 0); // minX, maxX
     StoreGpu(base, addrDword, (uint32_t(kExtentMax) << 16) | 0u, 1); // minY, maxY
     StoreGpu(base, addrDword, (uint32_t(1) << 16) | 0u, 2);          // minZ, maxZ
@@ -1634,6 +1651,24 @@ void WriteRegisterRun(uint8_t* base, const Source& fetch, uint32_t srcPos,
         ++g_regRunCalls;
         ++g_regRunHist[b];
         g_regRunDwords[b] += count;
+    }
+    // CZ_PM4_SKIP_SAME_CONST (on; =0 is the control) — a run of vertex constants that rewrites the values already
+    // there is dropped: no version bump (so the renderer's constant memo can hit) and
+    // nothing in the log. By value 36% of crowd draws keep the previous draw's whole vertex
+    // window, but the memo keys on WRITES and served 5%. 39% of the runs are such rewrites.
+    static const ab::Arm skipSame("CZ_PM4_SKIP_SAME_CONST", 1);
+    if (index >= kAluLo && index + count <= kAluMid && split::g_on && !g_aluWriteCensus &&
+        skipSame.Get())
+    {
+        uint32_t tmp[kAluMid - kAluLo];
+        fetch.Read(srcPos, count, tmp);
+        NoteVsPaletteSpan(index, count);
+        if (memcmp(tmp, g_regs + index, size_t(count) * 4) == 0)
+            return;
+        ++g_aluConstVersion[0];
+        memcpy(g_regs + index, tmp, size_t(count) * 4);
+        split::LogRun(index, count, g_regs + index);
+        return;
     }
     // One overlap test per RUN, not per dword — this path exists precisely because the
     // per-dword path was too slow, and a per-dword check here would give that back.

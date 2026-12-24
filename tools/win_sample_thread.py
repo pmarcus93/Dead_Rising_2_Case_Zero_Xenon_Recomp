@@ -12,8 +12,9 @@ outside the exe (the Vulkan driver, ntdll) is charged to the first return addres
 that points into the exe. That is a scan, not an unwind: a stale address can misname a caller,
 so trust the module split first and the caller names in bulk only.
 
-HOW THE THREAD IS FOUND. Windows threads here carry no readable name, so every busy thread is
-sampled briefly and the one whose samples and stacks most often fall in --marker wins.
+HOW THE THREAD IS FOUND. By --tid (tools/thread_cpu.py lists them with names), or without one
+every busy thread is sampled briefly and the one whose samples and stacks most often fall in
+--marker wins.
 
     python tools/win_sample_thread.py record <pid> out.json [--seconds 30]
     python tools/win_sample_thread.py report out.json [--lines 40]
@@ -103,8 +104,8 @@ def record(a):
             time.sleep(random.choice((0.001, 0.002)))   # jittered: never in step with a frame
         return out
     def rva(s): return [[r - exe[0] for r in [x[0]] + x[1]] for x in s]
-    score = {}
-    for t in busy:
+    score = {a.tid: 1} if a.tid else {}
+    for t in busy if not a.tid else ():
         names = symbolize(exe[2], {r for s in rva(grab(t, 0.4)) for r in s if 0 <= r < exe[1]})
         score[t] = sum(any(a.marker in f for f, _ in fr) for fr in names.values())
     tid = max(score, key=score.get)
@@ -177,7 +178,7 @@ def report(a):
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 sp = ap.add_subparsers(dest="cmd", required=True)
-r = sp.add_parser("record"); r.add_argument("pid", type=int); r.add_argument("out"); r.add_argument("--seconds", type=float, default=30); r.add_argument("--marker", default="DrawThread")
+r = sp.add_parser("record"); r.add_argument("pid", type=int); r.add_argument("out"); r.add_argument("--seconds", type=float, default=30); r.add_argument("--marker", default="DrawThread"); r.add_argument("--tid", type=int, default=0)
 r = sp.add_parser("report"); r.add_argument("file"); r.add_argument("--lines", type=int, default=40); r.add_argument("--grep", help="only samples touching this function or file:line, with their callers")
 if __name__ == "__main__":
     a = ap.parse_args()

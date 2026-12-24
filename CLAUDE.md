@@ -41,6 +41,7 @@ Then, by subject (all under `docs/`):
 | subject | doc |
 |---|---|
 | performance (macOS) | `perf-plan-macos-cz-draw.md`, the log in `macos-build-setup.md` |
+| performance on many cores (Windows, 2026-12-23) | `perf-more-cores.md` |
 | performance (the original project's to-do) | `perf-plan-part122.md` §7 |
 | drawing the predicated-tiled scene once (on by default) | `tile-once.md` |
 | present pacing (all platforms, fractional refresh ratios) | `present-pacing.md` |
