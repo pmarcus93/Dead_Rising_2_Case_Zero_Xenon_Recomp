@@ -27442,7 +27442,9 @@ void DoDraw(uint8_t* base, const Pm4Draw& draw, const uint32_t* regs,
                             return true;
                     return false;
                 }
-                if (ConstGatherOff() || meta.aluDynamic || meta.aluConsts.empty())
+                // An empty list here means "reads nothing", not "unknown": a shader whose
+                // list is unknown is marked dynamic. Nothing was copied, so nothing to check.
+                if (ConstGatherOff() || meta.aluDynamic)
                 {
                     for (uint32_t i = 0; i < 256 * 4; i++)
                         if (have[i] != want[i])
