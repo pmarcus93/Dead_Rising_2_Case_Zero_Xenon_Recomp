@@ -74,7 +74,12 @@ Get the file for your system from the [Releases](../../releases) page and unpack
 |---|---|
 | Windows 10 or later, x86-64 | `CaseZeroRecompForward-windows-x86_64.zip` |
 | Mac, M1 or newer, macOS 15 or later | `CaseZeroRecompForward-macos-arm64.zip` |
-| Linux and Steam Deck | to follow once tested; until then, the [original v1.1.3](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp/releases) |
+| Linux, x86-64 (Ubuntu 22.04 or newer, or equivalent) | `CaseZeroRecompForward-linux-x86_64.AppImage` or `.tar.zst` |
+| Steam Deck | `CaseZeroRecompForward-steamdeck-x86_64.tar.gz` |
+
+The Linux and Steam Deck builds of v1.3.0 passed automated checks but nobody has played them yet.
+If one doesn't work for you, please open an issue and use the
+[original v1.1.3](https://github.com/wivi514/Dead_Rising_2_Case_Zero_Xenon_Recomp/releases).
 
 ### 2. Open it
 
@@ -87,6 +92,11 @@ then **Run anyway**: the program is not signed.
 2. Drag the unpacked `CaseZeroRecompForward` folder onto the Terminal window and press Enter.
    It prints nothing when it works.
 3. Open `CaseZeroRecompForward.app`. Always keep it in the same folder as `assets`.
+
+**Linux:** allow the AppImage to run (`chmod +x` on the file), then open it. From the `.tar.zst`,
+open `cz_runtime`.
+
+**Steam Deck:** there is no launcher. Follow the README inside the download instead of step 3.
 
 ### 3. Install the game and play
 
