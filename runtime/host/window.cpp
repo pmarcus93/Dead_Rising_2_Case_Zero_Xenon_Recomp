@@ -206,6 +206,7 @@ CzPadLayout Host_PadLayout()
 #include <vulkan/vulkan.h>
 #include <SDL_vulkan.h>
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
 #include <SDL_metal.h>
 #include <vulkan/vulkan_metal.h>
 #endif
@@ -3189,7 +3190,8 @@ static void PanelPointer(int mx, int my, SettingsMenu::PanelInput::Kind kind, in
     const SettingsMenu::Picture p =
         SettingsMenu::DrawPanel(Host_PanelMachine(), SettingsMenu::PanelCursor(), cw, ch);
     SettingsMenu::PanelInput in{ kind, {}, notches };
-    if (SettingsMenu::Hit(p, int((mx - at.offX) / at.scale), int(my / at.scale), in.action))
+    if (SettingsMenu::Hit(p, int((mx - at.offX) / at.scale), int((my - at.offY) / at.scale),
+                          in.action))
         SettingsMenu::QueuePanelInput(in);
 }
 
@@ -3274,6 +3276,10 @@ void Host_WindowRun()
                 case SDL_MOUSEBUTTONDOWN:
                 case SDL_MOUSEBUTTONUP:
                 {
+                    if (g_inputTrace)
+                        fprintf(stderr, "[input] mouse button %d %s%s\n", int(e.button.button),
+                                e.type == SDL_MOUSEBUTTONDOWN ? "down" : "up",
+                                e.button.which == SDL_TOUCH_MOUSEID ? " (a touch)" : "");
                     if (CwOverlay_Open())
                         break;
                     if (Settings_OverlayVisible())
@@ -3313,9 +3319,17 @@ void Host_WindowRun()
                     NativeKbm_MouseWheel(e.wheel.y);
                     break;
                 case SDL_KEYUP:
+                    if (g_inputTrace)
+                        fprintf(stderr, "[input] key %s up\n",
+                                SDL_GetScancodeName(e.key.keysym.scancode));
                     NativeKbmKeyEvent(e.key, false);
                     break;
                 case SDL_KEYDOWN:
+                    // Named by device, because the merged pad line cannot say where a press
+                    // came from: on an iPad the pad itself was also arriving as keys.
+                    if (g_inputTrace && !e.key.repeat)
+                        fprintf(stderr, "[input] key %s down\n",
+                                SDL_GetScancodeName(e.key.keysym.scancode));
                     NativeKbmKeyEvent(e.key, true);
                     if (!e.key.repeat)
                     {
@@ -3408,6 +3422,23 @@ void Host_WindowRun()
                     resized = true;   // malformed: complain once by doing nothing further
             }
         }
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+        // A TOUCH IS NOT A MOUSE IN PLAY. SDL reports a finger as the left mouse button, which
+        // is attack, and its drag as the camera, so a brush of the screen fought the pad and
+        // flipped the prompts to the keyboard's. The settings panel is where a tap means
+        // something. Changed only between touches: SDL drops the release of one it stopped
+        // following, and the button would stay down.
+        {
+            static int touchIsMouse = -1;
+            const int want = Settings_OverlayVisible() ? 1 : 0;
+            if (want != touchIsMouse && !SDL_GetMouseState(nullptr, nullptr))
+            {
+                SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, want ? "1" : "0");
+                touchIsMouse = want;
+            }
+        }
+#endif
 
         // Mouse capture tracks the focus and the overlays — the mouse camera is
         // ALWAYS ON (operator instruction, release session; the panel row is

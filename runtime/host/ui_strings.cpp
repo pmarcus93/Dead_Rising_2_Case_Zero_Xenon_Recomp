@@ -13,6 +13,9 @@
 #include "ui_strings.h"
 
 #include <cstdio>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 #include "settings.h"
 
@@ -59,6 +62,8 @@ constexpr Entry kTable[] = {
     {"SUBTITLES", "SOUS-TITRES", "SOTTOTITOLI", "SUBTITULOS"},
     // SkipIntroLogos
     {"SKIP INTRO LOGOS", "PASSER LES LOGOS INTRO", "SALTA LOGHI INTRO", "SALTAR LOGOS INTRO"},
+    // PerfPanel
+    {"PERFORMANCE PANEL", "INFOS PERFORMANCES", "INFO PRESTAZIONI", "PANEL RENDIMIENTO"},
     // HelpResolution
     {"RENDER SIZE. LOWER RUNS FASTER",
      "TAILLE DU RENDU. PLUS BAS, PLUS RAPIDE",
@@ -139,6 +144,11 @@ constexpr Entry kTable[] = {
      "DEMARRE A L'ECRAN TITRE, SANS LES LOGOS",
      "PARTE DALLA SCHERMATA DEL TITOLO, SENZA LOGHI",
      "EMPIEZA EN LA PANTALLA DE TITULO, SIN LOGOS"},
+    // HelpPerfPanel
+    {"SHOWS THE FRAME RATE, CPU AND GPU LOAD. F6 TOO",
+     "AFFICHE LES FPS ET LA CHARGE CPU ET GPU. OU F6",
+     "MOSTRA FPS E CARICO DI CPU E GPU. ANCHE CON F6",
+     "MUESTRA LOS FPS Y LA CARGA DE CPU Y GPU. O F6"},
     // HelpTabDisplay
     {"WINDOW, FRAME RATE AND FIELD OF VIEW",
      "FENETRE, FPS ET CHAMP DE VISION",
@@ -229,7 +239,9 @@ constexpr Entry kTable[] = {
     // DoQuit
     {"QUIT", "QUITTER", "ESCI", "SALIR"},
     // PcSettings
-#if defined(__APPLE__)
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    {"IPAD SETTINGS", "PARAMETRES IPAD", "IMPOSTAZIONI IPAD", "AJUSTES IPAD"},
+#elif defined(__APPLE__)
     {"MAC SETTINGS", "PARAMETRES MAC", "IMPOSTAZIONI MAC", "AJUSTES MAC"},
 #else
     {"PC SETTINGS", "PARAMETRES PC", "IMPOSTAZIONI PC", "AJUSTES PC"},

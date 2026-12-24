@@ -58,6 +58,8 @@ tools/__pycache__/
 /thirdparty/oldbase/
 # the same for macOS (tools/release_build_macos.sh)
 /thirdparty/macos/
+# the iPad dependencies (tools/build_deps_ios.sh)
+/thirdparty/ios/
 /thirdparty/appimage/
 build-release/
 build-relmatch/

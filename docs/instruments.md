@@ -5201,8 +5201,8 @@ CZ_DRAW_DELTA_CENSUS=1    `[drawdelta]` every 500,000 draws: the share whose sha
                           of draws, 0 wrong of 30.5 M) took 0.03-0.10 ms off the frame, and was
                           dropped. Never time a run with it on.
 CZ_CAP_LATE=0             the control for a frame that is late under a frame cap being released at
-                          once (=1, the default on Windows since 2026-12-22; elsewhere 0,
-                          unmeasured). The cap is two vblanks and the title releases a frame only
+                          once (=1, the default on Windows since 2026-12-22 and on iPadOS;
+                          elsewhere 0, unmeasured). The cap is two vblanks and the title releases a frame only
                           on one, so at 75 fps a 14 ms frame was held to 20. When the title has
                           queued a frame for the very next vblank and a whole cap period has
                           passed since its last release, that vblank is brought forward
@@ -5519,7 +5519,32 @@ CZ_SHADOW_BIAS=<x>           overrides the SHADOW BIAS setting (the scale on the
 CZ_COOP_BIKE_SERIALIZE=1     the control for a3ade42: the CoopOnly bike spawn serializes as
                              shipped, so pre-v7 saves read as damaged again on v7 data.
 
-## The F6 frame pacing graph (`runtime/host/pacing_graph.cpp`)
+## The performance panel (`runtime/host/pacing_graph.cpp`, `perf_stats.cpp`)
+
+The frame pacing graph and, under it, what the machine is doing. F6 or the settings menu's
+PERFORMANCE PANEL row (Game tab, `perf_panel` in the settings file) shows it on every platform;
+the row is there for an iPad, which has no F6.
+
+**The readings (2026-12-24)**, renewed about once a second:
+
+| line | what it is |
+|---|---|
+| CPU | the whole process's CPU time, as a share of all logical cores |
+| GPU | the GPU time of this game's frames over the time that passed |
+| MEM | macOS and iPadOS: the footprint, which iPadOS ends an app by. Windows: the working set. Linux: resident memory |
+| GAME LOGIC, GAME DRAWING | CPU a frame of the title's Main Thread and Draw Thread |
+| COMMANDS, RENDERER | CPU a frame of our `cz-pump` (the packet walk) and `cz-draw` |
+| HEAT | macOS and iPadOS only: the system's thermal state, and Low Power Mode |
+| THIS PANEL | what drawing the panel costs, which is inside RENDERER |
+
+The bars are shares of the frame and overlap in time, so they do not add up to it. The longest
+is coloured, and red from 90%: that part is what holds the frame back. When none is near the
+full width, the threads are waiting for each other or for the frame cap. Two limits: GPU is
+not the system's utilisation figure (other programs are not in it, and a GPU that lowers its
+clock reads busier than it could be), and with `CZ_PUMP_SPLIT=0` the walk is inside RENDERER and
+COMMANDS says NO DATA.
+
+### The pacing graph
 
 A small panel in the window's top-left corner that plots how long each frame stayed on
 screen, one connected line over guide lines at 1, 2, 3... display refreshes. A flat line
@@ -5537,14 +5562,14 @@ graph falls back to present-call intervals and says CPU in its header. The guide
 the refresh SDL reports for the window's display, in whole Hz.
 
 ```
-F6                           toggle the graph (edge-triggered, while the window has focus)
-CZ_PACING_GRAPH=1            start with the graph shown
+F6                           toggle the panel (edge-triggered, while the window has focus)
+CZ_PACING_GRAPH=1            start with it shown, and leave the saved setting alone
 CZ_VK_NO_PRESENT_WAIT=1      the control: do not enable VK_KHR_present_id/present_wait;
                              the graph plots present-call intervals and says CPU. Prints
                              `[pacing] present_wait ON` (or why not) at device creation.
 ```
 The panel is drawn on the CPU and copied into the swapchain image, so it costs one
-~300x128 upload a frame while shown and nothing while hidden; the draw counter
+~300x204 upload a frame while shown and nothing while hidden; the draw counter
 `swap: pacing graph drawn` counts frames that carried it.
 
 **`CZ_PACING_LOG=<file>` (2026-12-21) writes every sample the graph is fed**, so a run can

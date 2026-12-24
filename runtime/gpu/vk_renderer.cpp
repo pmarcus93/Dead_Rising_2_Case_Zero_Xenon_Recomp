@@ -8,6 +8,7 @@
 #include "pump_stats.h"
 #include "vd.h"
 #include "../host/pacing_graph.h"
+#include "../host/perf_stats.h"
 #include "shader_translator.h"
 #include "drawid_ps_spv.h"
 #include "null_ps_spv.h"
@@ -27,6 +28,7 @@
 
 #include <vulkan/vulkan.h>
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
 // VK_EXT_metal_objects' structs. Without __OBJC__ the header spells every Metal object as
 // an opaque void*, which is all the renderer ever does with them: it hands them to
 // metalfx_upscaler.mm, the only file that talks Metal.
@@ -9278,12 +9280,14 @@ bool CreateDevice()
             }
     }
 #if defined(__APPLE__)
+#if !TARGET_OS_IPHONE // the iPad links MoltenVK directly: there is no loader to ask
     // MoltenVK is a PORTABILITY driver: the loader hides it from vkEnumeratePhysicalDevices
     // unless the instance opts in, and the failure is "no Vulkan device", not a named
     // extension. Inserted FIRST because the validation fallbacks below pop_back() the
     // extensions they added and must not pop this one.
     instExts.insert(instExts.begin(), VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
     ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+#endif
     // MetalFX exports the MTLDevice (MetalFx_Init), and VK_EXT_metal_objects allows that
     // only from an instance created saying so (VUID-VkExportMetalObjectsInfoEXT-pNext-06791).
     // Declared under the same condition MetalFX is brought up on (a swapchain run without
@@ -13568,13 +13572,15 @@ uint32_t FinishDecodedTexture(TexUploadWork& w, uint8_t* base, bool refresh,
         {
             Count("texture: uploaded a SINGLE REPEATED BLOCK — one flat colour");
             static int left = 12;
+            // A 1x1 texture holds fewer than the eight bytes printed: repeat what it has.
+            const auto px = [&](size_t i) { return pixels[i % pixels.size()]; };
             if (TakeOne(left))
                 fprintf(stderr,
                         "[vk] texture %08X %ux%u fmt=%u uploaded UNIFORM: every block is "
                         "%02X%02X%02X%02X%02X%02X%02X%02X — this surface can only render "
                         "one flat colour\n",
-                        t.address, t.width, t.height, t.format, pixels[0], pixels[1],
-                        pixels[2], pixels[3], pixels[4], pixels[5], pixels[6], pixels[7]);
+                        t.address, t.width, t.height, t.format, px(0), px(1), px(2),
+                        px(3), px(4), px(5), px(6), px(7));
         }
         if (allZero)
         {
@@ -18174,15 +18180,15 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
             const size_t bytes = size_t(ow) * oh * 4;
             const HostOverlayMap at = Host_OverlayMap(R->swap.width, R->swap.height, baseW, baseH);
             const double sc = at.scale;
-            // Centered horizontally when the window is wider than the panel's 16:9
-            // logical frame (a 21:9 window, part 60): the height ratio alone would
-            // park a "centered" panel left of the window's center.
-            const double offX = at.offX;
+            // The panel's 16:9 logical frame is centered in the window both ways, whether
+            // the window is wider (21:9) or taller (16:10, an iPad).
+            const double offX = at.offX, offY = at.offY;
             const int32_t dx0 = int32_t(std::max(0.0, offX + ox * sc));
-            const int32_t dy0 = int32_t(std::max(0.0, oy * sc));
+            const int32_t dy0 = int32_t(std::max(0.0, offY + oy * sc));
             const int32_t dx1 =
                 int32_t(std::min(double(R->swap.width), offX + (ox + ow) * sc));
-            const int32_t dy1 = int32_t(std::min(double(R->swap.height), (oy + oh) * sc));
+            const int32_t dy1 =
+                int32_t(std::min(double(R->swap.height), offY + (oy + oh) * sc));
             const bool fits = dx1 > dx0 && dy1 > dy0;
 
             if (fits && (!R->swap.overlay.image || R->swap.overlay.width != ow ||
@@ -18309,8 +18315,9 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
             R->swap.bgValid = false;
     }
 
-    // THE F6 PACING GRAPH (host/pacing_graph.h), top-left, at an integer scale of its
-    // 300x128 logical size (2x from 1080 lines). Opaque, so a buffer-to-image copy is the
+    // THE F6 PERFORMANCE PANEL (host/pacing_graph.h), top-left, at an integer scale of its
+    // logical size: 2x from 1080 lines, and never over a third of the width, or an iPad's
+    // tall screen would give a third of itself to it. Opaque, so a buffer-to-image copy is the
     // whole composite. Drawn before the XenonLive overlay, which may cover it.
     if (PacingGraph::Visible())
     {
@@ -18318,7 +18325,9 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
                           R->swap.format == VK_FORMAT_B8G8R8A8_SRGB;
         const bool rgba = R->swap.format == VK_FORMAT_R8G8B8A8_UNORM ||
                           R->swap.format == VK_FORMAT_R8G8B8A8_SRGB;
-        const int scale = std::max(1, int(R->swap.height) / 540);
+        const int scale =
+            std::max(1, std::min(int(R->swap.height) / 540,
+                                 int(R->swap.width) / (3 * PacingGraph::kLogicalW)));
         const uint32_t gw = uint32_t(PacingGraph::kLogicalW * scale);
         const uint32_t gh = uint32_t(PacingGraph::kLogicalH * scale);
         if (!(bgra || rgba))
@@ -18350,7 +18359,11 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
                 info.refreshHz = Host_DisplayRefreshHz();
                 const int us = Vd_VblankPeriodUs();
                 info.capFps = us > 1000 ? int(std::lround(500000.0 / us)) : 0;
+                const auto drawStart = std::chrono::steady_clock::now();
                 PacingGraph::Render(stage.mapped, int(gw), int(gh), scale, bgra, info);
+                PerfStats::PanelCost(std::chrono::duration<double, std::milli>(
+                                         std::chrono::steady_clock::now() - drawStart)
+                                         .count());
                 VkBufferImageCopy up{};
                 up.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
                 up.imageOffset = { 8, 8, 0 };
@@ -18535,6 +18548,8 @@ void PresentSwapchain()
             PacingGraph::AddSample(cpuMs, PacingGraph::Source::Cpu);
         }
         lastCall = now;
+        if (PacingGraph::Visible())
+            PerfStats::Frame(g_gpuNsOfFrame);
         // The same cap the graph's title shows (Vd_VblankPeriodUs is half the cap's
         // period). R->frame and drawsThisFrame still describe the frame just presented:
         // BeginFrame resets them for the next one.
@@ -38191,7 +38206,7 @@ bool VkRenderer_Diag()
     app.apiVersion = VK_API_VERSION_1_3;
     VkInstanceCreateInfo ici{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
     ici.pApplicationInfo = &app;
-#if defined(__APPLE__)
+#if defined(__APPLE__) && !TARGET_OS_IPHONE // the iPad links MoltenVK: no loader to ask
     const char* portExt[] = { VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME };
     ici.enabledExtensionCount = 1;
     ici.ppEnabledExtensionNames = portExt;

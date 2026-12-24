@@ -15,7 +15,11 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
 #include <fcntl.h>
+#if TARGET_OS_IPHONE
+#include <mach/mach.h>
+#endif
 #endif
 #endif
 
@@ -171,6 +175,30 @@ void Memory::Init()
         abort();
     }
 
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    // iPadOS: the sandbox refuses shm_open ("Operation not permitted", iPad Air M1 on
+    // 27.3.1), so the first view stays part of the private map above and the kernel maps
+    // those same pages again at the other two. An unlinked temporary file also aliases,
+    // but its dirty pages can be written to flash all through a session.
+    //
+    // The price is in the app's memory limit: a page read through all three views is
+    // counted three times (64 MB cost 192), so up to 1 GB over the 512 MB in the worst case.
+    for (int i = 1; i < 3; ++i)
+    {
+        vm_address_t at = vm_address_t(base + kPhysicalViews[i]);
+        vm_prot_t cur = 0, max = 0;
+        const kern_return_t kr =
+            vm_remap(mach_task_self(), &at, kPhysSize, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
+                     mach_task_self(), vm_address_t(base + kPhysicalViews[0]), FALSE, &cur,
+                     &max, VM_INHERIT_NONE);
+        if (kr != KERN_SUCCESS)
+        {
+            fprintf(stderr, "runtime: vm_remap of the %08zX view failed: %s\n",
+                    kPhysicalViews[i], mach_error_string(kr));
+            abort();
+        }
+    }
+#else
     // Back all three views with one shared memfd, so a write through any view is
     // visible through the others.
 #if defined(__APPLE__)
@@ -200,6 +228,7 @@ void Memory::Init()
         }
     }
     close(fd);
+#endif
 #endif
 
     // THE POSITIVE CONTROL, and it is not optional. A self-test that has never failed

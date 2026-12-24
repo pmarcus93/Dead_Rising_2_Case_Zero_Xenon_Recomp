@@ -72,6 +72,7 @@ constexpr Pin kPins[] = {
     { Row::WorldDetail, "CZ_WORLD_LOD", NonEmpty },
     { Row::Subtitles, "CZ_LANGUAGE", Between<1, 8> },
     { Row::SkipIntroLogos, "CZ_SKIP_INTRO", Any },
+    { Row::PerfPanel, "CZ_PACING_GRAPH", Any },
 };
 const Pin* PinOf(Row r, const char** value = nullptr)
 {
@@ -126,6 +127,7 @@ Range RangeOf(Row r, const Machine& m)
         case Row::PadLayout:        return { 0, 3, 1, true };
         case Row::Subtitles:        return { 0, 5, 1, true };
         case Row::SkipIntroLogos:   return { 0, 1, 1, true };
+        case Row::PerfPanel:        return { 0, 1, 1, true };
         // Degrees from the game's own camera (part 61).
         case Row::FieldOfView:      return { -10, 30, 1, false };
         // The RT values REPLACE the raster shadow (part 64) and are parked: without a
@@ -151,6 +153,7 @@ int Get(Row r, const Machine& m)
         case Row::PadLayout:        return int(Settings_PadLayout());
         case Row::Subtitles:        return LanguageIndex(Settings_Language());
         case Row::SkipIntroLogos:   return Settings_SkipIntroLogos() ? 1 : 0;
+        case Row::PerfPanel:        return Settings_PerfPanel() ? 1 : 0;
         case Row::FieldOfView:      return Settings_Fov();
         // A file that still carries an RT choice shows its raster tier while the RT
         // values are not offered; the stored choice is left alone.
@@ -176,6 +179,7 @@ void Set(Row r, int v)
         case Row::PadLayout:        Settings_SetPadLayout(CzPadLayout(v)); break;
         case Row::Subtitles:        Settings_SetLanguage(kLanguageIds[v]); break;
         case Row::SkipIntroLogos:   Settings_SetSkipIntroLogos(v != 0); break;
+        case Row::PerfPanel:        Settings_SetPerfPanel(v != 0); break;
         case Row::FieldOfView:      Settings_SetFov(v); break;
         case Row::Shadows:          Settings_SetShadowRow(v); break;
         case Row::ShadowBias:       Settings_SetShadowBiasX100(v); break;
@@ -199,6 +203,7 @@ int Default(Row r)
         case Row::PadLayout:        return int(d.padLayout);
         case Row::Subtitles:        return LanguageIndex(d.language);
         case Row::SkipIntroLogos:   return d.skipIntroLogos ? 1 : 0;
+        case Row::PerfPanel:        return d.perfPanel ? 1 : 0;
         case Row::FieldOfView:      return d.fov;
         case Row::Shadows:          return d.shadowTier;
         case Row::ShadowBias:       return d.shadowBiasX100;
@@ -221,6 +226,7 @@ std::string Text(Row r, int v)
         case Row::DisplayMode: return Settings_DisplayModeName(CzDisplayMode(v));
         case Row::VSync:
         case Row::MetalFx:
+        case Row::PerfPanel:
         case Row::SkipIntroLogos: return UiText(v ? UiStr::On : UiStr::Off);
         case Row::PadLayout: return Settings_PadLayoutName(CzPadLayout(v));
         case Row::Subtitles: return kLanguageNames[std::clamp(v, 0, 5)];
@@ -395,6 +401,7 @@ UiStr LabelOf(Row r)
         case Row::MouseSensitivity: return UiStr::MouseSensitivity;
         case Row::PadLayout:        return UiStr::PadLayout;
         case Row::Subtitles:        return UiStr::Subtitles;
+        case Row::PerfPanel:        return UiStr::PerfPanel;
         default:                    return UiStr::SkipIntroLogos;
     }
 }
@@ -418,6 +425,7 @@ UiStr HelpOf(Row r)
         case Row::MouseSensitivity: return UiStr::HelpMouseSensitivity;
         case Row::PadLayout:        return UiStr::HelpPadLayout;
         case Row::Subtitles:        return UiStr::HelpSubtitles;
+        case Row::PerfPanel:        return UiStr::HelpPerfPanel;
         default:                    return UiStr::HelpSkipIntroLogos;
     }
 }
@@ -465,7 +473,8 @@ const char* RowName(Row r)
     static constexpr const char* kNames[] = {
         "resolution", "display mode", "vsync", "frame cap", "field of view", "metalfx",
         "shadows", "shadow bias", "msaa", "brightness", "zombie detail", "world detail",
-        "controller layout", "mouse sensitivity", "subtitles", "skip intro logos", "the tabs"
+        "controller layout", "mouse sensitivity", "subtitles", "skip intro logos",
+        "performance panel", "the tabs"
     };
     static_assert(sizeof(kNames) / sizeof(kNames[0]) == size_t(Row::Count) + 1);
     return kNames[size_t(r)];
@@ -488,7 +497,7 @@ std::vector<Row> Rows(Tab tab, const Machine& m)
             break;
         default:
             rows = { Row::PadLayout, Row::MouseSensitivity, Row::Subtitles,
-                     Row::SkipIntroLogos };
+                     Row::SkipIntroLogos, Row::PerfPanel };
             break;
     }
     return rows;

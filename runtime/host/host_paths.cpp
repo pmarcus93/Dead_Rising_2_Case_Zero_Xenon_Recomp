@@ -24,6 +24,7 @@
 #define NEAR
 #include <shlobj.h> // SHGetKnownFolderPath (SavedGames); shell32 is already linked
 #elif defined(__APPLE__)
+#include <TargetConditionals.h>
 #include <mach-o/dyld.h>
 #include <vector>
 #else
@@ -99,6 +100,16 @@ std::filesystem::path ResolveRoot()
                      "back to the executable walk.\n",
                      env);
     }
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    // iPadOS: the app's own directory is read-only, and the one place both the player (in
+    // Files) and a Mac (over the cable) can put the game's data is the app's Documents.
+    if (const char* home = std::getenv("HOME"); home && *home)
+    {
+        g_rootSource = "documents";
+        return std::filesystem::path(home) / "Documents";
+    }
+#endif
 
     const std::filesystem::path exeDir = HostPaths::ExeDir();
 

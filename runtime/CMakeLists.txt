@@ -458,7 +458,8 @@ add_executable(cz_runtime
     host/package_install.cpp         # the launcher's install: find, check, copy, unpack
     host/stfs_extract.cpp            # release E (§2.3 step 2): the in-process unpack
     host/overlay_gen.cpp             # release-github §0: first-run overlay generation
-    host/pacing_graph.cpp            # the F6 real-time frame pacing graph
+    host/pacing_graph.cpp            # the F6 performance panel: the frame pacing graph...
+    host/perf_stats.cpp              # ...and the CPU, GPU, memory and heat under it
     host/settings.cpp                # part 60: the PC options screen's persistent store
     host/ui_font.cpp                 # the 5x7 glyphs every host-drawn screen shares
     host/settings_menu.cpp           # one list of settings rows for the launcher and the in-game panel
@@ -583,13 +584,30 @@ endif()
 if(CZ_WINDOW)
     target_compile_definitions(cz_runtime PRIVATE CZ_HAVE_SDL=1)
     target_link_libraries(cz_runtime PRIVATE SDL2::SDL2)
+    if(IOS)
+        target_link_libraries(cz_runtime PRIVATE SDL2::SDL2main) # UIKit's main(), which calls ours
+    endif()
 endif()
 
 # Vulkan — phase 5's renderer. REQUIRED for the same reason SDL2 is: the renderer is
 # off at runtime unless CZ_VKDRAW=1, so a machine that cannot render still builds and
 # runs every gate this project owns, but a build that silently lost the renderer would
 # be indistinguishable from a run where the renderer declined to start.
-find_package(Vulkan QUIET)
+#
+# On iPadOS there is no loader to find: MoltenVK is linked in, from the package
+# tools/build_deps_ios.sh fetched.
+if(IOS)
+    set(CZ_MOLTENVK "" CACHE PATH "MoltenVK's iOS package (its include/ and static/)")
+    add_library(cz_moltenvk INTERFACE)
+    add_library(Vulkan::Vulkan ALIAS cz_moltenvk)
+    target_include_directories(cz_moltenvk INTERFACE "${CZ_MOLTENVK}/include")
+    target_link_libraries(cz_moltenvk INTERFACE
+        "${CZ_MOLTENVK}/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a"
+        "-framework QuartzCore" "-framework IOSurface" "-framework CoreGraphics" "-framework UIKit")
+    set(Vulkan_FOUND TRUE)
+else()
+    find_package(Vulkan QUIET)
+endif()
 if(NOT Vulkan_FOUND)
     message(FATAL_ERROR
         "Vulkan not found, and phase 5's renderer is built on it.\n"
@@ -604,9 +622,15 @@ target_link_libraries(cz_runtime PRIVATE Vulkan::Vulkan)
 # VK_EXT_metal_objects, so Linux and Windows builds never see it.
 if(APPLE)
     enable_language(OBJCXX)
-    target_sources(cz_runtime PRIVATE gpu/metalfx_upscaler.mm host/file_picker_mac.mm)
+    target_sources(cz_runtime PRIVATE gpu/metalfx_upscaler.mm host/device_heat_apple.mm)
     target_link_libraries(cz_runtime PRIVATE
-        "-framework Foundation" "-framework AppKit" "-framework Metal" "-framework MetalFX")
+        "-framework Foundation" "-framework Metal" "-framework MetalFX")
+    if(IOS)
+        target_compile_definitions(cz_runtime PRIVATE CZ_IOS_DEFAULTS) # host/settings.cpp
+    else()
+        target_sources(cz_runtime PRIVATE host/file_picker_mac.mm)
+        target_link_libraries(cz_runtime PRIVATE "-framework AppKit")
+    endif()
 endif()
 
 # ffmpeg (libavcodec) — the XMA2 decoder for guest audio, phase A/V. REQUIRED, for

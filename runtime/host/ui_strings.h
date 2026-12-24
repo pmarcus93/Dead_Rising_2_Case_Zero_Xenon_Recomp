@@ -35,6 +35,7 @@ enum class UiStr
     MouseSensitivity,
     Subtitles,
     SkipIntroLogos,
+    PerfPanel,
     // what each row does, one line
     HelpResolution,
     HelpDisplayMode,
@@ -52,6 +53,7 @@ enum class UiStr
     HelpMouseSensitivity,
     HelpSubtitles,
     HelpSkipIntroLogos,
+    HelpPerfPanel,
     // what each tab holds, shown while the player is on the tabs
     HelpTabDisplay,
     HelpTabGraphics,

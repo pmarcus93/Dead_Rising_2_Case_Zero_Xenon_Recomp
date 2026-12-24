@@ -21,6 +21,10 @@
 
 #include <xbox.h>
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h> // CapLateArm: without it TARGET_OS_IPHONE reads as 0, silently
+#endif
+
 #include "../cpu/ab_arm.h"
 #include "../cpu/chain_stats.h"
 #include "../cpu/refresh_rate_sync.h"
@@ -318,12 +322,13 @@ int VblankPeriodUs()
 // second tick, at its usual time, and nothing is ever released sooner than the cap allows.
 //
 // CZ_CAP_LATE=0 is the control; =N (N >= 16) alternates N frames on, N off in one run.
-// On by default on Windows, where it was measured; elsewhere =1 turns it on.
+// On by default on Windows, where it was measured, and on iPadOS, where a 60 fps cap on the
+// 60 Hz screen held late frames to 25 ms; elsewhere =1 turns it on.
 int CapLateArm()
 {
     static const int arm = [] {
         const char* e = getenv("CZ_CAP_LATE");
-#if defined(_WIN32)
+#if defined(_WIN32) || (defined(__APPLE__) && TARGET_OS_IPHONE)
         constexpr int kDefault = 1;
 #else
         constexpr int kDefault = 0;

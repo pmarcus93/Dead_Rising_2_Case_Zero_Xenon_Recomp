@@ -62,7 +62,17 @@ Leave the machine alone during a run (about a minute, or 3 with --route full). T
 scripted and the real mouse and keyboard are ignored, but anything else you do competes with
 the game. The route has to reach a crowd of 7,000+ draws to count, and a run that does not is refused.
 
+ON AN IPAD (--ipad <device id>, docs/ipad.md). The same route and scoring, with the installed
+app started over the cable, its log read live and the frame trace copied back. The settings
+file starts from the iPad's own; the Mac's is not involved. Four things differ. It runs fullscreen. iPadOS always
+presents at the display's refresh, so with no cap the best possible frame is 16.7 ms and a
+steady 60 is the goal, not a stuck run. The iPad must be unlocked. The report adds the
+threads' CPU time and the iPad's own word for its temperature: a hot iPad slows itself down,
+so compare only runs that started in the same state. And the files of the last run stay in
+the app's Documents/bench.
+
 Usage:
+  python3 tools/crowd_bench.py run --ipad <device id> [--runs 3] [--set K=V ...]
   python3 tools/crowd_bench.py tile-once [--block 120] [--set K=V ...] [--label L]
   python3 tools/crowd_bench.py run [--runs 3] [--route full] [--env K=V ...] [--set K=V ...]
                                    [--label L]
@@ -91,10 +101,11 @@ ROUTE = REPO / "config" / "part80_crowd_route.seq"
 ROUTE_BEGINS = {"full": b"synthetic START DOWN", "fast": b"WAITJUMP released"}
 # The fast route up to the walk. Unsuffixed entries take CZ_FAKE_PRESS_MS (500), which is also
 # how often START is tapped while parked. The last wait covers the world's load, which is paced
-# by frames: 2 to 5 s on an M4 Pro, and 5 s of wait was missed once in five runs. A machine
-# that needs more than 10 is caught by the check in run_once.
+# by frames: 2 to 5 s on an M4 Pro, and 5 s of wait was missed once in five runs; with a 30 fps
+# cap there it needs more than 10. --load-wait changes it, and a run whose world was not up in
+# time is caught by the check in run_once.
 FAST_LEAD_IN = ["F2", "START", "WAITJUMP", "NONE@1000", "F2@200", "NONE@1000",
-                "RIGHT@160", "NONE@648", "A@160", "NONE@10000"]
+                "RIGHT@160", "NONE@648", "A@160"]
 WORLD_UP = b"[state] request InGame"
 WALK_BEGINS = b"synthetic LS"
 SOAK_S = {"fast": 30, "full": 60}
@@ -181,14 +192,76 @@ def machine_state():
     return facts, warnings
 
 
+# --------------------------------------------------------------------------- the iPad
+
+IPAD_APP = os.environ.get("CZ_BUNDLE_ID", "io.github.pmarcus93.casezeropad")
+IPAD_SETTINGS = "Library/Application Support/Dead Rising 2 Case Zero/cz_settings.txt"
+
+
+def ipad_copy(device, way, source, destination):
+    """Copy one file or folder between this Mac and the app's container ("to" or "from")."""
+    r = subprocess.run(["xcrun", "devicectl", "device", "copy", way, "--device", device,
+                        "--domain-type", "appDataContainer", "--domain-identifier", IPAD_APP,
+                        "--source", str(source), "--destination", str(destination)],
+                       capture_output=True, text=True, errors="replace", timeout=180)
+    return r.returncode == 0
+
+
+def ipad_documents(device, run_dir):
+    """The app's Documents as an absolute path, which the variables that name files need. The
+    app prints it at every start, so it is read from the log of its last run."""
+    last = run_dir / "last_run.log"
+    if not ipad_copy(device, "from", "Documents/cz_runtime.log", last):
+        raise RuntimeError("could not read the app's last log: is the iPad connected, and has "
+                           "the app been opened once?")
+    m = re.search(r"^\[paths\] root (\S+)", last.read_text(errors="replace"), re.M)
+    last.unlink()
+    if not m:
+        raise RuntimeError("the app's last log does not name its folder: open the app once")
+    return m[1]
+
+
+def ipad_launch(device, env):
+    """The command that starts the app and stays attached to its output."""
+    return ["xcrun", "devicectl", "device", "process", "launch", "--console",
+            "--terminate-existing", "--device", device, "--environment-variables",
+            json.dumps(env), IPAD_APP]
+
+
+def ipad_soak_report(log_text, soak_s):
+    """(lines, facts) from the soak's part of the log: each thread's CPU time and the heat."""
+    fps = re.findall(r"^\[fps\] .*?\| (\d+) frames in ([\d.]+) s .*?pump cpu ([\d.]+) ms/frame"
+                     r".*?walk cpu ([\d.]+) \| guest main ([\d.]+) draw ([\d.]+)", log_text, re.M)
+    t, rows = 0.0, []
+    for row in reversed(fps):
+        if t + float(row[1]) > soak_s:
+            break
+        t += float(row[1])
+        rows.append([float(x) for x in row])
+    heat = re.findall(r"^\[heat\] (\w+), low power mode (\w+)", log_text, re.M)
+    facts = {"heat": [heat[0][0], heat[-1][0]] if heat else None}
+    lines = []
+    if rows:
+        n = sum(r[0] for r in rows)
+        for i, key in enumerate(("cz-draw", "cz-pump", "guest Main", "guest Draw"), 2):
+            facts[key] = sum(r[0] * r[i] for r in rows) / n
+        lines.append("   CPU ms a frame: " + ", ".join(
+            f"{k} {v:.2f}" for k, v in facts.items() if k != "heat"))
+    if heat:
+        lines.append(f"   heat: {heat[0][0]} at launch, {heat[-1][0]} at the end; low power "
+                     f"mode {heat[-1][1]}")
+    return lines, facts
+
+
 # --------------------------------------------------------------------------- running
 
 
-def bench_settings(run_dir, extra):
-    """The user's settings with OVERRIDES and --set applied, written into the run directory."""
+def bench_settings(run_dir, extra, src, ipad=False):
+    """The settings in `src` with OVERRIDES and --set applied, written into the run directory."""
     want = dict(OVERRIDES)
+    if ipad:
+        want["display_mode"] = "1"   # as it is played: windowed, the status bar is on top
     want.update(extra)
-    src = user_settings_file()
     lines = src.read_text(errors="replace").splitlines() if src.exists() else []
     out, seen = [], set()
     for line in lines:
@@ -203,7 +276,7 @@ def bench_settings(run_dir, extra):
     return dst
 
 
-def route(name, soak_s):
+def route(name, soak_s, load_wait_s):
     """(sequence, seconds from ROUTE_BEGINS[name] to the end of the soak)."""
     recorded = [l for l in ROUTE.read_text(errors="replace").splitlines()
                 if l.startswith("CZ_FAKE_PRESS_SEQ=")][-1].split("=", 1)[1].split(",")
@@ -211,7 +284,7 @@ def route(name, soak_s):
         # The walk is every entry that moves the left stick, taken from the recording so that
         # there is one copy of it. What follows it there is camera sweeps.
         moves = [i for i, e in enumerate(recorded) if e.startswith("LS")]
-        seq = FAST_LEAD_IN + recorded[moves[0]:moves[-1] + 1]
+        seq = FAST_LEAD_IN + [f"NONE@{int(load_wait_s * 1000)}"] + recorded[moves[0]:moves[-1] + 1]
         timed = seq[seq.index("WAITJUMP") + 1:]
     else:
         seq, timed = recorded, recorded[1:]     # [0] is the fixed wait before START
@@ -247,12 +320,26 @@ class LogTail:
 def run_once(args, run_dir, extra_env):
     run_dir.mkdir(parents=True, exist_ok=True)
     log_path = run_dir / "run.log"
-    seq, length_s = route(args.route, args.soak)
-    facts, warnings = machine_state()
+    seq, length_s = route(args.route, args.soak, args.load_wait)
+    ipad = args.ipad
+    facts, warnings = ({"device": "iPad"}, []) if ipad else machine_state()
     for w in warnings:
         print(f"[bench] WARNING {w}")
 
-    env = dict(os.environ)
+    env = {} if ipad else dict(os.environ)
+    settings_src = user_settings_file()
+    if ipad:
+        settings_src = run_dir / "own_settings.txt"
+        ipad_copy(ipad, "from", IPAD_SETTINGS, settings_src)   # none yet is a new install
+    settings = bench_settings(run_dir, args.set, settings_src, bool(ipad))
+    saves, trace = bench_saves(run_dir, args.route), run_dir / "frames.tsv"
+    if ipad:
+        bench = ipad_documents(ipad, run_dir) + "/bench"
+        # An empty folder cannot be copied; the game makes its own save folder.
+        for item in [settings] + ([saves] if any(saves.iterdir()) else []):
+            if not ipad_copy(ipad, "to", item, f"Documents/bench/{item.name}"):
+                raise RuntimeError(f"could not copy {item.name} to the iPad")
+        settings, saves, trace = (f"{bench}/{Path(f).name}" for f in (settings, saves, trace))
     # A variable left over in the shell reaches the game as surely as --env does, so it is
     # recorded and printed the same way: a forgotten CZ_PM4_TILE_ONCE=0 is the wrong baseline.
     shown = {k: v for k, v in env.items() if k.startswith("CZ_")}
@@ -263,27 +350,32 @@ def run_once(args, run_dir, extra_env):
     env.update({
         "CZ_VKDRAW": "1", "CZ_PACING_GRAPH": "1", "CZ_BUG_REPORTS": "0",
         "CZ_DEBUG_MENU": "1", "CZ_FAKE_START_MS": "100", "CZ_FAKE_PRESS_SEQ": seq,
-        "CZ_SAVE_DIR": str(bench_saves(run_dir, args.route)),
+        "CZ_SAVE_DIR": str(saves),
         # The real mouse and keyboard are shut out. The scripted pad already replaces the
         # ordinary input path, but the native mouse camera is a second one: a mouse moved
         # during a run turned the camera off the crowd (3,000 draws, not 8,000).
         "CZ_NO_NATIVE_KBM": "1",
+        "CZ_NO_AUDIO_OUT": "1",     # silent: decoding and mixing still run, no device opens
         # The route's own flags: nobody dies, and nothing pushes the player off the spot.
         "CZ_DEBUG_FLAGS": "CHUCK GOD MODE,DISABLE DEATH SEQUENCE,ZOMBIES IGNORE ALL HUMANS",
-        "CZ_SETTINGS_FILE": str(bench_settings(run_dir, args.set)),
-        "CZ_VK_FRAME_TRACE": str(run_dir / "frames.tsv"),
+        "CZ_SETTINGS_FILE": str(settings),
+        "CZ_VK_FRAME_TRACE": str(trace),
     })
     if args.route == "fast":
         env.update({"CZ_FAKE_PRESS_MS": "500", "CZ_STATE_TRACE": "1"})
+    if ipad:
+        env["CZ_FPS_LOG"] = "5"     # the threads' CPU time, for ipad_soak_report
     if args.cmd == "tile-once":
         env["CZ_PM4_TILE_ONCE"] = str(args.block)
     env.update(extra_env)
 
     exe = Path(args.exe).resolve()
+    command, options = [str(exe)], {"cwd": str(exe.parent), "env": env}
+    if ipad:
+        command, options, exe = ipad_launch(ipad, env), {}, IPAD_APP
     print(f"[bench] {run_dir.name}: starting {exe}")
     with open(log_path, "wb") as log:
-        proc = subprocess.Popen([str(exe)], cwd=str(exe.parent), env=env,
-                                stdout=log, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, **options)
         try:
             # The route's clock starts at the title's first input poll, which boot time
             # moves about. Its beginning is in the log, so everything is timed from that.
@@ -309,18 +401,26 @@ def run_once(args, run_dir, extra_env):
                     if WORLD_UP not in before_walk:
                         raise RuntimeError(f"the world was not up when the walk began, so the "
                                            f"route missed (a menu press was lost, or the load "
-                                           f"took over 10 s); see {log_path}")
+                                           f"took over {args.load_wait:g} s: raise --load-wait); "
+                                           f"see {log_path}")
                 if proc.poll() is not None:
                     raise RuntimeError(f"the game exited (code {proc.returncode}) during the "
                                        f"route; see {log_path}")
                 time.sleep(0.25)
         finally:
             stop(proc)
+    if ipad:
+        text = log_path.read_text(errors="replace")
+        if f"[paths] root {bench.rsplit('/', 1)[0]} " not in text:
+            raise RuntimeError("the app's folder moved (it was reinstalled), so this run used "
+                               "neither the bench settings nor the trace: run it again")
+        if not ipad_copy(ipad, "from", "Documents/bench/frames.tsv", run_dir / "frames.tsv"):
+            raise RuntimeError("could not copy the frame trace back from the iPad")
 
     meta = {"label": args.label, "mode": args.cmd, "exe": str(exe), "source": git_describe(),
             "host": platform.platform(), "machine": facts, "warnings": warnings,
             "block": args.block if args.cmd == "tile-once" else 0, "soak_s": args.soak,
-            "route": args.route,
+            "route": args.route, "ipad": bool(ipad),
             "env": shown, "set": args.set, "when": time.strftime("%Y-%m-%d %H:%M:%S")}
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2))
     return analyze_run(run_dir)
@@ -502,11 +602,17 @@ def analyze_run(run_dir):
         lines.append(f"   soak: {r['frames']} frames, median {r['draws']:.0f} draws, "
                      f"{r['fps']:.1f} fps")
         lines.append("   ms: " + ", ".join(f"{name} {r[key]:.2f}" for key, name in FIELDS))
+        if meta.get("ipad"):
+            late = sum(x["wall"] > 17.5 for x in rows[k:]) / (len(rows) - k)
+            more, r["ipad"] = ipad_soak_report(log_text, meta["soak_s"])
+            r["late_share"] = late
+            lines.append(f"   frames that missed 60 fps: {late:.0%}")
+            lines += more
     # A cap or VSync asked for with --set or --env is meant to hold a rate, so only an uncapped
     # run is checked. The file is the one the run used.
     used = (run_dir / "settings.txt").read_text(errors="replace")
     asked = {"CZ_FPS_CAP", "CZ_VK_SWAPCHAIN_FIFO"} & set(meta["env"])
-    if (not asked and re.search(r"^vsync=0\s*$", used, re.M)
+    if (not asked and not meta.get("ipad") and re.search(r"^vsync=0\s*$", used, re.M)
             and re.search(r"^fps_cap=0\s*$", used, re.M)):
         hz = re.findall(r"\[pace\] display refresh .*?\(([\d.]+) Hz\)", log_text)
         rate, share = pinned_share(rows, meta["soak_s"], float(hz[-1]) if hz else 0)
@@ -577,8 +683,14 @@ def main():
         p.add_argument("--soak", type=float,
                        help="seconds standing in the crowd at the end (default 30 for the "
                             "fast route, 60 for full)")
+        p.add_argument("--load-wait", type=float,
+                       help="seconds the fast route gives the world to load (default 10, or 20 "
+                            "on an iPad)")
         p.add_argument("--label", default="", help="a name for this set")
         p.add_argument("--exe", default=str(default_exe()), help="the cz_runtime to run")
+        p.add_argument("--ipad", default="", metavar="DEVICE",
+                       help="run the installed app on this iPad instead (xcrun devicectl "
+                            "list devices)")
         p.add_argument("--set", action="append", metavar="K=V",
                        help="a cz_settings.txt value for this run only (repeatable)")
         p.add_argument("--env", action="append", metavar="K=V",
@@ -608,19 +720,21 @@ def main():
 
     if args.soak is None:
         args.soak = SOAK_S[args.route]
+    if args.load_wait is None:
+        args.load_wait = 20 if args.ipad else 10
     args.set, extra = parse_env(args.set), parse_env(args.env)
     if args.cmd == "tile-once" and args.block < 4 * EDGE:
         sys.exit(f"--block must be at least {4 * EDGE}")
-    if not Path(args.exe).exists():
+    if not args.ipad and not Path(args.exe).exists():
         sys.exit(f"no executable at {args.exe} (build it, or pass --exe)")
-    if game_running():
+    if not args.ipad and game_running():
         sys.exit("the game is already running: close it first, two copies share a GPU")
     out = Path(args.out) if args.out else (
         Path.home() / "DR2CZ-troubleshooting" / "crowd-bench" /
         (time.strftime("%Y%m%d-%H%M%S") + (f"-{args.label}" if args.label else "")))
     out.mkdir(parents=True, exist_ok=True)
     print(f"[bench] {out}: {args.runs} run(s) of about "
-          f"{route(args.route, args.soak)[1] + (10 if args.route == 'fast' else 30):.0f} s each")
+          f"{route(args.route, args.soak, args.load_wait)[1] + (10 if args.route == 'fast' else 30):.0f} s each")
     failed = 0
     for i in range(1, args.runs + 1):
         try:
