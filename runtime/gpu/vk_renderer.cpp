@@ -18535,9 +18535,15 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
             Buffer& stage = R->swap.graphStage[R->swap.graphSlot];
             R->swap.graphSlot = (R->swap.graphSlot + 1) % (kMaxFramesInFlight + 1);
             const VkDeviceSize bytes = VkDeviceSize(gw) * gh * 4;
-            if (stage.buffer && stage.size < bytes)
+            // Below 100% it is drawn, in R8G8B8A8 whatever the screen's order is. The
+            // swapchain may first have to be rebuilt for it: solid until then.
+            const int opacity = Settings_PerfPanelOpacity();
+            const bool blend = opacity < 100 && R->swap.drawable;
+            if (opacity < 100 && !R->swap.wantDrawable)
+                R->swap.wantDrawable = R->swap.rebuildWanted = true;
+            if (stage.buffer && (stage.size < bytes || (blend && !stage.address)))
             {
-                // A bigger window: the slot is a full ring old, so nothing in flight
+                // A bigger window, or the first translucent panel: the slot is a full ring old, so nothing in flight
                 // still reads it.
                 vkDestroyBuffer(R->device, stage.buffer, nullptr);
                 vkFreeMemory(R->device, stage.memory, nullptr);
@@ -18546,10 +18552,10 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
             if (!stage.buffer &&
                 !CreateBuffer(stage, bytes,
                               VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-                                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                  (blend ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0),
                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                   VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                              true))
+                              blend))   // only the shader needs its address
                 Count("swap: pacing graph allocation FAILED");
             if (stage.mapped)
             {
@@ -18557,13 +18563,8 @@ void RecordSwapchainBlit(Image& source, uint32_t width, uint32_t height)
                 info.refreshHz = Host_DisplayRefreshHz();
                 const int us = Vd_VblankPeriodUs();
                 info.capFps = us > 1000 ? int(std::lround(500000.0 / us)) : 0;
-                // Below 100% it is drawn, in R8G8B8A8 whatever the screen's order is. The
-                // swapchain may first have to be rebuilt for it: solid until then.
-                info.opacity = Settings_PerfPanelOpacity();
+                info.opacity = opacity;
                 info.wide = wide;
-                const bool blend = info.opacity < 100 && R->swap.drawable;
-                if (info.opacity < 100 && !R->swap.wantDrawable)
-                    R->swap.wantDrawable = R->swap.rebuildWanted = true;
                 const auto drawStart = std::chrono::steady_clock::now();
                 PacingGraph::Render(stage.mapped, int(gw), int(gh), scale, bgra && !blend, info);
                 PerfStats::PanelCost(std::chrono::duration<double, std::milli>(
