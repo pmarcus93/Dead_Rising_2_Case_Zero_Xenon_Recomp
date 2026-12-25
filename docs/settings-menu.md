@@ -79,7 +79,8 @@ button names the prompts carry; it never moves a button. SDL's own default goes 
 for pads it knows to be Nintendo's and by position for the rest, so two pads with the same
 lettering played differently. `ReadPadsByPosition` (`host/window.cpp`) turns that off. Checked
 with SDL's virtual pads: a Switch Pro id's first button reads as B by default and as A with the
-hint at 0, and Xbox, PS4, PS5 and 8BitDo ids read as A both ways. AUTO asks
+hint at 0, and Xbox, PS4, PS5 and 8BitDo ids read as A both ways. The iPad ignores the hint and
+needs its own swap (`ipad.md`). AUTO asks
 `SDL_GameControllerGetType`; a pad SDL cannot name counts as Xbox, which is why the row exists.
 The row shows what AUTO found, `AUTO (PLAYSTATION)`, and plain `AUTO` with no pad plugged in.
 The menu's own hints follow it too (`PadButtonName`); PlayStation's shapes are three extra

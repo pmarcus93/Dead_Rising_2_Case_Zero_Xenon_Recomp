@@ -958,6 +958,32 @@ void ReadPadsByPosition()
     SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
 }
 
+// ON THE IPAD THAT HINT DOES NOTHING. There every pad comes through Apple's GameController
+// framework, which goes by the letter for Nintendo's pads, and SDL 2.32's backend for it
+// (SDL_mfijoystick.m) passes A, B, X and Y on without reading the hint. So the pairs are
+// swapped back here. If a later SDL honours the hint there, this must go, or it undoes it.
+constexpr uint16_t SwapFacePairs(uint16_t b)
+{
+    return uint16_t((b & ~(XI_A | XI_B | XI_X | XI_Y)) |
+                    (b & XI_A ? XI_B : 0) | (b & XI_B ? XI_A : 0) |
+                    (b & XI_X ? XI_Y : 0) | (b & XI_Y ? XI_X : 0));
+}
+static_assert(SwapFacePairs(XI_A | XI_X | XI_START) == (XI_B | XI_Y | XI_START));
+static_assert(SwapFacePairs(XI_B | XI_Y) == (XI_A | XI_X));
+
+bool ReadByLetter(SDL_GameControllerType type)
+{
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    // Not a single Joy-Con: held sideways, its letters are in neither arrangement.
+    return type == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO ||
+           type == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR;
+#else
+    (void)type;
+    return false;
+#endif
+}
+bool g_swapFacePairs = false;   // for the open pad; window thread only
+
 void OpenController(int deviceIndex)
 {
     if (g_controller || !SDL_IsGameController(deviceIndex))
@@ -974,9 +1000,11 @@ void OpenController(int deviceIndex)
     const SDL_GameControllerType type = SDL_GameControllerGetType(g_controller);
     const CzPadLayout layout = LayoutOf(type);
     g_detectedLayout.store(int(layout), std::memory_order_relaxed);
-    fprintf(stderr, "[host] controller attached: %s (instance %d, SDL type %d, %s layout)\n",
+    g_swapFacePairs = ReadByLetter(type);
+    fprintf(stderr, "[host] controller attached: %s (instance %d, SDL type %d, %s layout%s)\n",
             SDL_GameControllerName(g_controller), int(g_controllerId), int(type),
-            Settings_PadLayoutName(layout));
+            Settings_PadLayoutName(layout),
+            g_swapFacePairs ? ", A/B and X/Y swapped back to position" : "");
 }
 
 void CloseController(SDL_JoystickID which)
@@ -1429,6 +1457,8 @@ HostPadState ReadController()
         for (const auto& p : kPadMap)
             if (SDL_GameControllerGetButton(g_controller, p.sdl))
                 s.buttons |= p.button;
+        if (g_swapFacePairs)
+            s.buttons = SwapFacePairs(s.buttons);
 
         const int lx = SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_LEFTX);
         const int rx = SDL_GameControllerGetAxis(g_controller, SDL_CONTROLLER_AXIS_RIGHTX);
