@@ -85,6 +85,7 @@ race, and no runtime reproduces an emulator's scheduling.
 """
 
 import argparse
+import gzip
 import re
 import sys
 from pathlib import Path
@@ -200,8 +201,11 @@ def report_windows(windows):
 
 
 def read_lines(path: Path):
-    # Xenia logs carry occasional non-UTF-8 bytes from guest strings.
-    with path.open("r", encoding="utf-8", errors="replace") as f:
+    # Xenia logs carry occasional non-UTF-8 bytes from guest strings. Captures are stored
+    # gzipped, and reading one as text matches nothing, which this script would then report
+    # as every one of our calls diverging.
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8", errors="replace") as f:
         yield from f
 
 
