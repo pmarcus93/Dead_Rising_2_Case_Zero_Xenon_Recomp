@@ -82,6 +82,12 @@ Measured with a small probe app before any of the runtime was touched.
   (`settings-menu.md`, CONTROLLER LAYOUT). The prompts were right and the presses were not: a Pro
   Controller's A and B, and X and Y, were the wrong way round. `ReadByLetter` in
   `host/window.cpp` swaps them back for a Pro Controller and a pair of Joy-Cons.
+- **A DualSense on a cable took the game's sound.** Over USB the pad is also a sound card, and
+  iPadOS plays through whatever was connected last (the log named the route:
+  `USBAudio 'DualSense Wireless Controller'`). An app cannot choose its output there, only ask for
+  the built-in speaker, and only in the play-and-record category. `audio/audio_route_ios.mm` does
+  that while a PlayStation pad has the sound and leaves every other output alone.
+  `CZ_PAD_SPEAKER=1` is the control arm. The log has a line for each change of route.
 - **A touch was a mouse click**, which is attack. Touches count only in the settings panel.
 - **There is no launcher**, and settings start at 1280x720, 30 fps, no MSAA and zombie detail
   1.0. The in-game settings panel changes them.
