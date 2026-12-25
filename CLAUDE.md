@@ -349,6 +349,10 @@ capture request.
 ## Conventions
 
 - No copyright/licence headers in new files.
+- **Commits and pull request titles follow
+  [Conventional Commits](https://www.conventionalcommits.org/)**: `type(scope): summary`,
+  for example `fix(gpu): ...`, `perf(pump): ...`, `docs: ...`. Commits before 2026-12-25
+  do not.
 - **Commit messages and pull requests carry no AI attribution** (no assistant
   `Co-Authored-By` trailer, no "Generated with" line). One commit per independent change.
 - **Document everything** in `docs/` for an outside reader, so someone porting a
