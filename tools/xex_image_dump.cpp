@@ -80,7 +80,9 @@ int main(int argc, char** argv)
     fprintf(map, "# image_base=0x%llX image_size=0x%X entry=0x%llX\n",
             (unsigned long long)image.base, image.size,
             (unsigned long long)image.entry_point);
-    fprintf(map, "# flags: 1=code 2=data 4=bss (SectionFlags)\n");
+    // This legend had 1 and 2 the wrong way round until 2026-12-25. It went unnoticed
+    // because the title has a single code section, so nothing read the column.
+    fprintf(map, "# flags: 1=data 2=code (XenonUtils/section.h, SectionFlags)\n");
     fprintf(map, "# name  guest_base  size  flags\n");
     for (const auto& section : image.sections)
     {

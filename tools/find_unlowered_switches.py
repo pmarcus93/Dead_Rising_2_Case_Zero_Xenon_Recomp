@@ -82,13 +82,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import find_jumptables as J  # noqa: E402
+import image_sections  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = ROOT / "assets/game/default_image.bin"
 TABLES = ROOT / "config/CaseZero_switch_tables.toml"
 PPC = ROOT / "ppc"
 IMAGE_BASE = 0x82000000
-TEXT_LO, TEXT_HI = 0x82150000, 0x82150000 + 0x873564
 
 # The generated form of an unlowered `bctr`, as the two source lines that follow
 # the `// bctr` comment. Compared after stripping indentation rather than as one
@@ -196,12 +196,13 @@ def main():
 
     total = 0
     candidates = []
-    for addr in range(TEXT_LO, TEXT_HI, 4):
-        if word(addr) != J.BCTR:
-            continue
-        total += 1
-        if switch_shaped(word, addr) and addr not in lowered:
-            candidates.append(addr)
+    for lo, hi in image_sections.code_ranges():
+        for addr in range(lo, hi & ~3, 4):
+            if word(addr) != J.BCTR:
+                continue
+            total += 1
+            if switch_shaped(word, addr) and addr not in lowered:
+                candidates.append(addr)
 
     # One pass over every generated body, collecting which functions emit an
     # unlowered dispatch at each candidate address. Functions overlap, so this is a

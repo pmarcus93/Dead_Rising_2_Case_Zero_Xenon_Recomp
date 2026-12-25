@@ -170,7 +170,7 @@ Ask a capture what HARDWARE bound to a draw, and compare it with what we bound. 
 tools, all reading a single-frame `.xtr` (which is self-contained — gotcha 259 — so any
 of them works on any of `Xenia logs/R2_world/`'s seven):
 ```
-python3 tools/xtr_draw_bindings.py <t.xtr> [--min-verts N] [--csv o.csv]
+python3 tools/xtr_draw_bindings.py <t.xtr> [--min-verts N] [--max-draws N] [--csv o.csv]
                                    [--dump-texture ADDR --out DIR]
 python3 tools/xtr_cube_agreement.py <t.xtr>          # per DECLARED fetch slot
 python3 tools/xtr_draw_vertices.py  <t.xtr> --vs <hash> [--ps <hash>] [--min-verts N]

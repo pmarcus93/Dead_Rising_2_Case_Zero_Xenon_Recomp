@@ -36,21 +36,22 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import image_sections  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PPC = os.path.join(REPO, "ppc")
 MAIN_TOML = os.path.join(REPO, "config", "CaseZero.toml")
 SWITCH_TOML = os.path.join(REPO, "config", "CaseZero_switch_tables.toml")
 
-# Case Zero's .text spans 0x82150000..0x829C3564 (from the section map dumped by
-# tools/xex_image_dump). Labels outside this are bogus jump-table detections in
+# Labels outside the image's code sections are bogus jump-table detections in
 # data-as-code stretches — widening a function to cover them would swallow half the
 # image, so they are reported and skipped rather than acted on.
-CODE_BEGIN = 0x82150000
-CODE_END = 0x829C3564
+CODE_RANGES = image_sections.code_ranges()
 
 
 def valid_code_addr(a):
-    return CODE_BEGIN <= a < CODE_END
+    return any(lo <= a < hi for lo, hi in CODE_RANGES)
 
 
 def parse_function_addresses():
