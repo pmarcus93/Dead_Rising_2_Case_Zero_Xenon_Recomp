@@ -5,6 +5,7 @@
 #include "settings_menu.h"
 #include "ui_strings.h"
 
+#include <iterator>
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -93,6 +94,9 @@ struct State
                                  // OFF by default: they are legal notices.
     CzPadLayout padLayout = CzPadLayout::Auto;
     bool perfPanel = false;
+    CzPanelCorner perfPanelCorner = CzPanelCorner::TopLeft;
+    bool perfPanelWide = false;
+    int perfPanelOpacity = 100;
 };
 
 // The frame cap: 0 (OFF) or 20..500 fps. Until 2026-12-21 a set (30 60 90 120 240 480);
@@ -152,14 +156,19 @@ void SaveLocked()
             "skip_intro_logos=%d\n" // 1 = jump straight to the title screen
             "metalfx=%d\n"       // macOS: 0 off, 1 on
             "controller_layout=%d\n" // 0 auto, 1 Xbox, 2 PlayStation, 3 Nintendo
-            "perf_panel=%d\n",      // 1 = the frame graph and the CPU/GPU readings (F6)
+            "perf_panel=%d\n"       // 1 = the frame graph and the CPU/GPU readings (F6)
+            "perf_panel_corner=%d\n" // 0 top left, 1 top right, 2 bottom left, 3 bottom right
+            "perf_panel_wide=%d\n"   // 1 = the readings beside the graph, 0 = under it
+            "perf_panel_opacity=%d\n", // its background: 50, 70 or 100 percent
             int(g_state.displayMode), g_state.resW, g_state.resH, g_state.renderScale,
             g_state.vsync ? 1 : 0, g_state.shadowTier, g_state.msaa, g_state.fpsCap,
             g_state.fov, g_state.aspect, g_state.rtShadows, g_state.exposureX10,
             g_state.crowdLodX10, g_state.worldLodX10, g_state.shadowBiasX100,
             g_state.mouseSens,
             g_state.language, g_state.skipIntroLogos ? 1 : 0, g_state.metalfx,
-            int(g_state.padLayout), g_state.perfPanel ? 1 : 0);
+            int(g_state.padLayout), g_state.perfPanel ? 1 : 0,
+            int(g_state.perfPanelCorner), g_state.perfPanelWide ? 1 : 0,
+            g_state.perfPanelOpacity);
     fclose(f);
 }
 
@@ -266,6 +275,20 @@ static void LoadLocked(const std::string& path)
             g_state.padLayout = CzPadLayout(v);
         else if (!strcmp(key, "perf_panel"))
             g_state.perfPanel = v != 0;
+        else if (!strcmp(key, "perf_panel_corner") && v >= 0 && v <= 3)
+            g_state.perfPanelCorner = CzPanelCorner(v);
+        else if (!strcmp(key, "perf_panel_wide"))
+            g_state.perfPanelWide = v != 0;
+        else if (!strcmp(key, "perf_panel_opacity"))
+        {
+            // Another value could be shown but not stepped to, so it is refused.
+            if (std::find(std::begin(kPerfPanelOpacity), std::end(kPerfPanelOpacity), v) !=
+                std::end(kPerfPanelOpacity))
+                g_state.perfPanelOpacity = int(v);
+            else
+                fprintf(stderr, "[settings] perf_panel_opacity=%ld is not 50, 70 or 100 — "
+                                "keeping %d\n", v, g_state.perfPanelOpacity);
+        }
         else if (!strcmp(key, "language"))
         {
             // Only the six IDs whose banks the disc carries. 3 (de) and 8 (zh)
@@ -506,6 +529,45 @@ void Settings_SetPerfPanel(bool on)
     SaveLocked();
 }
 
+CzPanelCorner Settings_PerfPanelCorner()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.perfPanelCorner;
+}
+
+void Settings_SetPerfPanelCorner(CzPanelCorner corner)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_state.perfPanelCorner = corner;
+    SaveLocked();
+}
+
+bool Settings_PerfPanelWide()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.perfPanelWide;
+}
+
+void Settings_SetPerfPanelWide(bool wide)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_state.perfPanelWide = wide;
+    SaveLocked();
+}
+
+int Settings_PerfPanelOpacity()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_state.perfPanelOpacity;
+}
+
+void Settings_SetPerfPanelOpacity(int percent)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_state.perfPanelOpacity = percent;
+    SaveLocked();
+}
+
 CzPadLayout Settings_PadLayout()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -684,7 +746,8 @@ CzSettingsDefaults Settings_Defaults()
     const State d;
     return { d.displayMode, d.resW, d.resH, d.vsync, d.shadowTier, d.msaa, d.fpsCap, d.fov,
              d.exposureX10, d.crowdLodX10, d.worldLodX10, d.shadowBiasX100, d.metalfx,
-             d.mouseSens, d.language, d.skipIntroLogos, d.padLayout, d.perfPanel };
+             d.mouseSens, d.language, d.skipIntroLogos, d.padLayout, d.perfPanel,
+             d.perfPanelCorner, d.perfPanelWide, d.perfPanelOpacity };
 }
 
 int Settings_BootLanguage()

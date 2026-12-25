@@ -55,19 +55,24 @@ void LogDisplayReset(uint64_t presentId);
 bool Visible();
 void Toggle();
 
-// The panel's logical size; Render draws it at an integer `scale`.
-constexpr int kLogicalW = 300;
-constexpr int kGraphH = 128;    // the graph; the readings are below it
-constexpr int kLogicalH = 204;
+// The panel's logical size; Render draws it at an integer `scale`. It has two parts of one
+// width, the graph and the readings: one above the other, or side by side at one height.
+constexpr int kPartW = 300;
+constexpr int kGraphH = 128, kStatsH = 76;   // one above the other
+constexpr int kWideH = 90;                   // side by side
+constexpr int LogicalW(bool wide) { return wide ? 2 * kPartW : kPartW; }
+constexpr int LogicalH(bool wide) { return wide ? kWideH : kGraphH + kStatsH; }
 
 struct Info
 {
     double refreshHz = 0.0;   // the window's display, 0 = unknown
     int capFps = 0;           // the frame cap in force, 0 = OFF
+    bool wide = false;        // side by side
+    int opacity = 100;        // of the background, in percent; everything on it is solid
 };
 
-// Draw the panel into `px` (w*h*4 bytes, opaque, row-major), `bgra` naming the byte order
-// of the image it will be copied into. w, h are kLogicalW*scale, kLogicalH*scale.
+// Draw the panel into `px` (w*h*4 bytes, row-major, straight alpha), `bgra` naming the byte order
+// of the image it will be copied into. w, h are LogicalW, LogicalH times scale.
 void Render(uint8_t* px, int w, int h, int scale, bool bgra, const Info& info);
 
 }   // namespace PacingGraph

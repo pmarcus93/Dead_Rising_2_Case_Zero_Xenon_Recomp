@@ -67,7 +67,8 @@ static void Load(const std::string& lines)
         << d.worldLodX10 << "\nshadow_bias_x100=" << d.shadowBiasX100 << "\nmetalfx="
         << d.metalfx << "\nmouse_sens=" << d.mouseSens << "\nlanguage=" << d.language
         << "\nskip_intro_logos=" << d.skipIntroLogos << "\ncontroller_layout="
-        << int(d.padLayout) << "\nperf_panel=" << d.perfPanel << "\n" << lines;
+        << int(d.padLayout) << "\nperf_panel=" << d.perfPanel << "\nperf_panel_corner="
+        << int(d.perfPanelCorner) << "\nperf_panel_wide=" << d.perfPanelWide << "\nperf_panel_opacity=" << d.perfPanelOpacity << "\n" << lines;
     Settings_Load(g_file.string());
 }
 
@@ -215,6 +216,35 @@ static void Values()
     Load("fps_cap=60\n");
     Check(Value(Row::FrameCap, m) == "48", "a cap saved as 60 reads 48 on 144 Hz");
 
+    // The performance panel's own rows: only while there is a panel.
+    Load("");
+    c = At(Row::PerfPanelCorner, m);
+    Check(Press(kRight, m, c).changed == Row::Count && Press(kY, m, c).changed == Row::Count &&
+              Look(Row::PerfPanelCorner, m, c).idle && Saved("perf_panel_corner=0"),
+          "with the performance panel off its options are grey and do nothing");
+    Env("CZ_PACING_GRAPH", "1");
+    Check(!Look(Row::PerfPanelCorner, m, c).idle, "CZ_PACING_GRAPH counts as on");
+    Env("CZ_PACING_GRAPH", nullptr);
+    Load("perf_panel=1\n");
+    Check(Value(Row::PerfPanelCorner, m) == "TOP LEFT" && Value(Row::PerfPanelOpacity, m) == "100%",
+          "the performance panel starts where it always was, solid");
+    c = At(Row::PerfPanelOpacity, m);
+    Press(kLeft, m, c);
+    Check(Saved("perf_panel_opacity=70"), "one step down is 70%");
+    Press(kLeft, m, c);
+    Press(kLeft, m, c);
+    Check(Saved("perf_panel_opacity=50"), "then 50%, where it stops");
+    c = At(Row::PerfPanelCorner, m);
+    Press(kLeft, m, c);
+    Check(Saved("perf_panel_corner=3") && Value(Row::PerfPanelCorner, m) == "BOTTOM RIGHT",
+          "the corners go round");
+    c = At(Row::PerfPanelLayout, m);
+    Check(Value(Row::PerfPanelLayout, m) == "VERTICAL" && (Press(kRight, m, c), true) &&
+              Saved("perf_panel_wide=1") && Value(Row::PerfPanelLayout, m) == "HORIZONTAL",
+          "and its parts go side by side");
+    Load("perf_panel_opacity=60\n");
+    Check(Settings_PerfPanelOpacity() == 100, "an opacity the menu does not have is refused");
+
     // Every row, both directions, as far as it goes and one more.
     Load("");
     m = Screen(2560, 1440, false);
@@ -223,6 +253,8 @@ static void Values()
         const Row row = Row(r);
         if (row == Row::MetalFx)
             m.metalFx = true;
+        if (row > Row::PerfPanel)
+            Settings_SetPerfPanel(true);   // its options move only while it is on
         c = At(row, m);
         const std::string before = Value(row, m, c);
         bool honest = true;
@@ -246,11 +278,12 @@ static void Values()
     // A player's own file comes back byte for byte.
     Load("display_mode=1\nres_w=2560\nres_h=1080\nvsync=1\nshadow_tier=1\nmsaa=4\nfps_cap=75\n"
          "fov=-3\nexposure_x10=10\ncrowd_lod_x10=5\nworld_lod_x10=15\nshadow_bias_x100=100\n"
-         "mouse_sens=8\nlanguage=5\nskip_intro_logos=1\nmetalfx=1\n");
+         "mouse_sens=8\nlanguage=5\nskip_intro_logos=1\nmetalfx=1\nperf_panel_corner=3\n"
+         "perf_panel_wide=1\nperf_panel_opacity=50\n");
     Settings_Save();
     const std::string once = ReadAll(g_file);
     for (int t = 0; t < 3; ++t)
-        for (int i = Cursor::kOnTabs; i < 6; ++i)
+        for (int i = Cursor::kOnTabs; i < kLauncherRows; ++i)
         {
             Cursor k;
             k.tab = Tab(t);
@@ -536,7 +569,7 @@ static void Layout(const char* dump)
         { 1, "en" }, { 4, "fr" }, { 6, "it" }, { 5, "es" } };
     // The widest values each row can hold, and the plain defaults.
     const std::string wide = "display_mode=2\nres_w=3840\nres_h=2160\nshadow_tier=1\nmsaa=4\n"
-                             "fov=-10\nskip_intro_logos=1\n";
+                             "fov=-10\nskip_intro_logos=1\nperf_panel=1\nperf_panel_corner=2\nperf_panel_wide=1\n";
     for (const auto& lang : kLanguages)
         for (const std::string& file : { std::string(), wide })
             for (int variant = 0; variant < 16; ++variant)

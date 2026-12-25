@@ -9,7 +9,7 @@ still untested.
 
 `runtime/host/settings_menu.*` holds every row once: its name, values, default, help line,
 what the running game is using, and which environment variable pins it. `settings_menu_draw.cpp`
-turns a selection into rectangles and clickable places on a fixed canvas (720x530 for the
+turns a selection into rectangles and clickable places on a fixed canvas (720x598 for the
 launcher, 1280x720 for the panel). Neither includes SDL, Vulkan or guest memory.
 
 | | launcher | panel |
@@ -87,7 +87,12 @@ The menu's own hints follow it too (`PadButtonName`); PlayStation's shapes are t
 characters of the 5x7 font.
 
 **PERFORMANCE PANEL** (`perf_panel`) shows the frame graph and the CPU, GPU, memory and heat
-readings (`instruments.md`). F6 is the same switch and is saved too.
+readings (`instruments.md`). F6 is the same switch and is saved too. Three rows say how it looks:
+**PANEL POSITION** (`perf_panel_corner`, 0 top left, 1 top right, 2 bottom left, 3 bottom right),
+**PANEL LAYOUT** (`perf_panel_wide`, 0 the readings under the graph, 1 beside it at the same height)
+and **PANEL OPACITY** (`perf_panel_opacity`, 50, 70 or 100; only the background fades). All apply at
+once. They are indented under it, and grey while the panel is off: hiding them would resize the
+menu at each switch.
 
 Ladders (field of view, brightness, detail) stop at their ends and repeat while held, after
 400 ms and then every 100 ms. Lists without an order (display mode, language, on/off) wrap
@@ -98,7 +103,7 @@ down together with left or right only moves.
 ## Checking it without a window
 
 `settings_menu_test` drives every row and lays out every tab, in four languages, for keys
-and for a pad, in both frames: 6,272 pictures, each checked for text or boxes past their
+and for a pad, in both frames: 7,040 pictures, each checked for text or boxes past their
 edge and for characters the 5x7 font does not have. `--dump DIR` writes them as PPM files.
 It was run against four deliberate faults (a longer label, a wrong brightness step, a slower
 repeat, a click area moved 37 pixels) and each failed the prediction that covers it; so did

@@ -56,6 +56,7 @@ enum class Row : int
     Resolution, DisplayMode, VSync, FrameCap, FieldOfView, MetalFx,
     Shadows, ShadowBias, Msaa, Brightness, ZombieDetail, WorldDetail,
     PadLayout, MouseSensitivity, Subtitles, SkipIntroLogos, PerfPanel,
+    PerfPanelCorner, PerfPanelLayout, PerfPanelOpacity,
     Count   // also "no row": the player is on the tabs
 };
 
@@ -99,6 +100,8 @@ struct View
     std::string value;
     const char* tag = nullptr;        // NOT APPLIED / NEXT LAUNCH / LOCKED
     bool canLeft = false, canRight = false;
+    bool sub = false;                 // belongs to the row above it: indented
+    bool idle = false;                // and that row is off: grey, and it cannot be changed
     std::string help, detail;         // the two lines under the list
 };
 View Look(Row r, const Machine& m, const Cursor& c);
@@ -198,7 +201,8 @@ struct LauncherBox
     std::string title, line, line2;   // Play and Install fill these in themselves
     float progress = 0.0f;            // Busy
 };
-constexpr int kLauncherW = 720, kLauncherH = 530;
+constexpr int kLauncherRows = 8;       // of the longest tab: the launcher's height is fixed
+constexpr int kLauncherW = 720, kLauncherH = 326 + kLauncherRows * 34;
 Picture DrawLauncher(const Machine& m, const Cursor& c, const LauncherBox& box);
 
 // What lies under the pointer, if anything.
