@@ -50,6 +50,13 @@ that drive did not enter. So:
 
 Neither capture alone is the gate. Run both.
 
+It also means `A5 - A1` is not a safe way to derive the hidden set: a name can be missing
+from A1 because Xenia suppressed it, or because that drive never went there, and masking
+the second kind hides a real divergence. On Case West the subtraction was wrong both ways.
+A suppressed name can never appear in ANY capture taken with the flag false, so
+`--derive-mask` subtracts all of those instead and compares the result with the constant.
+The constant below still comes from `A5 - A1`; it has not been checked that way yet.
+
 THE THIRD TRAP: Xenia's internal helpers wear the same line shape
 ------------------------------------------------------------------
 `GetProcAddressByOrdinal`, `ResolvePath`, `SetThreadName`, `SetInterruptCallback`,
@@ -106,12 +113,8 @@ OURS_CALL = re.compile(r"^\[kcall\] (\w+)$")
 # Exports Xenia tags kHighFrequency that CASE ZERO ACTUALLY USES.
 #
 # Measured, not inherited: this is exactly `first-occurrence(A5) - first-occurrence(A1)`,
-# A5 being A1's drive with log_high_frequency_kernel_calls=TRUE. Regenerate with
-#
-#   SP=/tmp; L="Xenia logs"
-#   for f in "$L/A1_boot_title_fullgame/cz_run1.log" "$L/A5_highfreq_boot/cz_run5.log"; do
-#       grep -oP '^[A-Za-z!]> [0-9A-F]+ \K[A-Za-z][A-Za-z0-9_]*(?=\()' "$f" | sort -u
-#   done | ... # comm -13 A1 A5
+# A5 being A1's drive with log_high_frequency_kernel_calls=TRUE. Check it against every
+# capture with `--derive-mask` (see THE SECOND TRAP for why that is the better derivation).
 #
 # Deriving it from the captures rather than from a Xenia checkout means it is
 # automatically the intersection with what this title imports, and it stays true to
@@ -209,19 +212,78 @@ def read_lines(path: Path):
         yield from f
 
 
+HF_FLAG = re.compile(r"log_high_frequency_kernel_calls\s*=\s*(\w+)")
+
+
+def derive_mask(logdir: Path, imports: set[str]) -> int:
+    """Re-derive XENIA_HIGH_FREQUENCY from every capture; 1 if the constant disagrees.
+
+    The flag is read from each log's own config dump, not from a sidecar file, which can
+    belong to another run. A log without the flag is skipped, and said to be.
+    """
+    shown: set[str] = set()     # names logged by a capture that was hiding some
+    everything: set[str] = set()  # names logged by a capture that hid nothing
+    n_hiding = n_full = 0
+    for log in sorted([*logdir.glob("*/*.log"), *logdir.glob("*/*.log.gz")]):
+        names, flag = set(), None
+        for line in read_lines(log):
+            if flag is None and (m := HF_FLAG.search(line)):
+                flag = m.group(1).lower() == "true"
+            if (m := XENIA_CALL.match(line)) and m.group(1) in imports:
+                names.add(m.group(1))
+        label = f"{log.parent.name}/{log.name}"
+        if flag is None:
+            print(f"  SKIPPED {label}: does not record log_high_frequency_kernel_calls")
+            continue
+        print(f"  {label}: flag={flag}, {len(names)} distinct names")
+        if flag:
+            n_full += 1
+            everything |= names
+        else:
+            n_hiding += 1
+            shown |= names
+    if not n_full or not n_hiding:
+        sys.exit(f"cannot derive: need captures with the flag true and false under {logdir}, "
+                 f"found {n_full} and {n_hiding}")
+
+    derived = everything - shown
+    wrong = sorted(XENIA_HIGH_FREQUENCY & shown)
+    missing = sorted(derived - XENIA_HIGH_FREQUENCY)
+    unseen = sorted(XENIA_HIGH_FREQUENCY - shown - derived)
+    print(f"\nderived hidden set ({len(derived)}): {sorted(derived)}")
+    if unseen:
+        print(f"masked, but in no capture at all (harmless): {unseen}")
+    if wrong:
+        print(f"WRONG: masked here, but Xenia does log them: {wrong}")
+    if missing:
+        print(f"MISSING: Xenia hides them, but they are not masked: {missing}")
+    if wrong or missing:
+        return 1
+    print("XENIA_HIGH_FREQUENCY agrees with the captures.")
+    return 0
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--xenia", required=True, type=Path, help="Xenia log_level=3 capture")
-    ap.add_argument("--ours", required=True, type=Path, help="our runtime's stderr log")
+    ap.add_argument("--xenia", type=Path, help="Xenia log_level=3 capture")
+    ap.add_argument("--ours", type=Path, help="our runtime's stderr log")
+    ap.add_argument("--derive-mask", type=Path, metavar="LOGDIR", nargs="?",
+                    const=REPO / "Xenia logs",
+                    help="no comparison: re-derive XENIA_HIGH_FREQUENCY from the captures "
+                         "under LOGDIR (default: 'Xenia logs'); exit 1 if it disagrees")
     ap.add_argument("--limit", type=int, default=0,
                     help="compare only the first N entries")
     ap.add_argument("--include-high-frequency", action="store_true",
                     help="do not mask kHighFrequency names (use with A5, the one "
                          "capture taken with log_high_frequency_kernel_calls=true)")
     args = ap.parse_args()
+    if not args.derive_mask and not (args.xenia and args.ours):
+        ap.error("--xenia and --ours are both required (or use --derive-mask)")
 
     imports = image_imports()
+    if args.derive_mask:
+        sys.exit(derive_mask(args.derive_mask, imports))
     visible = imports if args.include_high_frequency else imports - XENIA_HIGH_FREQUENCY
 
     xenia = first_occurrences(read_lines(args.xenia), XENIA_CALL, visible)
