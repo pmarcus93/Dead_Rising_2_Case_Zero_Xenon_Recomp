@@ -9,6 +9,12 @@
 #ifdef CZ_HAVE_SDL
 #include <SDL.h>
 #endif
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#include "audio_route_ios.h"
+#endif
+#endif
 
 // The XAudio render-driver frame format, from the title's own mixing loop
 // (sub_828867E8, quoted in kernel/audio.cpp): 48 kHz, 6 channels, 256 samples per
@@ -78,6 +84,11 @@ void EnsureDevice()
                 "driver='%s'\n",
                 kHz, have.freq, have.channels, have.samples,
                 SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "(null)");
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+        AudioRoute_Watch([] {
+            return int(SDL_GetQueuedAudioSize(g_dev) / (2 * sizeof(float)));
+        });
+#endif
 #endif
     });
 }
