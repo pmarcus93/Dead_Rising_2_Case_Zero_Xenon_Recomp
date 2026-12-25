@@ -196,6 +196,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('trace', nargs='?')
     ap.add_argument('--min-verts', type=int, default=0)
+    ap.add_argument('--max-draws', type=int, default=12,
+                    help='how many draws to list, by descending vertex count (default 12). '
+                         'A full-screen quad has 4 vertices and sorts last: raise this or '
+                         'use --csv before concluding that a texture is never bound.')
     ap.add_argument('--csv')
     ap.add_argument('--dump-texture')
     ap.add_argument('--out', default='.')
@@ -412,9 +416,12 @@ def main():
                       'They are NOT hardware\'s copy of the surface, and the capture '
                       'cannot supply it: a surface the GPU produces inside the traced '
                       'frame is never snapshotted again. ***')
-    shown = 0
+    shown = hidden = 0
     for i, n, names, tex, prim, cc, aref, bl, dc, si in sorted(draws, key=lambda d: -d[1]):
-        if n < args.min_verts or shown >= 12:
+        if n < args.min_verts:
+            continue
+        if shown >= args.max_draws:
+            hidden += 1
             continue
         shown += 1
         print('  draw %-5d verts=%-6d prim=%u vs=%s ps=%s  %s'
@@ -427,6 +434,8 @@ def main():
                   % (t['slot'], t['addr'], t['w'], t['h'], t['fmt'], t['dim'],
                      t['depth'], t['tiled'], t['pitch'], t['mipMin'], t['mipMax'],
                      t['mipAddr'] or 0, t['packedMips']))
+    if hidden:
+        print('  ... %d more draw(s) not listed (--max-draws %d)' % (hidden, args.max_draws))
 
     if args.csv:
         with open(args.csv, 'w') as f:
