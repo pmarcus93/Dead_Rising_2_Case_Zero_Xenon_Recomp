@@ -4414,7 +4414,7 @@ CZ_LAUNCHER_PAD_TEST=IN,IN,...  **the launcher's positive control (part 108; the
                      UP DOWN LEFT RIGHT A B X Y LB RB START   pad buttons
                      LSUP LSDOWN LSLEFT LSRIGHT               the left stick
                      MOVE:x:y  CLICK:x:y  WHEEL:n             the mouse, in the layout's
-                                                              720x530 pixels
+                                                              720x598 pixels
                      DROP:path                                a dropped file or folder
                    Each is followed by a `[padtest]   BOX tab T row N name = VALUE` line
                    when that changed; BOX is PLAY, INSTALL or PROBLEM, and row -1 is the
@@ -5555,9 +5555,16 @@ not the system's utilisation figure (other programs are not in it, and a GPU tha
 clock reads busier than it could be), and with `CZ_PUMP_SPLIT=0` the walk is inside RENDERER and
 COMMANDS says NO DATA.
 
+**Below 100% opacity** (PANEL OPACITY) the panel is blended over the finished frame
+(`gpu/panel_blend.hlsl`, `PanelBlend_Draw`): the CPU still draws it into a buffer, and one
+triangle reads that buffer by its address and blends it. This is the one thing the renderer draws
+INTO a swapchain image, which needs `COLOR_ATTACHMENT` usage, so the swapchain is rebuilt with
+it the first time the panel is translucent. At 100% the panel is copied in, as before, and the
+swapchain keeps `TRANSFER_DST` alone. The counter `swap: performance panel blended` says which.
+
 ### The pacing graph
 
-A small panel in the window's top-left corner that plots how long each frame stayed on
+The part of the panel that plots how long each frame stayed on
 screen, one connected line over guide lines at 1, 2, 3... display refreshes. A flat line
 on one guide line is even pacing; a line stepping between two guide lines is judder (a
 60 fps cap on a 144 Hz display reads as a 2-3-2-3 square wave). The header shows the

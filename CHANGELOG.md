@@ -8,6 +8,14 @@ Frame times were measured on two machines: a Mac with an M4 Pro, and a Windows
 laptop (i5-13420H, RTX 4050). Each figure comes from the test of that one change, at the
 game's busiest street crowd. They do not add up, and your machine will differ.
 
+## [Unreleased]
+
+### Performance panel
+
+- Three new rows in the settings menu's Game tab. **Panel position** puts the panel in any
+  corner. **Panel layout** shows the readings under the graph or beside it. **Panel opacity**
+  (50%, 70% or 100%) lets the game show through its background.
+
 ## [1.3.0] - 2026-12-24
 
 For Windows, macOS, Linux and the Steam Deck. The Linux and Steam Deck builds passed automated

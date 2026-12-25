@@ -7,6 +7,8 @@
 #   runtime/gpu/gamma_ramp.hlsl -> gamma_ramp_spv.h  the display gamma ramp at present
 #                                                   (part 119; needs no ray query, but
 #                                                   one script builds every internal pass)
+#   runtime/gpu/panel_blend.hlsl -> panel_blend_spv.h  the performance panel below 100%
+#                                                   opacity
 #
 # WHY A COMMITTED GENERATED HEADER rather than a build-time compile: the runtime
 # build must not depend on DXC. The only DXC on this machine lives inside the
@@ -15,19 +17,28 @@
 # every clone that has the runtime but not the recompiler toolchain. The shader is
 # ~40 lines and changes rarely; regenerating is one command:
 #
-#   tools/build_rt_shaders.sh
+#   tools/build_rt_shaders.sh [pass ...]      e.g. panel_blend; every pass without one
+#
+# XENOS_ROOT names the XenosRecomp checkout; default ~/GithubRepo/XenosRecomp.
 #
 # Ray queries need SM 6.5 and -fspv-target-env=vulkan1.2 (SPV_KHR_ray_query).
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-XENOS=~/GithubRepo/XenosRecomp
-DXC="$XENOS/thirdparty/dxc-bin/bin/x64/dxc-linux"
+XENOS="${XENOS_ROOT:-$HOME/GithubRepo/XenosRecomp}"
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) DXC="$XENOS/thirdparty/dxc-bin/bin/arm64/dxc-macos" ;;
+  Darwin-*)     DXC="$XENOS/thirdparty/dxc-bin/bin/x64/dxc-macos" ;;
+  *)            DXC="$XENOS/thirdparty/dxc-bin/bin/x64/dxc-linux" ;;
+esac
+export DYLD_LIBRARY_PATH="$XENOS/thirdparty/dxc-bin/lib/arm64:$XENOS/thirdparty/dxc-bin/lib/x64"
 export LD_LIBRARY_PATH="$XENOS/thirdparty/dxc-bin/lib/x64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
+ONLY=" $* "
 build_pass() {   # <hlsl basename> <symbol prefix>
+  [[ "$ONLY" == "  " || "$ONLY" == *" $1 "* ]] || return 0
   local SRC="$ROOT/runtime/gpu/$1.hlsl"
   local OUT="$ROOT/runtime/gpu/$1_spv.h"
   "$DXC" -T vs_6_5 -E VsMain -spirv -fspv-target-env=vulkan1.2 -Fo "$TMP/vs.spv" "$SRC"
@@ -57,3 +68,4 @@ PYEOF
 build_pass rt_shadow kRtShadow
 build_pass rt_factor kRtFactor
 build_pass gamma_ramp kGammaRamp
+build_pass panel_blend kPanelBlend

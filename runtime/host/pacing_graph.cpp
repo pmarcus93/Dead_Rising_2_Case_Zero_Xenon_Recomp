@@ -20,8 +20,8 @@ namespace PacingGraph
 namespace
 {
 
-// One sample per graph column: the graph area is kLogicalW - 8 wide.
-constexpr int kHistory = kLogicalW - 8;
+// One sample per graph column: the graph area is kPartW - 8 wide.
+constexpr int kHistory = kPartW - 8;
 
 struct Ring
 {
@@ -53,17 +53,26 @@ std::atomic<int> g_forced{ getenv("CZ_PACING_GRAPH") ? 1 : -1 };
 
 struct Rgb
 {
-    uint8_t r, g, b;
+    uint8_t r, g, b, a = 255;
 };
+
+// The quieter text. Over the game itself, grey on a thin background cannot be read.
+Rgb Dim(uint8_t back)
+{
+    return back == 255 ? Rgb{ 140, 140, 150 } : Rgb{ 195, 195, 205 };
+}
 
 struct Canvas
 {
     uint8_t* px;
     int w, h, scale;
     bool bgra;
+    int ox = 0, oy = 0;   // where the part being drawn starts
     // A logical-unit rectangle, scaled.
     void Fill(int x, int y, int rw, int rh, Rgb c)
     {
+        x += ox;
+        y += oy;
         const int x0 = std::max(0, x * scale), y0 = std::max(0, y * scale);
         const int x1 = std::min(w, (x + rw) * scale), y1 = std::min(h, (y + rh) * scale);
         for (int yy = y0; yy < y1; ++yy)
@@ -75,7 +84,7 @@ struct Canvas
                 p[0] = bgra ? c.b : c.r;
                 p[1] = c.g;
                 p[2] = bgra ? c.r : c.b;
-                p[3] = 255;
+                p[3] = c.a;
             }
         }
     }
@@ -205,12 +214,13 @@ namespace
 
 // The readings under the graph. The bars are shares of the frame; the longest is coloured,
 // red when that part is busy for nearly the whole frame and so is what holds it back.
-void RenderStats(Canvas& cv)
+void RenderStats(Canvas& cv, uint8_t back, bool wide)
 {
-    const Rgb text{ 220, 220, 220 }, dim{ 140, 140, 150 }, track{ 40, 40, 48 },
+    const int pitch = wide ? 12 : 10;   // side by side there is height to share out
+    const Rgb text{ 220, 220, 220 }, dim = Dim(back), track{ 40, 40, 48, back },
         plain{ 110, 130, 160 }, most{ 240, 190, 70 }, full{ 240, 80, 70 };
     const PerfStats::Snapshot s = PerfStats::Read();
-    int y = kGraphH + 4;
+    int y = 4;
     if (!s.ready)
     {
         cv.Text(4, y, "MEASURING...", dim);
@@ -235,13 +245,13 @@ void RenderStats(Canvas& cv)
         head += line;
     }
     cv.Text(4, y, head.c_str(), text);
-    y += 11;
+    y += pitch + 1;
 
     static constexpr const char* kNames[PerfStats::kParts] = { "GAME LOGIC", "GAME DRAWING",
                                                                "COMMANDS", "RENDERER", "GPU" };
     const int top = int(std::max_element(s.ms, s.ms + PerfStats::kParts) - s.ms);
-    constexpr int barX = 148, barW = kLogicalW - barX - 4;
-    for (int i = 0; i < PerfStats::kParts; ++i, y += 10)
+    constexpr int barX = 148, barW = kPartW - barX - 4;
+    for (int i = 0; i < PerfStats::kParts; ++i, y += pitch)
     {
         cv.Text(4, y, kNames[i], i == top ? text : dim);
         cv.Fill(barX, y, barW, 7, track);
@@ -277,10 +287,16 @@ void RenderStats(Canvas& cv)
 void Render(uint8_t* px, int w, int h, int scale, bool bgra, const Info& info)
 {
     Canvas cv{ px, w, h, scale, bgra };
-    const Rgb bg{ 16, 16, 20 }, grid{ 60, 60, 70 }, text{ 220, 220, 220 },
-        dim{ 140, 140, 150 }, good{ 80, 220, 110 }, bad{ 240, 80, 70 };
-    cv.Fill(0, 0, kLogicalW, kLogicalH, bg);
-    RenderStats(cv);
+    const uint8_t back = uint8_t(info.opacity * 255 / 100);
+    const Rgb bg{ 16, 16, 20, back }, grid{ 60, 60, 70 }, text{ 220, 220, 220 },
+        dim = Dim(back), good{ 80, 220, 110 }, bad{ 240, 80, 70 };
+    cv.Fill(0, 0, LogicalW(info.wide), LogicalH(info.wide), bg);
+    const int graphH = info.wide ? kWideH : kGraphH;
+    (info.wide ? cv.ox : cv.oy) = info.wide ? kPartW : kGraphH;
+    if (info.wide)
+        cv.Fill(0, 4, 1, kWideH - 8, grid);
+    RenderStats(cv, back, info.wide);
+    cv.ox = cv.oy = 0;
 
     // Display samples win whenever they are flowing (seen in the last second).
     std::vector<double> s;
@@ -349,7 +365,8 @@ void Render(uint8_t* px, int w, int h, int scale, bool bgra, const Info& info)
 
     // The plot: y from 0 (bottom) to a ceiling that is a whole number of refreshes, at
     // least four and at least ~2.2x the median, so a hitch stays on the chart.
-    constexpr int gx = 4, gy = 33, gw = kLogicalW - 8, gh = kGraphH - 37;
+    constexpr int gx = 4, gy = 33, gw = kPartW - 8;
+    const int gh = graphH - 37;
     double topMs = std::max(40.0, med * 2.2);
     int lines = 0;
     if (refreshMs > 0)

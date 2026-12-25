@@ -1578,7 +1578,7 @@ uint32_t g_progLastDraw = 0;
 // shipped). Applied to every window this module creates; a missing or refused file leaves
 // SDL's default in place. SDL copies the pixels, so the surface is freed at once.
 // THE SMALL WINDOWS' DRAWING SCALE. The launcher and the first-run progress window are laid
-// out on a fixed canvas (720x530, 640x200) and drawn over the whole window, whatever its
+// out on a fixed canvas (720x598, 640x200) and drawn over the whole window, whatever its
 // size in pixels. Two things make that size differ from the canvas:
 //   * a high-DPI window on macOS has two pixels per point, so its renderer draws into twice
 //     the window's size;
@@ -2132,7 +2132,7 @@ bool Host_RunLauncher(const std::string& xexPath)
     // THE POSITIVE CONTROL (part 108). A menu nobody here can press a button on is a menu
     // nobody here can prove works. CZ_LAUNCHER_PAD_TEST is a comma list of inputs — DOWN UP
     // LEFT RIGHT A B X Y LB RB START, LSDOWN/LSUP/LSLEFT/LSRIGHT for the left stick, and
-    // MOVE:x:y / CLICK:x:y / WHEEL:n for the mouse, in the 720x530 layout's pixels, and
+    // MOVE:x:y / CLICK:x:y / WHEEL:n for the mouse, in the 720x598 layout's pixels, and
     // DROP:path for a dropped file or folder — pushed as real SDL events, one per loop turn, with the selected row and its value
     // printed after each. It exercises the SAME event cases a physical device delivers, so
     // a mapping that is wrong here is wrong on a Deck. It never fires unless the variable

@@ -21,7 +21,7 @@ struct Color { uint8_t r, g, b; };
 constexpr Color kBack{ 20, 22, 26 }, kGold{ 200, 170, 60 }, kCream{ 245, 235, 200 },
     kLabel{ 200, 200, 205 }, kDim{ 160, 160, 170 }, kRule{ 70, 70, 80 },
     kSelected{ 70, 55, 20 }, kSelectedLabel{ 255, 240, 180 }, kSelectedValue{ 255, 240, 120 },
-    kNotice{ 230, 140, 60 }, kBox{ 32, 34, 40 };
+    kNotice{ 230, 140, 60 }, kBox{ 32, 34, 40 }, kIdle{ 95, 95, 105 };
 
 constexpr int kChar = 12;   // one character of body text: five 2 px columns and a gap
 
@@ -159,7 +159,7 @@ void DrawRows(Painter& d, int x, int y, int w, int pitch, const Machine& m, cons
             d.Text(valueX - 2 * kChar, yy, "<", 2, kSelectedValue, valueX);
             d.Click(valueX - 3 * kChar, yy - 7, 3 * kChar, 28, { .row = i, .button = kLeft });
         }
-        d.Text(valueX, yy, v.value, 2, on ? kSelectedValue : kGold, x + w);
+        d.Text(valueX, yy, v.value, 2, v.idle ? kIdle : on ? kSelectedValue : kGold, x + w);
         int labelRight = valueX - 2 * kChar;
         if (v.tag)
         {
@@ -171,7 +171,8 @@ void DrawRows(Painter& d, int x, int y, int w, int pitch, const Machine& m, cons
                         { .row = i, .button = kX });
             labelRight = tagX;
         }
-        d.Text(x + 4, yy, v.label, 2, on ? kSelectedLabel : kLabel, labelRight - 4);
+        d.Text(x + 4 + (v.sub ? 2 * kChar : 0), yy, v.label, 2,
+               v.idle ? kIdle : on ? kSelectedLabel : kLabel, labelRight - 4);
     }
 }
 
@@ -298,7 +299,7 @@ Picture DrawLauncher(const Machine& m, const Cursor& c, const LauncherBox& box)
     }
     DrawTabs(d, 24, 176, p.w - 24, m, c);
     DrawRows(d, 32, 218, 656, 34, m, c);
-    DrawFooter(d, 32, 218 + 6 * 34 + 4, 656, 10, m, c);
+    DrawFooter(d, 32, 218 + kLauncherRows * 34 + 4, 656, 10, m, c);
     return p;
 }
 

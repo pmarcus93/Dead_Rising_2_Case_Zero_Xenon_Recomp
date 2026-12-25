@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <mutex>
 
 #include "refresh_caps.h"
@@ -112,6 +113,12 @@ constexpr int BrightnessOf(int exposureX10) { return (50 - exposureX10) / 5 + 1;
 constexpr int ExposureOf(int brightness) { return 50 - (brightness - 1) * 5; }
 static_assert(BrightnessOf(25) == 6 && ExposureOf(6) == 25 && ExposureOf(9) == 10);
 
+int OpacityIndex(int percent)
+{
+    const auto* at = std::find(std::begin(kPerfPanelOpacity), std::end(kPerfPanelOpacity), percent);
+    return at == std::end(kPerfPanelOpacity) ? 2 : int(at - kPerfPanelOpacity);
+}
+
 struct Range
 {
     int lo, hi, step;
@@ -128,6 +135,9 @@ Range RangeOf(Row r, const Machine& m)
         case Row::Subtitles:        return { 0, 5, 1, true };
         case Row::SkipIntroLogos:   return { 0, 1, 1, true };
         case Row::PerfPanel:        return { 0, 1, 1, true };
+        case Row::PerfPanelCorner:  return { 0, 3, 1, true };
+        case Row::PerfPanelLayout:  return { 0, 1, 1, true };
+        case Row::PerfPanelOpacity: return { 0, 2, 1, false };
         // Degrees from the game's own camera (part 61).
         case Row::FieldOfView:      return { -10, 30, 1, false };
         // The RT values REPLACE the raster shadow (part 64) and are parked: without a
@@ -154,6 +164,9 @@ int Get(Row r, const Machine& m)
         case Row::Subtitles:        return LanguageIndex(Settings_Language());
         case Row::SkipIntroLogos:   return Settings_SkipIntroLogos() ? 1 : 0;
         case Row::PerfPanel:        return Settings_PerfPanel() ? 1 : 0;
+        case Row::PerfPanelCorner:  return int(Settings_PerfPanelCorner());
+        case Row::PerfPanelLayout:  return Settings_PerfPanelWide() ? 1 : 0;
+        case Row::PerfPanelOpacity: return OpacityIndex(Settings_PerfPanelOpacity());
         case Row::FieldOfView:      return Settings_Fov();
         // A file that still carries an RT choice shows its raster tier while the RT
         // values are not offered; the stored choice is left alone.
@@ -180,6 +193,9 @@ void Set(Row r, int v)
         case Row::Subtitles:        Settings_SetLanguage(kLanguageIds[v]); break;
         case Row::SkipIntroLogos:   Settings_SetSkipIntroLogos(v != 0); break;
         case Row::PerfPanel:        Settings_SetPerfPanel(v != 0); break;
+        case Row::PerfPanelCorner:  Settings_SetPerfPanelCorner(CzPanelCorner(v)); break;
+        case Row::PerfPanelLayout:  Settings_SetPerfPanelWide(v != 0); break;
+        case Row::PerfPanelOpacity: Settings_SetPerfPanelOpacity(kPerfPanelOpacity[v]); break;
         case Row::FieldOfView:      Settings_SetFov(v); break;
         case Row::Shadows:          Settings_SetShadowRow(v); break;
         case Row::ShadowBias:       Settings_SetShadowBiasX100(v); break;
@@ -204,6 +220,9 @@ int Default(Row r)
         case Row::Subtitles:        return LanguageIndex(d.language);
         case Row::SkipIntroLogos:   return d.skipIntroLogos ? 1 : 0;
         case Row::PerfPanel:        return d.perfPanel ? 1 : 0;
+        case Row::PerfPanelCorner:  return int(d.perfPanelCorner);
+        case Row::PerfPanelLayout:  return d.perfPanelWide ? 1 : 0;
+        case Row::PerfPanelOpacity: return OpacityIndex(d.perfPanelOpacity);
         case Row::FieldOfView:      return d.fov;
         case Row::Shadows:          return d.shadowTier;
         case Row::ShadowBias:       return d.shadowBiasX100;
@@ -220,6 +239,8 @@ std::string Text(Row r, int v)
 {
     static constexpr UiStr kShadow[] = { UiStr::Low, UiStr::Medium, UiStr::High,
                                          UiStr::RtLow, UiStr::RtMedium, UiStr::RtHigh };
+    static constexpr UiStr kCorner[] = { UiStr::TopLeft, UiStr::TopRight, UiStr::BottomLeft,
+                                         UiStr::BottomRight };
     char buf[24];
     switch (r)
     {
@@ -228,6 +249,11 @@ std::string Text(Row r, int v)
         case Row::MetalFx:
         case Row::PerfPanel:
         case Row::SkipIntroLogos: return UiText(v ? UiStr::On : UiStr::Off);
+        case Row::PerfPanelCorner: return UiText(kCorner[std::clamp(v, 0, 3)]);
+        case Row::PerfPanelLayout: return UiText(v ? UiStr::Horizontal : UiStr::Vertical);
+        case Row::PerfPanelOpacity:
+            snprintf(buf, sizeof buf, "%d%%", kPerfPanelOpacity[std::clamp(v, 0, 2)]);
+            return buf;
         case Row::PadLayout: return Settings_PadLayoutName(CzPadLayout(v));
         case Row::Subtitles: return kLanguageNames[std::clamp(v, 0, 5)];
         case Row::Shadows: return UiText(kShadow[std::clamp(v, 0, 5)]);
@@ -311,11 +337,19 @@ bool PutSize(const Machine& m, Cursor& c, uint32_t w, uint32_t h)
     return true;
 }
 
+// The rows that say how the performance panel looks, and whether there is a panel to look at.
+// They stay in the list while it is off, so switching it does not resize the menu.
+bool PanelOption(Row r)
+{
+    return r == Row::PerfPanelCorner || r == Row::PerfPanelLayout || r == Row::PerfPanelOpacity;
+}
+bool Idle(Row r) { return PanelOption(r) && !Settings_PerfPanel() && !PinOf(Row::PerfPanel); }
+
 // ---- the three things a player can do to a row -------------------------------------------
 
 bool CanStep(Row r, int dir, const Machine& m, const Cursor& c)
 {
-    if (PinOf(r))
+    if (PinOf(r) || Idle(r))
         return false;
     if (r == Row::Resolution)
     {
@@ -360,7 +394,7 @@ bool Step(Row r, int dir, const Machine& m, Cursor& c)
 
 bool Reset(Row r, const Machine& m, Cursor& c)
 {
-    if (PinOf(r))
+    if (PinOf(r) || Idle(r))
         return false;
     if (r == Row::Resolution)
     {
@@ -402,6 +436,9 @@ UiStr LabelOf(Row r)
         case Row::PadLayout:        return UiStr::PadLayout;
         case Row::Subtitles:        return UiStr::Subtitles;
         case Row::PerfPanel:        return UiStr::PerfPanel;
+        case Row::PerfPanelCorner:  return UiStr::PerfPanelCorner;
+        case Row::PerfPanelLayout:  return UiStr::PerfPanelLayout;
+        case Row::PerfPanelOpacity: return UiStr::PerfPanelOpacity;
         default:                    return UiStr::SkipIntroLogos;
     }
 }
@@ -426,6 +463,9 @@ UiStr HelpOf(Row r)
         case Row::PadLayout:        return UiStr::HelpPadLayout;
         case Row::Subtitles:        return UiStr::HelpSubtitles;
         case Row::PerfPanel:        return UiStr::HelpPerfPanel;
+        case Row::PerfPanelCorner:  return UiStr::HelpPerfPanelCorner;
+        case Row::PerfPanelLayout:  return UiStr::HelpPerfPanelLayout;
+        case Row::PerfPanelOpacity: return UiStr::HelpPerfPanelOpacity;
         default:                    return UiStr::HelpSkipIntroLogos;
     }
 }
@@ -474,7 +514,7 @@ const char* RowName(Row r)
         "resolution", "display mode", "vsync", "frame cap", "field of view", "metalfx",
         "shadows", "shadow bias", "msaa", "brightness", "zombie detail", "world detail",
         "controller layout", "mouse sensitivity", "subtitles", "skip intro logos",
-        "performance panel", "the tabs"
+        "performance panel", "panel position", "panel layout", "panel opacity", "the tabs"
     };
     static_assert(sizeof(kNames) / sizeof(kNames[0]) == size_t(Row::Count) + 1);
     return kNames[size_t(r)];
@@ -497,7 +537,8 @@ std::vector<Row> Rows(Tab tab, const Machine& m)
             break;
         default:
             rows = { Row::PadLayout, Row::MouseSensitivity, Row::Subtitles,
-                     Row::SkipIntroLogos, Row::PerfPanel };
+                     Row::SkipIntroLogos, Row::PerfPanel, Row::PerfPanelCorner,
+                     Row::PerfPanelLayout, Row::PerfPanelOpacity };
             break;
     }
     return rows;
@@ -521,6 +562,8 @@ View Look(Row r, const Machine& m, const Cursor& c)
     }
     v.label = UiText(LabelOf(r));
     v.help = UiText(HelpOf(r));
+    v.sub = PanelOption(r);
+    v.idle = Idle(r);
 
     const char* pinned = nullptr;
     if (const Pin* pin = PinOf(r, &pinned))
@@ -604,6 +647,11 @@ View Look(Row r, const Machine& m, const Cursor& c)
             if ((m.runningH ? m.runningH : h) <= 720)
                 state = UiText(UiStr::NoEffectHere);
         }
+    }
+    if (v.idle)
+    {
+        v.detail = UiText(UiStr::NeedsPerfPanel);
+        return v;
     }
     v.detail = (state.empty() ? "" : state + ". ") + Format(UiText(UiStr::DefaultIs), standard);
     return v;
