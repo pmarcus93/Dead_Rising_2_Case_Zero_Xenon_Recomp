@@ -94,6 +94,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import image_sections  # noqa: E402
 from decrypt_xex import decrypt, make_converters  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -351,7 +352,7 @@ def infer_count_absolute(image, tbl_base, bctr_addr, code_lo, code_hi):
     return len(labels), labels
 
 
-def analyse_bctr(image, bctr_addr, window, code_lo=0x82150000, code_hi=0x829C3564):
+def analyse_bctr(image, bctr_addr, window, code_lo, code_hi):
     """Try to recover a jump table whose dispatch is the `bctr` at bctr_addr."""
     # The two instructions directly before a table dispatch are fixed:
     #   <load from table>; mtctr rX; bctr
@@ -490,8 +491,7 @@ def rlwinm_shift_left(i):
     return sh if mb == 0 and me == 31 - sh else None
 
 
-def analyse_bctr_offset_table(image, bctr_addr, window, code_lo=0x82150000,
-                              code_hi=0x829C3564):
+def analyse_bctr_offset_table(image, bctr_addr, window, code_lo, code_hi):
     """Recover the SWITCH_OFFSET idiom (see the module docstring).
 
     Shape:  add rT, rCodeBase, rOffset ; mtctr rT ; bctr
@@ -683,25 +683,37 @@ def main():
     ap.add_argument("-o", "--out", help="write TOML here (default: stdout)")
     ap.add_argument("--image-base", default="0x82000000",
                     help="guest VA the flat image starts at (ignored for a .xex)")
-    ap.add_argument("--lo", default="0x82150000", help="code section start (guest VA)")
-    ap.add_argument("--hi", default="0x829C3564", help="code section end (guest VA)")
+    ap.add_argument("--sections",
+                    help="section map from tools/xex_image_dump; every code section in it "
+                         "is scanned (default: <image>.sections, or for a .xex the "
+                         "default_image.bin.sections beside it)")
+    ap.add_argument("--lo", help="scan one range by hand: start (guest VA), needs --hi")
+    ap.add_argument("--hi", help="scan one range by hand: end (guest VA), needs --lo")
     ap.add_argument("--stats", action="store_true", help="summary only, no TOML")
     args = ap.parse_args()
 
     img = Image(args.xex, int(args.image_base, 16))
-    lo, hi = int(args.lo, 16), int(args.hi, 16)
+    if bool(args.lo) != bool(args.hi):
+        ap.error("--lo and --hi must be given together")
+    if args.lo:
+        ranges = [(int(args.lo, 16), int(args.hi, 16))]
+    else:
+        beside = (Path(args.xex).with_name("default_image.bin.sections")
+                  if args.xex.lower().endswith(".xex") else Path(args.xex + ".sections"))
+        ranges = image_sections.code_ranges(args.sections or beside)
 
     tables, unhandled, labels_total = [], 0, 0
     by_kind = {}
-    for t in scan(img, lo, hi):
-        if "unhandled" in t:
-            unhandled += 1
-            continue
-        tables.append(t)
-        labels_total += len(t["labels"])
-        by_kind[t["kind"]] = by_kind.get(t["kind"], 0) + 1
+    for lo, hi in ranges:
+        print(f"# scanned {lo:08X}..{hi:08X}", file=sys.stderr)
+        for t in scan(img, lo, hi):
+            if "unhandled" in t:
+                unhandled += 1
+                continue
+            tables.append(t)
+            labels_total += len(t["labels"])
+            by_kind[t["kind"]] = by_kind.get(t["kind"], 0) + 1
 
-    print(f"# scanned {lo:08X}..{hi:08X}", file=sys.stderr)
     for kind in sorted(by_kind):
         print(f"# {kind + ' jump tables':<26}: {by_kind[kind]}", file=sys.stderr)
     print(f"# {'total tables':<26}: {len(tables)}", file=sys.stderr)
