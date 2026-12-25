@@ -77,6 +77,11 @@ Measured with a small probe app before any of the runtime was touched.
   arrows), so every press reached the game twice. `tools/build_deps_ios.sh` patches SDL's
   table out. Trace with a Pro Controller: 66 phantom key presses before; none after, with A, B,
   X and the d-pad all pressed. `CZ_INPUT_TRACE=1` now names keys and mouse buttons.
+- **A Nintendo pad's face buttons arrived by letter.** Apple's framework reports the button
+  marked A as A, and SDL 2.32's code for it does not read the hint that asks for positions
+  (`settings-menu.md`, CONTROLLER LAYOUT). The prompts were right and the presses were not: a Pro
+  Controller's A and B, and X and Y, were the wrong way round. `ReadByLetter` in
+  `host/window.cpp` swaps them back for a Pro Controller and a pair of Joy-Cons.
 - **A touch was a mouse click**, which is attack. Touches count only in the settings panel.
 - **There is no launcher**, and settings start at 1280x720, 30 fps, no MSAA and zombie detail
   1.0. The in-game settings panel changes them.
