@@ -1755,6 +1755,11 @@ CZ_VK_GUARD_WORKERS=N  how many, overriding the runtime-wide budget for this poo
                    four independent miss streams is most of what a single core cannot
                    overlap by itself. Set this to 4 to restore part 53's measured
                    configuration exactly
+CZ_VK_NO_GUARD_AES=1   **the control arm for the AES guard hash** (2026-12-25, arm64 builds only).
+                   Both content guards then use the portable four-lane fold again. The AES fold
+                   reads the same bytes with about half the instructions (gpu/guard_fold.h, tested by
+                   tools/guard_fold_test.cpp). The log names the hash in use at the first guard.
+                   CZ_VK_GUARD_FOLD_SERIAL and CZ_VK_GUARD_NTA also select the portable one
 CZ_VK_VERIFY_PARALLEL_GUARD=1  compute the inline hash TOO, at the draw, and count the
                    disagreements. A disagreement is not a wrong implementation -- a slot
                    mix-up prints its own loud `[vk] PARALLEL GUARD SLOT MIX-UP` line and

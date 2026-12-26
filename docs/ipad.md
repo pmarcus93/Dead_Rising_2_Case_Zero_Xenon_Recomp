@@ -44,6 +44,11 @@ missed 60 fps, CPU time per thread and the heat at both ends. It takes a bit ove
 fullscreen with the cap off, and uses a copy of the iPad's own settings. The iPad must be unlocked.
 Compare runs only when they started at the same heat.
 
+With `--env CZ_THREAD_COUNTERS=120` the run also logs each thread's instructions, clock and core
+type, and `python3 tools/thread_counters_report.py --timeline <run dir>` compares the first seconds in
+the crowd with the last. Use `--soak 180 --load-wait 35`: the slowdown can start a minute after
+launch, and the frame rate can still change 70 s into the crowd.
+
 The performance panel (settings, Game tab) shows the same things on the screen. For which
 function takes the time, Instruments' Time Profiler attaches to the running app by its process id:
 
@@ -162,7 +167,7 @@ minutes after the previous one, energy as the kernel bills it (CPU only):
 The game's threads need only a part of the frame at 3.0 GHz (6 ms of 16.7 for the Main Thread), so they
 sprint and then wait, which is the most expensive way to do the work. The lever this points to: let
 work that is not on the critical path run on the slow cores (2.06 GHz), and need less peak clock on
-the rest. Not tried yet. The GPU's power is not in these figures and is not measured; Xcode's
+the rest. The GPU's power is not in these figures and is not measured; Xcode's
 Power Profiler gave no data over Wi-Fi (a running app is missing from the process list, and
 the template refuses "all processes").
 
@@ -170,6 +175,40 @@ Refuted on the way: the Draw Thread's instructions (33 M a frame, as many as the
 a low CPI) are not its 50 us fence spin. `CZ_FENCE_PARK_SPIN_US=0` left them at 33 M. Worth knowing
 for any spin on Apple silicon (measured on an M4 Pro): `yield` does not slow a loop at all, `isb`
 takes 8 ns, and `wfe` rests the core for about 1.35 us or until the watched line is written.
+
+### The clock explanation tested against the frame cap (2026-12-25)
+
+Eight valid runs on battery, each 180 s in the crowd (about 4,400 to 5,000 draws), MetalFX on, zombie
+detail 1.0. Main Thread, last 12 s; the two values are the two runs. Rest before a run varied from 4 to
+29 minutes.
+
+| arm | fps | CPU ms | instructions, M | CPI | fast cores, GHz | CPU power, W | GPU ms |
+|---|---|---|---|---|---|---|---|
+| 30 cap, 1280x800 | 30.0 / 30.0 | 6.7 / 6.9 | 32.8 / 33.4 | 0.57 / 0.58 | 3.01 / 3.01 | 2.5 / 2.6 | 20.3 / 19.9 |
+| 60 cap, 1280x800 | 53.9 / 54.4 | 14.8 / 14.4 | 33.4 / 32.8 | 0.59 / 0.60 | 0.99 / 1.02 | 1.6 / 1.5 | 12.7 / 12.7 |
+| 60 cap, Low Power Mode | 47.0 / 46.6 | 15.7 / 15.7 | 32.9 / 33.1 | 0.69 / 0.67 | 0.91 / 0.89 | 1.1 / 1.1 | 14.6 / 14.8 |
+| 30 cap, 1920x1200 | 30.0 / 30.0 | 7.3 / 7.9 | 33.0 / 32.7 | 0.61 / 0.60 | 3.01 / 2.64 | 2.5 / 2.0 | 26.1 / 26.0 |
+
+- **It is the clock.** Predicted before the runs: instructions within 10% between the caps if the clock
+  is the cause. They are within 2%. So extra work or spinning at 60 fps is ruled out here. Memory
+  contention is small: CPI rose by up to 15% just after the drop and 3 to 4% at the end, while the clock
+  fell to a third.
+- At a 60 cap the CPU takes 4 W on the walk and up to 5.8 W entering the crowd. Full clock ended 7 s
+  before the crowd after 9 minutes of rest, and 10 s into it after 28. Rest delays the drop, and the end
+  is the same.
+- About 70 s into the crowd both 60 cap runs sped up by themselves (42 to 53 fps, and 48 to 58).
+  Cause unknown.
+- In Low Power Mode the drop is there from the start, on an iPad that stays `nominal`.
+- 1920x1200 at 30 fps held 30.0 in both runs, but in one the clock stepped to 2.6 GHz after two minutes.
+  That run had rested 4 minutes and the others longer, so resolution and rest are not separated. How
+  much the GPU's power matters at 60 fps is still not measured.
+- **The same walk on the slow cores costs a fifth of the CPU energy**: 13 mJ a frame with the Main
+  Thread entirely on them (Low Power Mode, 43 fps) against 67 mJ at 3.0 GHz (60 fps). Not a like for like
+  comparison: the power mode, the frame rate and every thread's clock differ too.
+- **The `cz-guard` threads cost as much CPU as the Main Thread**, and the panel does not show them: 8.0 ms and
+  40 M instructions a frame entering the crowd at full clock, 21% of all the counted CPU time, three
+  quarters of it on the fast cores. In a Time Profiler recording from 2026-12-24, 87 to 89% of it is
+  `GuardFold`, the content hash over vertex and texture data.
 
 **Asking for the fast cores: no gain shown, not kept.** Quality-of-service classes on the frame's
 threads (user interactive) and the guard workers (user initiated), alternated on and off:
@@ -207,11 +246,48 @@ for the queue thread; no command pool is used by two threads; Vulkan validation 
 the same screen reports no lifetime or threading error. **Suspected, not proven:** MoltenVK 1.4.2
 releases a swapchain image's old drawable inside `vkAcquireNextImageKHR` without a lock, while its
 queue thread may still use it. Our fence order leaves little room for that overlap.
+A fifth and a sixth, on 2026-12-25, both 20 to 24 s after launch around the DebugJump step, in 10
+starts of the installed `v1.3.0-18-g86fbc5e-dirty`: signal 5 in `libsystem_malloc` under `operator new`, called
+by `PacingGraph::Render` on `cz-draw`; and signal 11 in Apple's GPU driver under
+`MVKCmdBufferImageCopy::encode`, on MoltenVK's queue thread. The first fits damaged heap memory, since the
+panel only asked for memory. No Apple report was found for either.
+A seventh the same day, at the same step, in 12 starts of the build with the two helper-thread
+fixes below, with the AES hash on: signal 11 on `cz-draw` in `vkCmdPushConstants`, called by
+`ParRec_RecordInstance`, at a host address that is no pointer (`0x1a4a651956f5f4ec`). Three crashes in three
+different places at one step again suggest damaged heap memory. The cause is not known.
 The reports are on the iPad: `devicectl device copy from --domain-type systemCrashLogs`.
 
 **Open: a regular spike.** About every 0.85 s the Main Thread spends 5 to 15 ms in `sub_825A3FC0`,
 which clips triangles against six planes (it looks like decal placement). In a windowed run the
 slow frames came with a period of about a second. The link is likely, not proven.
+
+### Two fixes for the helper threads, one kept (2026-12-25)
+
+The three `cz-guard` threads take about a fifth of the CPU time. Two changes were built and compared
+in one build with a switch each: ask iPadOS to run them on the slow cores (quality-of-service class
+UTILITY), and compute the content hash with the AES instructions (`CZ_VK_NO_GUARD_AES=1` is the
+control). 60 fps cap, 1280x800, 120 s in the crowd, back to back on a hot iPad after one warm-up run,
+in the order cores, hash, both, neither, neither, both, hash, cores. The two runs of each arm:
+
+| arm | fps | late frames | CPU mJ a frame | cz-guard ms | cz-guard M instructions | on slow cores |
+|---|---|---|---|---|---|---|
+| neither | 54.7 / 53.6 | 33% / 34% | 27.9 / 28.1 | 11.6 / 11.7 | 35.9 / 36.1 | 61% / 60% |
+| slow cores | 55.4 / 52.8 | 28% / 43% | 27.0 / 27.7 | 11.5 / 11.6 | 36.7 / 37.3 | 100% / 100% |
+| AES hash | 55.2 / 54.8 | 28% / 31% | 26.8 / 26.6 | 8.8 / 9.1 | 19.7 / 20.8 | 61% / 62% |
+| both | 55.0 / 55.6 | 32% / 26% | 27.1 / 25.5 | 9.6 / 8.8 | 22.7 / 20.2 | 100% / 100% |
+
+- **The slow cores were dropped.** iPadOS obeys the request completely, but its two runs lie on both
+  sides of the control in frame rate and late frames. Once hot, these threads already spend 60% of
+  their time there. The prediction was up to 13% less energy a frame; the four runs with it average
+  2% less than the four without.
+- **The AES hash was kept.** It takes 40 to 45% off the threads' instructions, about 23% off their
+  time, and about 4% off the CPU energy of a frame (four runs with it against four without). The
+  difference in frame rate, about 1 fps, is no larger than the spread between runs, so it is not
+  claimed as a gain in smoothness.
+- **Not known:** whether either one holds full clock for longer from a cool start. There is one cool
+  pair only, neither against both: 56.9 against 53.1 fps, the clock falling at 9 s against 4 s.
+- Neither fix brings a steady 60. On a hot iPad the Main Thread needs 14 to 15 ms at 1.0 GHz with
+  either one, and it is what has to fit.
 
 ## Not done
 
