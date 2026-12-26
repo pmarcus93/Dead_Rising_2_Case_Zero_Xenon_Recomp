@@ -270,10 +270,10 @@ we would desync on a real stream). Quote A5; A1's strict-prefix gate is bimodal.
 
 Release artifacts (**`docs/releasing.md`** is the procedure, `docs/release-plan.md` the record; the gates are not optional — the first bundle
 passed every static check and died on its first instruction, gotcha 485): Linux
-`tools/release_build_oldbase.sh`, `release_package_linux.sh`,
-`release_gate_clean_container.sh`, `release_package_appimage.sh`; Windows
-`tools/release_package_windows.ps1`; macOS `tools/release_build_macos.sh`; Steam Deck
-`tools/release_build_steamdeck.sh`. `tools/release_check.sh` before building,
+and Steam Deck `tools/release_build_linux.sh` (podman, or Docker on a Mac), which runs
+`release_build_oldbase.sh`, `release_build_steamdeck.sh`, `release_package_linux.sh`,
+`release_package_appimage.sh` and `release_gate_clean_container.sh`; Windows
+`tools/release_package_windows.ps1`; macOS `tools/release_build_macos.sh`. `tools/release_check.sh` before building,
 `tools/release_publish.sh` for the draft on GitHub.
 
 ## Instruments
