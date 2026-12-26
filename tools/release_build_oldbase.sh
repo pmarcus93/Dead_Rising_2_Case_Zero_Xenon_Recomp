@@ -26,6 +26,7 @@
 #         CZ_OLDBASE_SKIP_DEPS=1 ...                  reuse thirdparty/oldbase/{sdl2,ffmpeg-lgpl}
 set -euo pipefail
 
+fail() { echo "FAIL: $*" >&2; exit 1; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 IMAGE=${CZ_OLDBASE_IMAGE:-cz-oldbase:jammy}
 OB=$ROOT/thirdparty/oldbase
@@ -58,7 +59,6 @@ CURL_SHA256=f4619a1e2474c4bbfedc88a7c2191209c8334b48fa1f4e53fd584cc12e9120dd
 XLIVE_LAUNCHER_ROOT=${XLIVE_LAUNCHER_ROOT:-$HOME/GithubRepo/XenonLive_Launcher}
 [ -f "$XLIVE_LAUNCHER_ROOT/overlay/CMakeLists.txt" ] || fail "no XenonLive_Launcher checkout at $XLIVE_LAUNCHER_ROOT (set XLIVE_LAUNCHER_ROOT) — the overlay comes from it"
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
 command -v podman >/dev/null || fail "podman not installed"
 [ -f "$DXC_SRC" ] || fail "no libdxcompiler.so at $DXC_SRC (set CZ_DXC_LIB)"
 [ -d "$ROOT/ppc" ] || fail "no ppc/ — regenerate the recompiled tree first (CLAUDE.md, Commands)"
