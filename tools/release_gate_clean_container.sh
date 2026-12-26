@@ -8,7 +8,7 @@
 # built, and fails on the first machine that is not that one. The only honest test is a
 # filesystem where the system copies do not exist.
 #
-# This uses podman with fedora-minimal, which is enough to answer the question — no
+# This uses podman (or Docker) with fedora-minimal, which is enough to answer the question — no
 # SDL2, no ffmpeg, no Vulkan headers, no clang. It is NOT a claim about every
 # distribution; it is the claim that the bundle satisfies itself.
 #
@@ -45,7 +45,10 @@ else
     [ -x "$STAGE/cz_runtime" ] || { echo "FAIL: no $STAGE/cz_runtime" >&2; exit 1; }
     STAGE=$(cd "$STAGE" && pwd)   # podman reads a relative -v source as a VOLUME NAME
 fi
-command -v podman >/dev/null || { echo "FAIL: podman not installed" >&2; exit 1; }
+# podman, or Docker where that is what the machine has (a Mac).
+# shellcheck source=tools/release/container.sh
+. "$(cd "$(dirname "$0")" && pwd)/release/container.sh"
+cz_container_init
 
 # One real microcode blob, so the container run can prove the DXC dlopen works — the
 # library ldd cannot vouch for (it is how the first bundle died, and a shipped build
@@ -76,7 +79,7 @@ PKGFILE=${CZ_GATE_PACKAGE:-$(find "$(cd "$(dirname "$0")/.." && pwd)/assets/pack
 OVERLAY_REF="$(cd "$(dirname "$0")/.." && pwd)/assets/game_patched/data/frontend/fecmn.big"
 [ -f "$OVERLAY_REF" ] \
     || { echo "FAIL: no $OVERLAY_REF — run tools/gen_pc_options.py first" >&2; exit 1; }
-OVERLAY_SHA=$(sha256sum "$OVERLAY_REF" | cut -d' ' -f1)
+OVERLAY_SHA=$(cz_sha256 "$OVERLAY_REF")
 
 # `-i` is load-bearing and its absence is why the first run of this gate printed
 # "GATE PASSED" having executed nothing: without it podman does not attach stdin, the
@@ -88,13 +91,16 @@ OVERLAY_SHA=$(sha256sum "$OVERLAY_REF" | cut -d' ' -f1)
 if [ "$APPIMAGE_MODE" = 1 ]; then
     echo "==> $IMAGE, AppImage mounted read-only at /cz.AppImage (extracted in-container)"
     MOUNT=(-v "$STAGE:/cz.AppImage:ro,Z")
+    # In the folder that is mounted anyway. It decides whether this engine can start the
+    # file as shipped, and says so in the output when it cannot (Docker on a Mac).
+    cp "$(cd "$(dirname "$0")" && pwd)/release/appimage_marker.sh" "$UCODE_DIR/" || exit 1
 else
     echo "==> $IMAGE, bundle mounted read-only at /app"
     MOUNT=(-v "$STAGE:/app:ro,Z")
 fi
 LOG=$(mktemp)
 trap 'rm -f "$LOG"; rm -rf "$UCODE_DIR"' EXIT
-podman run --rm -i "${MOUNT[@]}" -v "$UCODE_DIR:/ucode:Z" \
+"${CZ_RUN[@]}" --rm -i "${MOUNT[@]}" -v "$UCODE_DIR:/ucode:Z" \
     -v "$PKGFILE:/pkg/package:ro,Z" -e "CZ_GATE_OVERLAY_SHA=$OVERLAY_SHA" \
     -e "APPIMAGE_MODE=$APPIMAGE_MODE" -e "CZ_GATE_SYSTEM_CXX=${CZ_GATE_SYSTEM_CXX:-}" \
     "$IMAGE" /bin/sh -s > "$LOG" 2>&1 <<'IN'
@@ -104,7 +110,9 @@ set -u
 APP=/app
 if [ "$APPIMAGE_MODE" = 1 ]; then
     echo "--- extracting the AppImage with its own runtime (--appimage-extract):"
-    cp /cz.AppImage /tmp/cz.AppImage && chmod +x /tmp/cz.AppImage
+    . /ucode/appimage_marker.sh
+    appimage_test_copy /cz.AppImage /tmp/cz.AppImage \
+        || { echo "    no copy of the AppImage to test"; exit 4; }
     (cd /tmp && ./cz.AppImage --appimage-extract >/dev/null 2>&1) \
         || { echo "    the AppImage runtime could not extract itself here"; exit 4; }
     APP=/tmp/squashfs-root/usr
@@ -336,6 +344,9 @@ grep -q " MISSING" "$LOG" && {
     missing_marker=1; }
 
 if [ $rc -eq 0 ] && [ $missing_marker -eq 0 ]; then
+    if grep -q "TESTING A COPY" "$LOG"; then
+        echo "(on a copy of the AppImage with its three marker bytes zeroed; see the NOTE above)"
+    fi
     echo "GATE PASSED"
     exit 0
 fi

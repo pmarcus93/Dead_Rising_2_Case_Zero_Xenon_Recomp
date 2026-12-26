@@ -26,7 +26,11 @@
 #         CZ_OLDBASE_SKIP_DEPS=1 ...                  reuse thirdparty/oldbase/{sdl2,ffmpeg-lgpl}
 set -euo pipefail
 
+fail() { echo "FAIL: $*" >&2; exit 1; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# podman, or Docker where that is what the machine has (a Mac).
+# shellcheck source=tools/release/container.sh
+. "$ROOT/tools/release/container.sh"
 IMAGE=${CZ_OLDBASE_IMAGE:-cz-oldbase:jammy}
 OB=$ROOT/thirdparty/oldbase
 DXC_SRC=${CZ_DXC_LIB:-$HOME/GithubRepo/XenosRecomp/thirdparty/dxc-bin/lib/x64/libdxcompiler.so}
@@ -58,21 +62,17 @@ CURL_SHA256=f4619a1e2474c4bbfedc88a7c2191209c8334b48fa1f4e53fd584cc12e9120dd
 XLIVE_LAUNCHER_ROOT=${XLIVE_LAUNCHER_ROOT:-$HOME/GithubRepo/XenonLive_Launcher}
 [ -f "$XLIVE_LAUNCHER_ROOT/overlay/CMakeLists.txt" ] || fail "no XenonLive_Launcher checkout at $XLIVE_LAUNCHER_ROOT (set XLIVE_LAUNCHER_ROOT) — the overlay comes from it"
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
-command -v podman >/dev/null || fail "podman not installed"
 [ -f "$DXC_SRC" ] || fail "no libdxcompiler.so at $DXC_SRC (set CZ_DXC_LIB)"
 [ -d "$ROOT/ppc" ] || fail "no ppc/ — regenerate the recompiled tree first (CLAUDE.md, Commands)"
 
-if ! podman image exists "$IMAGE"; then
-    echo "==> building the image $IMAGE (tools/release/oldbase/Containerfile)"
-    podman build -t "$IMAGE" -f "$ROOT/tools/release/oldbase/Containerfile" "$ROOT/tools/release/oldbase"
-fi
+cz_container_init
+cz_oldbase_image "$IMAGE" "$ROOT"
 mkdir -p "$OB/work"
 if [ ! -f "$OB/curl/lib/libcurl.a" ]; then
     if [ ! -f "$OB/work/curl-$CURL_VERSION.tar.xz" ]; then
         curl -fsSL -o "$OB/work/curl-$CURL_VERSION.tar.xz" "https://curl.se/download/curl-$CURL_VERSION.tar.xz"
     fi
-    echo "$CURL_SHA256  $OB/work/curl-$CURL_VERSION.tar.xz" | sha256sum -c - >/dev/null || fail "curl tarball checksum"
+    [ "$(cz_sha256 "$OB/work/curl-$CURL_VERSION.tar.xz")" = "$CURL_SHA256" ] || fail "curl tarball checksum"
 fi
 
 mkdir -p "$OB/work/sdl2" "$OB/work/ffmpeg"
@@ -89,7 +89,7 @@ mkdir -p "$OB/work/sdl2" "$OB/work/ffmpeg"
 HOMEDIR=$OB/home
 mkdir -p "$HOMEDIR"
 
-RUN=(podman run --rm -i
+RUN=("${CZ_RUN[@]}" --rm -i
      -v "$ROOT:$ROOT:Z"
      -v "$DXC_SRC:/opt/dxc/libdxcompiler.so:ro,Z"
      -v "$XENOS_ROOT:$XENOS_ROOT:ro,Z"
@@ -118,8 +118,12 @@ RUN=(podman run --rm -i
      -e CZ_PKG_README="${CZ_PKG_README:-}"
      -e CZ_PKG_OUT="${CZ_PKG_OUT:-}"
      -e CZ_PKG_EXTRA_DEFAULTS="${CZ_PKG_EXTRA_DEFAULTS:-}"
-     -e CZ_OLDBASE_INSIDE=1
-     -w "$ROOT" "$IMAGE")
+     -e CZ_OLDBASE_INSIDE=1)
+# In a git worktree the history is outside $ROOT, and without it `git describe` fails in
+# the container and the game's log names no commit. Read-only; a normal checkout adds nothing.
+GITDIR=$(cd "$ROOT" && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .)" && pwd)
+case $GITDIR/ in "$ROOT"/*) ;; *) RUN+=(-v "$GITDIR:$GITDIR:ro,z") ;; esac
+RUN+=(-w "$ROOT" "$IMAGE")
 
 if [ "${1:-}" = "--shell" ]; then
     exec "${RUN[@]/-i/-it}" bash

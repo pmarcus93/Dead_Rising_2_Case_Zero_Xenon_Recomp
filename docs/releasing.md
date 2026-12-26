@@ -24,9 +24,9 @@ project's plan and execution record: read it for why a gate exists, and this for
 |---|---|---|
 | `macos-arm64.zip` | an Apple Silicon Mac | `tools/release_build_macos.sh` |
 | `windows-x86_64.zip` | a Windows PC | `tools\release_package_windows.ps1` |
-| `linux-x86_64.tar.zst` | x86-64 Linux with podman | `tools/release_build_oldbase.sh` |
-| `linux-x86_64.AppImage` | the same, after the tarball | `tools/release_package_appimage.sh` |
-| `steamdeck-x86_64.tar.gz` | the same | `tools/release_build_steamdeck.sh` |
+| `linux-x86_64.tar.zst`, `linux-x86_64.AppImage`, `steamdeck-x86_64.tar.gz` | an Apple Silicon Mac with Docker Desktop, or x86-64 Linux with podman | `tools/release_build_linux.sh` |
+
+So one Mac can build everything but Windows.
 
 Every machine needs the game package unpacked, the four sibling checkouts (XenonRecomp and
 XenosRecomp with `patches/` applied, XenonLive, XenonLive_Launcher) and a **fresh `ppc/`**.
@@ -61,7 +61,8 @@ cd config && <XenonRecomp>/build/XenonRecomp/XenonRecomp CaseZero.toml \
     <XenonRecomp>/XenonUtils/ppc_context.h
 ```
 
-The recompiler's log must have no `jump outside function` and no `ERROR:`.
+The recompiler's log must have no `jump outside function` and no `ERROR:`. The Linux and
+Steam Deck script regenerates `ppc/` and checks the log itself.
 
 ### macOS
 
@@ -106,22 +107,43 @@ account without the development tree and go through the first run.
 ### Linux and Steam Deck
 
 ```
-tools/release_build_oldbase.sh          # Ubuntu 22.04 container: runs on glibc 2.35 and up
-tools/release_package_appimage.sh
-tools/release_build_steamdeck.sh        # writes to dist-steamdeck/
+tools/release_build_linux.sh               # all three files; add linux or steamdeck for one
+tools/release_build_linux.sh --untagged    # a trial, before the tag exists
 ```
 
-**Gates,** each must print `GATE PASSED`:
+It checks what the build needs, runs `release_check.sh`, regenerates `ppc/`, builds inside an
+Ubuntu 22.04 container (so the files run on glibc 2.35 and up), runs a gate on each file, and
+prints sizes, SHA-256 and gate results. It stops at the first failure. The files are in `dist/`
+and `dist-steamdeck/`. Nothing is uploaded.
 
-```
-D=dist/CaseZeroRecompForward
-tools/release_gate_clean_container.sh $D docker.io/library/ubuntu:22.04
-tools/release_gate_clean_container.sh $D-linux-x86_64.AppImage docker.io/library/ubuntu:22.04
-CZ_GATE_SYSTEM_CXX=1 tools/release_gate_clean_container.sh \
-    dist-steamdeck/CaseZeroRecompForward docker.io/library/ubuntu:22.04
-```
+`--untagged` still needs `VERSION` to name a version that has no tag yet.
 
-The container has no graphics card. Someone still has to play it, on a Deck for the Deck one.
+**It needs**, besides the game and the four checkouts:
+
+- Docker Desktop (Mac) or podman (Linux). `CZ_CONTAINER=docker` or `podman` chooses by hand.
+- XenosRecomp's x86-64 Linux `libdxcompiler.so` (`thirdparty/dxc-bin/lib/x64/`), on a Mac too.
+- For the gates: `assets/game_patched/` (from `tools/gen_pc_options.py`) and a folder of
+  microcode dumps (`~/DR2CZ-troubleshooting/ucode-dumps`, or `CZ_GATE_UCODE`).
+
+**On a Mac:**
+
+- Docker Desktop must run x86-64 containers through Rosetta (its settings, under General).
+- The containers use three cores, because a build at full load makes the Mac hot, or fewer when
+  Docker has less than 1.25 GB of memory for each. `CZ_CONTAINER_CPUS=N` overrides it: six
+  cores worked with 8 GB, and more may run out.
+- Docker there cannot start an AppImage. The format puts three marker bytes at offset 8, and
+  the rule that hands x86-64 programs to Rosetta expects zeros. When the engine refuses those
+  bytes on a program known to work, the checks use a copy with only those bytes zeroed, and
+  the output and the summary say so. The file that ships keeps them and has **not** been started.
+
+The steps can be run alone: `release_build_oldbase.sh`, then `release_package_appimage.sh`;
+`release_build_steamdeck.sh`; and `release_gate_clean_container.sh PATH IMAGE` for a gate, with
+`CZ_GATE_SYSTEM_CXX=1` for the Steam Deck folder.
+
+**What the gates prove:** on a clean Ubuntu 22.04, the bundle finds its libraries, translates a
+shader, installs the game from its package, and boots far enough to read it. **What they do not:**
+the container has no graphics card, sound or controller, and does not mount the AppImage the way
+a double-click does. Someone still has to play it, on a Deck for the Deck one.
 
 ## 3. Publish
 
