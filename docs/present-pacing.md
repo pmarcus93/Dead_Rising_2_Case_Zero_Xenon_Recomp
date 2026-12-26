@@ -365,17 +365,22 @@ What was left were pairs of a frame 4 or 8 ms late and the next catching up, fro
 ready in time: the target was exactly ON a refresh, and one that came microseconds early was
 missed (`EdgeCases`: 1,249 of 2,699 uneven, 0 when aimed R/8 earlier). In play, uneven frames
 among those the game submitted on time, per build, one session each and not the same scenes:
-14.6%, then 2.5%, then 1.5%. The gaps over 50 ms that remain are nearly all frames the title
+14.6%, then 2.4%, then 1.9% (rows without a real display time dropped). The gaps over 50 ms that remain are nearly all frames the title
 itself submitted late.
 
-**The swapchain can fill, and then the delay is something else** (always seen in a window, and for
-22% of one fullscreen session): 100 ms at 30 fps with pacing off, or with VSync
-off, and 67 ms with two swapchain images (`CZ_VK_SWAP_IMAGES=2`): images x frame time. The
-swapchain fills after a hitch and does not drain. Open.
+**RETRACTED: "the swapchain fills and frames are shown 100 ms late".** An earlier version of this
+section said so, from delays of exactly images x frame time (100 ms with three images at 30 fps, 67
+with two; always seen in a window, and for 22% of one fullscreen session). It is not a display
+time. When Metal reports no `presentedTime`, MoltenVK puts the time its callback ran in
+`actualPresentTime` (`MVKImage.mm`, `endPresentation`: `if (actualPresentTime == 0) ... = now`), and
+the callback ran when the drawable was reused: those "display times" sit 0.03-0.08 ms before our
+own present call three frames later and copy its jitter. A fix built on them (leave one frame out to
+empty the queue) skipped 5 frames in 50 s and changed nothing, which is what exposed it. In that
+state the real delay and evenness are UNKNOWN. Drop such rows of a trace before reading it.
 
 **On macOS `VK_KHR_present_wait` is not a display time.** It completed 10-13 ms after the present
-call in every arm, including those shown 100 ms after it: it tracks the GPU finishing. So the F6
+call in every arm, including those with a reported delay of 40 ms: it tracks the GPU finishing. So the F6
 graph and the `present to display` stat are wrong there, and so is any figure read from them.
 
-Owed: the full swapchain, the iPad, and real displays on Windows
+Owed: the delay in a window, by some other instrument, the iPad, and real displays on Windows
 (the relative form) and Linux. The scheduler test passes on macOS and on Linux (Ubuntu 22.04, x86_64).
