@@ -25,6 +25,7 @@
 #include "../host/settings.h"
 #include "../host/window.h"
 #include "../cpu/guest_thread.h"
+#include "../kernel/vfs.h"
 #include "../cpu/speedrun_block.h"   // the state name CZ_PACING_LOG tags presents with
 #include "../cpu/thread_budget.h"
 #include "../cpu/thread_counters.h"
@@ -33684,7 +33685,8 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
                                    "texPhUs readbackUs recStateUs recVertUs recIdxUs "
                                    "drawOtherUs oKeyUs oPipeUs oFetchUs oShaderUs "
                                    "oBeginUs oTailUs cVsUs cPsUs cShrUs cVsCpUs "
-                                   "cVsPaUs\n");
+                                   "cVsPaUs nowNs mainCpuUs guestDrawCpuUs fileReads "
+                                   "fileKB fileUs\n");
                     // THE PHASE COLUMNS ARE ONLY MEANINGFUL WITH CZ_VK_PROFILE SET —
                     // ProfScope records nothing without it and they will all read 0.
                     // Normally that would disqualify them (a probe costing the same order
@@ -33761,7 +33763,7 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
                     // arithmetic be checkable.
                     fprintf(trace,
                             " %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu "
-                            "%llu %llu %llu %llu %llu %llu %llu %llu %llu\n",
+                            "%llu %llu %llu %llu %llu %llu %llu %llu %llu",
                             d(g_prof.record, prevPhase.record),
                             d(g_prof.streams, prevPhase.streams),
                             d(g_prof.streamGuard, prevPhase.streamGuard),
@@ -33783,6 +33785,30 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
                             d(g_prof.constShared, prevPhase.constShared),
                             d(g_prof.constVsCopy, prevPhase.constVsCopy),
                             d(g_prof.constVsPatch, prevPhase.constVsPatch));
+                    // THE GUEST'S SIDE of a long frame: `residualUs` says only that the title
+                    // had not submitted. Busy (its thread's CPU), reading the disc, or neither
+                    // (waiting). nowNs is the clock CZ_VK_PACE_TRACE uses, to join the two.
+                    static double prevMain = 0, prevDraw = 0;
+                    static uint64_t prevReads = 0, prevBytes = 0, prevReadNs = 0;
+                    auto cpu = [](const char* name, double& prev) {
+                        const double v = GuestThread::CpuSecondsOf(name);
+                        const double us = v >= prev ? (v - prev) * 1e6 : 0;
+                        prev = v;
+                        return us;
+                    };
+                    const uint64_t reads = g_fileReads.load(std::memory_order_relaxed);
+                    const uint64_t bytes = g_fileReadBytes.load(std::memory_order_relaxed);
+                    const uint64_t readNs = g_fileReadNs.load(std::memory_order_relaxed);
+                    const double mainUs = cpu("Main Thread", prevMain);
+                    const double drawUs = cpu("Draw Thread", prevDraw);
+                    fprintf(trace, " %llu %.0f %.0f %llu %llu %llu\n",
+                            (unsigned long long)nowNs, mainUs, drawUs,
+                            (unsigned long long)(reads - prevReads),
+                            (unsigned long long)((bytes - prevBytes) / 1024),
+                            (unsigned long long)((readNs - prevReadNs) / 1000));
+                    prevReads = reads;
+                    prevBytes = bytes;
+                    prevReadNs = readNs;
                 }
                 prevTexForTrace = g_texRealUploads;
                 prevTexBytesForTrace = g_texUploadBytes;

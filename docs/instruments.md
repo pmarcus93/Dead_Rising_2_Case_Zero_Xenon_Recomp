@@ -3302,6 +3302,10 @@ CZ_VK_FRAME_TRACE=<file>   **STANDALONE since part 83 — it used to require CZ_
                    matched DRAW BAND, which is the only comparison this route supports —
                    the DebugJump landing is bimodal and a run mean over it is a fact about
                    where the camera pointed
+                   Six columns close each row since 2026-12-25: `nowNs` (the clock of
+                   CZ_VK_PACE_TRACE, to join the two), `mainCpuUs` and `guestDrawCpuUs` (the
+                   title's own threads), `fileReads fileKB fileUs` (its disc reads, summed over
+                   threads). They split a long residual into busy, reading or waiting
 CZ_PUMP_POISON_MS=N   the RESIDUAL column's positive control — burns N ms in the pump loop
                    outside both the walk and the sleep. At N=40 every poisoned frame reports
                    RESIDUAL 40.0 with walk and sleep unaffected

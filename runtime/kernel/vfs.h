@@ -39,6 +39,7 @@
 // containing directory, with the result cached.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 
@@ -61,3 +62,7 @@ std::string VfsResolveExisting(const std::string& guestPath);
 // existence check cached a miss, and without this the file it wrote can never be
 // re-opened. Mount/unmount clear the whole cache and do not need it.
 void VfsForget(const std::string& guestPath);
+
+// The title's disc reads so far (NtReadFile), for the renderer's per-frame trace: count,
+// bytes and the time spent reading, summed over whichever threads read.
+extern std::atomic<uint64_t> g_fileReads, g_fileReadBytes, g_fileReadNs;
