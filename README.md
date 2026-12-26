@@ -144,7 +144,7 @@ big crowds as the iPad heats up, and still crashes now and then.
 ## Online play
 
 **There are no plans to implement online functionality in this project**, so Join Co-op Game,
-Leaderboards and Achievements are not on the main menu. For online co-op, use the original
+Leaderboards and Achievements are not in the menus. For online co-op, use the original
 v1.1.3 through the [XenonLive launcher](https://github.com/wivi514/XenonLive_Launcher).
 
 ## Debug menu (optional)

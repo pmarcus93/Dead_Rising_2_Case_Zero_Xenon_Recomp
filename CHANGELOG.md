@@ -20,6 +20,9 @@ game's busiest street crowd. They do not add up, and your machine will differ.
 
 - All platforms: the prompt to change the storage device is gone from the file selection screen and
   from Help & Options. There is only one place for saves here, so it had nothing to change.
+- All platforms: Leaderboards and Achievements are gone from the pause menu, as they already were
+  from the main menu. One needs an online service and the other a screen that only an Xbox 360
+  has, so neither did anything here.
 
 ## [1.3.0] - 2026-12-24
 

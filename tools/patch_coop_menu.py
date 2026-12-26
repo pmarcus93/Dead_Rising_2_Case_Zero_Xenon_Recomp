@@ -155,9 +155,9 @@ def rewrite_path_fe(text):
     return '\n'.join(lines)
 
 
-def patch_archive(src, dst, rewrites, align):
+def patch_archive(src, dst, rewrites, align, multi_chunk=False):
     """Apply {entry name: rewrite fn} to the archive at src, writing dst.
-    Returns the names actually rewritten."""
+    Returns the names actually rewritten. multi_chunk allows entries over 32 KB."""
     raw, data_start, names_off, entries = read_big(src)
     done = []
     for name, fn in rewrites.items():
@@ -167,7 +167,7 @@ def patch_archive(src, dst, rewrites, align):
         if new_text is None:
             continue
         data = new_text.encode('ascii')
-        entry['stored'] = lzx_encode_stream(data)
+        entry['stored'] = lzx_encode_stream(data, multi_chunk)
         verify_fake_lzx(entry['stored'], data)
         entry['size2'] = len(data)
         done.append((name, len(text), len(data), len(entry['stored'])))

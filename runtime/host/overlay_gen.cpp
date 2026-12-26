@@ -1,7 +1,7 @@
 // See overlay_gen.h for why this exists. This file is a LINE-FOR-LINE port of the
 // Python generators — tools/gen_pc_options.py, tools/gen_kbm_icons.py and,
 // since co-op, tools/patch_coop_outfit.py and tools/patch_coop_ending_bike.py, then
-// tools/patch_title_menu.py — and
+// tools/patch_title_menu.py, tools/patch_pause_menu.py — and
 // its contract is BYTE IDENTITY with them, run in that order: same inputs, same
 // output files, same bytes. Where a choice looks arbitrary (an iteration order, a tie-break in the
 // Huffman package-merge, a %.5f) it is the Python's choice, kept so the identity
@@ -1324,6 +1324,7 @@ std::vector<std::string> StrBankNames(const fs::path& frontend)
 // Generators 5 to 7 also put a JOIN CO-OP GAME row on the main menu. No online
 // functionality is planned in this project, so generator 8 stopped, and generator 9 takes
 // the title's own LEADERBOARDS and ACHIEVEMENTS rows off as well (RewriteTitle below).
+// Generator 10 does the same to the pause menu (RewritePause).
 
 // One entry of an archive: decode, transform, re-encode. Returns false when
 // the transform had nothing to do (the Python returns None).
@@ -1501,7 +1502,7 @@ size_t BlockField(const std::vector<std::string>& lines, size_t open, size_t clo
         else if (depth == 1 && StartsWith(s, k.c_str()))
             return i;
     }
-    Refuse(std::string("title.txt: no ") + key + "= at depth 1 in block at line " +
+    Refuse(std::string("layout: no ") + key + "= at depth 1 in block at line " +
            std::to_string(open));
     return 0;
 }
@@ -1534,6 +1535,38 @@ void RewriteTitle(std::string& text)
     for (const auto& [name, slot] : shift)
         field(name, "Y", kSlotY[slot], kSlotY[slot - 2]);
     for (const char* name : {"Leaderboard", "Achievements"})
+    {
+        const BlockSpan row = block(name);
+        lines.erase(lines.begin() + row.header, lines.begin() + row.close + 1);
+    }
+    text = JoinLines(lines);
+}
+
+// igpause_master.txt (ingame.big) without the same two rows of the pause menu:
+// tools/patch_pause_menu.py is the reference. Quit is the only row below them and takes the
+// LEADERBOARDS row's place.
+void RewritePause(std::string& text)
+{
+    std::vector<std::string> lines = SplitLines(text);
+    auto block = [&](const char* name) {
+        const std::string header = std::string("cFEButton ") + name;
+        BlockSpan sp;
+        if (!FindBlock(lines, [&](const std::string& l) { return Strip(l) == header; }, 0, &sp))
+            Refuse("igpause_master.txt: no " + header + " row");
+        return sp;
+    };
+    auto field = [&](const char* name, const char* key, const char* from, const char* to) {
+        const BlockSpan sp = block(name);
+        std::string& line = lines[BlockField(lines, sp.open, sp.close, key)];
+        if (line != std::string(key) + "=" + from)
+            Refuse(std::string("igpause_master.txt: ") + name + ": " + line +
+                   " is not the shipped one");
+        line = std::string(key) + "=" + to;
+    };
+    field("Options", "onDown", "\"FOC:Leaderboards\"", "\"FOC:Quit\"");
+    field("Quit", "onUp", "\"FOC:Achievements\"", "\"FOC:Options\"");
+    field("Quit", "Y", "1.95310", "1.40623");
+    for (const char* name : {"Leaderboards", "Achievements"})
     {
         const BlockSpan row = block(name);
         lines.erase(lines.begin() + row.header, lines.begin() + row.close + 1);
@@ -1587,6 +1620,17 @@ void GeneratePatchedLayer(const Paths& p,
         const BigArchive intendedMm = mm;
         WriteBig(outFrontend / "mainmenu.big", mm, 4);
         VerifyRepack(outFrontend / "mainmenu.big", intendedMm, "mainmenu.big");
+    }
+
+    // ingame.big: the same two rows, off the pause menu. The layout is over 32 KB, so its
+    // stream has several chunks; this archive is read as a loose file, which decodes them.
+    {
+        BigArchive ig = ReadBig(frontend / "ingame.big");
+        RewriteEntry(ig, "igpause_master.txt",
+                     [](std::string& t) { RewritePause(t); return true; }, /*multiChunk=*/true);
+        const BigArchive intendedIg = ig;
+        WriteBig(outFrontend / "ingame.big", ig, 4);
+        VerifyRepack(outFrontend / "ingame.big", intendedIg, "ingame.big");
     }
 
     if (progress)
@@ -1663,6 +1707,7 @@ void GeneratePatchedLayer(const Paths& p,
         std::vector<std::string> overridden = {"data/preload4.big",
                                                "data/frontend/fecmn.big",
                                                "data/frontend/mainmenu.big",
+                                               "data/frontend/ingame.big",
                                                "data/datafile.big"};
         for (const std::string& f : banks)
             overridden.push_back("data/frontend/" + f);
@@ -1977,7 +2022,8 @@ void GenerateKbmLayer(const Paths& p,
 // art change (re-export tools/release/kbm_chips with gen_kbm_icons.py
 // --export-chips in the same commit): a shipped update must not keep serving a
 // player's stale banks (the gotcha-13 shape, on disk).
-constexpr int kGeneratorVersion = 9;   // 9: no LEADERBOARDS or ACHIEVEMENTS row on
+constexpr int kGeneratorVersion = 10;  // 10: nor on the pause menu;
+                                       // 9: no LEADERBOARDS or ACHIEVEMENTS row on
                                        //    the main menu;
                                        // 8: no JOIN CO-OP GAME row; path_fe.txt is
                                        //    the shipped one;
@@ -2024,6 +2070,7 @@ bool OutputsCurrent(const Paths& p)
         p.patched / "data" / "preload4.big",
         p.patched / "data" / "datafile.big",
         p.patched / "data" / "frontend" / "mainmenu.big",
+        p.patched / "data" / "frontend" / "ingame.big",
         p.patched / "layout.bin",
         p.bootskip / "data" / "frontend" / "fecmn.big",
     };
