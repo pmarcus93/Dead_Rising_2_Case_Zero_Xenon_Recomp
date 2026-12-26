@@ -45,16 +45,25 @@ What changed since v1.1.3:
   (`CZ_VK_SNAPSHOT_ANY_FORMAT=1` the control). `instruments.md` has both records.
 - **Present pacing on every platform** (`present-pacing.md`): `VK_EXT_present_timing`
   first, else `VK_GOOGLE_display_timing`; a cap that does not divide the refresh rate
-  (60 fps on 75 or 144 Hz) gets a fixed cadence instead of standing down. Measured on
-  Windows only; macOS, Linux and a 75 Hz display are owed.
+  (60 fps on 75 or 144 Hz) gets a fixed cadence instead of standing down. Since v1.4.0 a frame
+  is held only as long as it needs, which cuts the input delay at low caps (§9 there). The
+  cadence was measured on Windows and the shorter delay on macOS. Owed: the shorter delay on
+  Windows (its relative form is only simulated), Linux and the iPad, and a 75 Hz display.
 - **Launcher and settings panel, all platforms** (`settings-menu.md`): one list of rows in
   three tabs for both, the mouse in the panel, an install from a file window or a dropped
   folder, the launcher at the display's scale on Windows, and a message box when the game
   cannot start. EXPOSURE became BRIGHTNESS. Used by hand on Windows and macOS; Linux and the
   Deck are owed.
 - **The main menu** is START GAME, HELP & OPTIONS and EXIT GAME. JOIN CO-OP GAME,
-  LEADERBOARDS and ACHIEVEMENTS are gone (`coop-plan.md`, "The menu row, removed"), and no
+  LEADERBOARDS and ACHIEVEMENTS are gone (`coop-plan.md`, "The menu row, removed"). Since
+  v1.4.0 the last two are gone from the pause menu too (`tools/patch_pause_menu.py`), and so
+  are the prompts to select a storage device (`CZ_STORAGE_DEVICE_BUTTON=1` shows them). No
   online functionality is planned. The co-op items in §3 stay as the original left them.
+- **The performance panel** (v1.3.0; its corner, layout and opacity in v1.4.0): the frame graph
+  with CPU, GPU, memory and heat readings, a settings row and F6 (`instruments.md`).
+- **Controller layouts** (v1.3.0): buttons are read by position, and the prompts match an Xbox,
+  PlayStation or Nintendo pad (`settings-menu.md`).
+- **An experimental iPad build**, with no download (`ipad.md`).
 - **The tiled scene is drawn once** (`tile-once.md`), and `vmaddfp` rounds once, which fixed
   Chuck's motion-blur smear (item 0ac, gotcha 645).
 - **Releases:** one procedure for every platform (`releasing.md`). The macOS package is built

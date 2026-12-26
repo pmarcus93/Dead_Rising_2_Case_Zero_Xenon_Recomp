@@ -26,7 +26,7 @@ distance); none block progress.
 * **Keyboard/mouse or a controller — both are first-class.** The keyboard uses the
   Dead Rising 2 PC scheme (WASD + mouse look, left-click attack, right-click aim,
   Space jump, E use; a `kbmap.txt` in this folder, beside
-  `assets`, changes it; [this page](https://github.com/pmarcus93/Dead_Rising_2_Case_Zero_Xenon_Recomp/blob/v1.3.0/docs/keyboard-map.md) says how). PlayStation,
+  `assets`, changes it; [this page](https://github.com/pmarcus93/Dead_Rising_2_Case_Zero_Xenon_Recomp/blob/v1.4.0/docs/keyboard-map.md) says how). PlayStation,
   Xbox and Nintendo Switch Pro controllers get their own button icons, except on the game's
   controls screen, and any other controller SDL recognises works too. On-screen prompts
   switch between keys and buttons depending on which device you touched last.
