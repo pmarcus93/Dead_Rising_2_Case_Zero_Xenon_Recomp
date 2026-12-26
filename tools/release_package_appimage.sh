@@ -30,6 +30,9 @@
 # under thirdparty/appimage/ with its SHA-256 printed, because the artifact's first 900 KB
 # are somebody else's code and the record should say which bytes.
 #
+# ON A MAC (or a Linux machine without mksquashfs) the whole script runs again inside the
+# old-base build image, which has the tools it needs, the self-checks included.
+#
 # Usage:  tools/release_package_appimage.sh [stageDir] [outDir]
 set -euo pipefail
 
@@ -44,6 +47,28 @@ RUNTIME_URL=https://github.com/AppImage/type2-runtime/releases/download/continuo
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -x "$STAGE/cz_runtime" ] || fail "no staged bundle at $STAGE — run tools/release_package_linux.sh first"
+
+if [ -z "${CZ_OLDBASE_INSIDE:-}" ] && { [ "$(uname -s)" != Linux ] || ! command -v mksquashfs >/dev/null; }; then
+    # shellcheck source=tools/release/container.sh
+    . "$ROOT/tools/release/container.sh"
+    IMAGE=${CZ_OLDBASE_IMAGE:-cz-oldbase:jammy}
+    cz_container_init
+    cz_oldbase_image "$IMAGE" "$ROOT"
+    mkdir -p "$OUT"
+    STAGE=$(cd "$STAGE" && pwd)
+    OUT=$(cd "$OUT" && pwd)
+    RUN=("${CZ_RUN[@]}" --rm -v "$ROOT:$ROOT:Z")
+    # Folders outside the repository need a mount of their own.
+    case $STAGE/ in "$ROOT"/*) ;; *) RUN+=(-v "$STAGE:$STAGE:ro,Z") ;; esac
+    case $OUT/ in "$ROOT"/*) ;; *) RUN+=(-v "$OUT:$OUT:Z") ;; esac
+    if [ -n "${CZ_APPIMAGE_RUNTIME:-}" ]; then
+        [ -f "$RUNTIME" ] || fail "no AppImage runtime at $RUNTIME (CZ_APPIMAGE_RUNTIME)"
+        RUNTIME=$(cd "$(dirname "$RUNTIME")" && pwd)/$(basename "$RUNTIME")
+        RUN+=(-v "$RUNTIME:/opt/appimage-runtime:ro,Z" -e CZ_APPIMAGE_RUNTIME=/opt/appimage-runtime)
+    fi
+    exec "${RUN[@]}" -e CZ_OLDBASE_INSIDE=1 -w "$ROOT" "$IMAGE" \
+        tools/release_package_appimage.sh "$STAGE" "$OUT"
+fi
 command -v mksquashfs >/dev/null || fail "mksquashfs not installed (squashfs-tools)"
 
 # THE FLOOR OF WHAT IS BEING WRAPPED, stated before wrapping it. Same computation as the
@@ -59,7 +84,8 @@ done
 # `set -o pipefail` that made this assignment exit the script SILENTLY, right here.
 here=$(ldd --version 2>/dev/null | sed -n '1{s/.* //;p}')
 echo "==> wrapping $STAGE (glibc floor ${floor#GLIBC_}; this machine $here)"
-[ "${floor#GLIBC_}" != "$here" ] || echo "    !! the staged binary was built on THIS machine, not the old base — see tools/release_build_oldbase.sh"
+# Inside the old-base container the two are equal by construction.
+[ -n "${CZ_OLDBASE_INSIDE:-}" ] || [ "${floor#GLIBC_}" != "$here" ] || echo "    !! the staged binary was built on THIS machine, not the old base — see tools/release_build_oldbase.sh"
 
 if [ ! -f "$RUNTIME" ]; then
     echo "==> fetching the AppImage runtime"
@@ -67,7 +93,7 @@ if [ ! -f "$RUNTIME" ]; then
     curl -fL --retry 3 -o "$RUNTIME.part" "$RUNTIME_URL"
     mv "$RUNTIME.part" "$RUNTIME"
 fi
-chmod +x "$RUNTIME"
+[ -x "$RUNTIME" ] || chmod +x "$RUNTIME"
 # The runtime's own magic: bytes 8..10 of the ELF are "AI\x02" for a type-2 AppImage.
 # A wrong download (an HTML error page, say) fails here and not at a player's double-click.
 [ "$(dd if="$RUNTIME" bs=1 skip=8 count=3 2>/dev/null)" = "$(printf 'AI\002')" ] \
@@ -139,8 +165,11 @@ sed 's/^/    /' "$IMG.sha256"
 echo "==> self-check: --appimage-extract-and-run (no FUSE) --smoke"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-cp "$IMG" "$T/cz.AppImage"
-smoke=$( (cd "$T" && ./cz.AppImage --appimage-extract-and-run --smoke 2>&1) | tail -1)
+# shellcheck source=tools/release/appimage_marker.sh
+. "$ROOT/tools/release/appimage_marker.sh"
+appimage_test_copy "$IMG" "$T/cz.AppImage" || fail "no copy of the AppImage to test"
+# `|| true`: under pipefail a crash here ended the script before the message below it.
+smoke=$( (cd "$T" && ./cz.AppImage --appimage-extract-and-run --smoke 2>&1) | tail -1 || true)
 echo "    $smoke"
 echo "$smoke" | grep -q "OK: every generated symbol resolved" || fail "the packaged binary did not pass --smoke through the AppImage"
 echo "==> self-check: the data root resolves BESIDE the image, and assets/package/ is seeded"
@@ -153,7 +182,7 @@ echo "$rootline" | grep -q "root $T (appimage)" || fail "the root did not resolv
 echo "    $T/assets/package/PUT_YOUR_GAME_HERE.txt seeded"
 if [ -e /dev/fuse ]; then
     echo "==> self-check: the FUSE mount path (what a player's double-click does)"
-    fsmoke=$( (cd "$T" && ./cz.AppImage --smoke 2>&1) | tail -1)
+    fsmoke=$( (cd "$T" && ./cz.AppImage --smoke 2>&1) | tail -1 || true)
     echo "    $fsmoke"
     echo "$fsmoke" | grep -q "OK: every generated symbol resolved" || fail "the FUSE-mounted AppImage did not pass --smoke"
 else

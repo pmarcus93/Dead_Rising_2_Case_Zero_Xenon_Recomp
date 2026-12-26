@@ -91,6 +91,9 @@ OVERLAY_SHA=$(cz_sha256 "$OVERLAY_REF")
 if [ "$APPIMAGE_MODE" = 1 ]; then
     echo "==> $IMAGE, AppImage mounted read-only at /cz.AppImage (extracted in-container)"
     MOUNT=(-v "$STAGE:/cz.AppImage:ro,Z")
+    # In the folder that is mounted anyway. It decides whether this engine can start the
+    # file as shipped, and says so in the output when it cannot (Docker on a Mac).
+    cp "$(cd "$(dirname "$0")" && pwd)/release/appimage_marker.sh" "$UCODE_DIR/" || exit 1
 else
     echo "==> $IMAGE, bundle mounted read-only at /app"
     MOUNT=(-v "$STAGE:/app:ro,Z")
@@ -107,7 +110,9 @@ set -u
 APP=/app
 if [ "$APPIMAGE_MODE" = 1 ]; then
     echo "--- extracting the AppImage with its own runtime (--appimage-extract):"
-    cp /cz.AppImage /tmp/cz.AppImage && chmod +x /tmp/cz.AppImage
+    . /ucode/appimage_marker.sh
+    appimage_test_copy /cz.AppImage /tmp/cz.AppImage \
+        || { echo "    no copy of the AppImage to test"; exit 4; }
     (cd /tmp && ./cz.AppImage --appimage-extract >/dev/null 2>&1) \
         || { echo "    the AppImage runtime could not extract itself here"; exit 4; }
     APP=/tmp/squashfs-root/usr
@@ -339,6 +344,9 @@ grep -q " MISSING" "$LOG" && {
     missing_marker=1; }
 
 if [ $rc -eq 0 ] && [ $missing_marker -eq 0 ]; then
+    if grep -q "TESTING A COPY" "$LOG"; then
+        echo "(on a copy of the AppImage with its three marker bytes zeroed; see the NOTE above)"
+    fi
     echo "GATE PASSED"
     exit 0
 fi
