@@ -3302,6 +3302,10 @@ CZ_VK_FRAME_TRACE=<file>   **STANDALONE since part 83 — it used to require CZ_
                    matched DRAW BAND, which is the only comparison this route supports —
                    the DebugJump landing is bimodal and a run mean over it is a fact about
                    where the camera pointed
+                   Six columns close each row since 2026-12-25: `nowNs` (the clock of
+                   CZ_VK_PACE_TRACE, to join the two), `mainCpuUs` and `guestDrawCpuUs` (the
+                   title's own threads), `fileReads fileKB fileUs` (its disc reads, summed over
+                   threads). They split a long residual into busy, reading or waiting
 CZ_PUMP_POISON_MS=N   the RESIDUAL column's positive control — burns N ms in the pump loop
                    outside both the walk and the sleep. At N=40 every poisoned frame reports
                    RESIDUAL 40.0 with walk and sleep unaffected
@@ -5645,6 +5649,9 @@ CZ_VK_PRESENT_PACING=0     the same-binary control: no target on any present. Th
 CZ_VK_PACE_FRACTIONAL=0    the control for the fractional mode: a cap that is not a whole
                            number (>= 2) of refreshes stands down, as the pre-2026-12-21
                            macOS rule did. Whole ratios are unaffected.
+CZ_VK_PACE_LOW_LATENCY=0   the control for the short lead (present-pacing.md §9): a frame is
+                           scheduled up to two FRAMES ahead again, and a queue that forms in
+                           the relative form stays. Cadence is the same in both arms.
 CZ_VK_PACE_STATS=1         every 1,200 presents (and at a cap change, marked partial):
                            "[pace] cap C fps on H Hz (mode): N presents, gap in refreshes:
                            1:..% 2:..% ... 6+:..% | scheduled S, rebased B, late L,
@@ -5655,6 +5662,14 @@ CZ_VK_PACE_STATS=1         every 1,200 presents (and at a cap change, marked par
                            display. Needs one of the two extensions; with neither it says
                            so at start-up and prints nothing (the F6 graph still has
                            present_wait).
+                           The line ends with "pulled in N | present to display X ms mean,
+                           Y max, lead Z": the time from vkQueuePresentKHR to the display
+                           (needs present_wait; also read with pacing off), the times the
+                           schedule moved a refresh earlier, and how far ahead it aims.
+                           NOT a display time on macOS (present-pacing.md §9): use the trace.
+CZ_VK_PACE_TRACE=file      one line per present reported by VK_GOOGLE_display_timing: call,
+                           target, actual display time, present_wait completion, GPU time.
+CZ_VK_SWAP_IMAGES=N        measurement arm: ask for N swapchain images.
 ```
 
 **Refresh-aware caps (2026-12-21).** The menus offer only refresh/n (down to 20 fps)

@@ -299,3 +299,95 @@ On by default on iPadOS too since 2026-12-24: at a 60 fps cap on its 60 Hz scree
 was held to 25 ms, which that screen cannot show evenly. Its effect there is not measured yet.
 
 Owed: the iPad measurement; macOS and Linux, where the default is off; a crowd at 37.5 and 25; cap OFF under vsync.
+
+## 9. The delay pacing added (2026-12-25)
+
+**The complaint.** Input lag at a 30 fps cap, more than at higher caps, reported by a player
+on several platforms.
+
+**The cause this section is about.** Naming a refresh means holding a finished frame until
+it. Both forms held it for a share of the FRAME, so the wait grew as the cap dropped:
+
+- *Absolute*: the chain was left alone while a target lay between half a frame and two frames
+  after the submit. At 30 fps that is 17 to 67 ms, for a frame the GPU ends in about 8.
+- *Relative*: each frame is held k refreshes and frames arrive once per k refreshes, so a
+  frame left waiting by one hitch was never worked off. The guard allowed one frame waiting
+  ahead of the one being presented: a whole frame, 33 ms at 30 fps.
+
+Three frames in flight is not it: Apple only, and at a cap the GPU is done long before the
+slot is needed. Nor is the 2,048-draw recording chunk, which queues nothing.
+
+**The fix** (`LeadControl`, both forms). The lead is what the frame needs: its recent peak
+GPU time, 6.5 ms for what the timestamps miss, and a margin that grows a quarter refresh when
+separate frames are late within 300 of each other, and shrinks slowly. When every frame of a 30-frame window had more than 1.25
+refreshes to spare, one frame is held one refresh less, which takes a refresh of delay off
+every later frame. If the schedule must then move back, the next window is twice as long.
+The relative form has no clock to compare with, so it predicts its display time from the last
+`present_wait` completion plus the holds requested since.
+
+**Simulated** (`tools/present_pacing_test.cpp`, `DelayCases`: 30 fps, 8 ms GPU plus the 4.6 ms
+measured below, a hitch every 1,500 frames, the cap's timer up to 300 ppm off the display's). Mean
+delay over unscheduled FIFO:
+
+| | control | low latency | uneven holds, control / low latency / FIFO |
+|---|---|---|---|
+| absolute, 60 Hz | 7-19 ms | 4-8 ms | 0.3% / 0.3% / 7% |
+| absolute, 120 Hz | 10-19 ms | 4-6 ms | 0.2% / 0.3% / 14% |
+| relative, 60 Hz | 14-26 ms | 4-9 ms | 0.2% / 0.3% / 7% |
+| relative, 120 Hz | 12-17 ms | 3-8 ms | 0.2% / 0.3% / 14% |
+
+**Measured** (M4 Pro, macOS, title screen, 720p internal, MetalFX, 120 Hz, VSync on, one 60 s run
+an arm, other work on the machine, `CZ_VK_PACE_TRACE`, first 300 presents dropped). Delay is from
+`vkQueuePresentKHR` to the display time `VK_GOOGLE_display_timing` reports.
+
+| fullscreen | median delay | held evenly |
+|---|---|---|
+| 30 fps, pacing off | 19.6 ms | 99.4% |
+| 30 fps, control (`CZ_VK_PACE_LOW_LATENCY=0`) | 44.4 ms | 99.1% |
+| 30 fps, low latency, 3 ms allowance | 21.4 ms | 97.1% |
+| 60 fps, low latency, 3 ms allowance | 24.2 ms | 99.1% |
+
+At 30 fps, 38 of the low-latency arm's 40 uneven frames fell in its first 200 scored presents,
+with targets about 1 ms before the frame was done: hence 6.5 ms. At 1920x1200 in play (GPU
+8-18 ms) the 6.5 ms build waited 19-35 ms.
+
+**The first build went unsteady after VSync was switched off and on** (found in play,
+2026-12-25; 1920x1200, 30 fps cap). Submits stayed even (33.2-33.5 ms) and held frames fell from
+about 99% even to 55-66%, at 3.5, 4 and 5 refreshes. Every frame was shown a constant 4.2 ms, half
+a refresh, after its target: the ProMotion panel can show frames on half refreshes. The WHOLE
+chain was snapped to the latest display time each frame, so it followed its own output from one
+half step to the other, and half a refresh also counted as late, which raised the margin. Now the
+chain only leans 1/64 of a small error a frame, late means 3/4 of a refresh, and a new swapchain
+forgets the old one's display times. `HalfStepCases` reproduces it: 1,808 of 2,699 frames uneven
+before, 0 after. Confirmed in play: mostly 91-100% even after the same switch.
+
+What was left were pairs of a frame 4 or 8 ms late and the next catching up, from frames that were
+ready in time: the target was exactly ON a refresh, and one that came microseconds early was
+missed (`EdgeCases`: 1,249 of 2,699 uneven, 0 when aimed R/8 earlier). In play, uneven frames
+among those the game submitted on time, per build, one session each and not the same scenes:
+14.6%, then 2.4%, then 1.9% (rows without a real display time dropped). The gaps over 50 ms that remain
+were first blamed on the title submitting late. That was wrong: joined with `CZ_VK_FRAME_TRACE`
+(one session, 172 s), all 18 long gaps in menus and loading were swaps with nothing drawn since the
+last one, which the renderer does not present ("swap: nothing recorded"); the title still swapped
+every 33 ms. Why it draws nothing there, and whether the console does the same, is not
+established. In the 3D scenes one long gap was a late submit and 11 were frames ready in time but
+shown one or two refreshes late, cause unknown. The small steps left in the crowd are half a
+refresh late, from frames ready less than about 3 ms before their target. Accepted: `LateOnDisplay`
+does not count them, and a longer lead would cost up to a refresh of delay.
+
+**RETRACTED: "the swapchain fills and frames are shown 100 ms late".** An earlier version of this
+section said so, from delays of exactly images x frame time (100 ms with three images at 30 fps, 67
+with two; always seen in a window, and for 22% of one fullscreen session). It is not a display
+time. When Metal reports no `presentedTime`, MoltenVK puts the time its callback ran in
+`actualPresentTime` (`MVKImage.mm`, `endPresentation`: `if (actualPresentTime == 0) ... = now`), and
+the callback ran when the drawable was reused: those "display times" sit 0.03-0.08 ms before our
+own present call three frames later and copy its jitter. A fix built on them (leave one frame out to
+empty the queue) skipped 5 frames in 50 s and changed nothing, which is what exposed it. In that
+state the real delay and evenness are UNKNOWN. Drop such rows of a trace before reading it.
+
+**On macOS `VK_KHR_present_wait` is not a display time.** It completed 10-13 ms after the present
+call in every arm, including those with a reported delay of 40 ms: it tracks the GPU finishing. So the F6
+graph and the `present to display` stat are wrong there, and so is any figure read from them.
+
+Owed: the delay in a window, by some other instrument, the iPad, and real displays on Windows
+(the relative form) and Linux. The scheduler test passes on macOS and on Linux (Ubuntu 22.04, x86_64).

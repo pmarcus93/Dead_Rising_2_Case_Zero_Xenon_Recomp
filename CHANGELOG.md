@@ -10,6 +10,12 @@ game's busiest street crowd. They do not add up, and your machine will differ.
 
 ## [Unreleased]
 
+### Display and frame pacing
+
+- Less input delay when the frame cap is below the screen's refresh rate, most of all at 30 fps.
+  A finished frame no longer waits longer than it needs to. On the Mac at the title screen,
+  fullscreen with a 30 fps cap, that wait went from 44 to 21 ms.
+
 ### Performance panel
 
 - Three new rows in the settings menu's Game tab. **Panel position** puts the panel in any

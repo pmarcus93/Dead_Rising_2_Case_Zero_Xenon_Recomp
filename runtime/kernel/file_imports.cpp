@@ -93,6 +93,8 @@ void QueueThreadApc(uint32_t routine, uint32_t context, uint32_t ioStatusBlock);
 bool CzApcInlineEnabled();
 void CzDrainApcsNow();
 
+std::atomic<uint64_t> g_fileReads{ 0 }, g_fileReadBytes{ 0 }, g_fileReadNs{ 0 };
+
 namespace {
 
 // NTSTATUS values this layer traffics in beyond the shared set in kobject.h.
@@ -656,7 +658,13 @@ uint32_t NtReadFile_x(uint32_t handle, uint32_t event, uint32_t apcRoutine,
             fseeko(file->fp, int64_t(offset), SEEK_SET);
     }
 
+    const auto readStart = std::chrono::steady_clock::now();
     const size_t got = fread(buffer, 1, length, file->fp);
+    g_fileReadNs.fetch_add(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                               std::chrono::steady_clock::now() - readStart).count()),
+                           std::memory_order_relaxed);
+    g_fileReads.fetch_add(1, std::memory_order_relaxed);
+    g_fileReadBytes.fetch_add(got, std::memory_order_relaxed);
     file->inFlight.fetch_sub(1, std::memory_order_release);
     const uint32_t status = got == 0 && length != 0 ? STATUS_END_OF_FILE : STATUS_SUCCESS;
     if (iosb)

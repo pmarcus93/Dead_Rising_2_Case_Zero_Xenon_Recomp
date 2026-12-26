@@ -25,6 +25,7 @@
 #include "../host/settings.h"
 #include "../host/window.h"
 #include "../cpu/guest_thread.h"
+#include "../kernel/vfs.h"
 #include "../cpu/speedrun_block.h"   // the state name CZ_PACING_LOG tags presents with
 #include "../cpu/thread_budget.h"
 #include "../cpu/thread_counters.h"
@@ -6141,6 +6142,29 @@ struct Renderer
         bool absoluteOk = false, relativeOk = false;   // what device + surface offer
         bool relative = false;                          // this swapchain uses the relative form
         PresentPacing::HoldCadence cadence;
+        // CZ_VK_PACE_LOW_LATENCY=0 turns this off: how far ahead a frame is scheduled
+        // then follows the frame period again, not what the frame needs.
+        bool lowLatency = true;
+        PresentPacing::LeadControl lead;
+        // The relative form's schedule, by present id: how many refreshes each present was
+        // asked to hold its predecessor for, and whether it had the slack to make it. With
+        // the time the newest one reached the display they predict when the next will show.
+        struct Hold
+        {
+            uint64_t id = 0;
+            uint32_t holds = 0;
+            bool expected = false;
+        };
+        Hold holds[16];
+        // CZ_VK_PACE_TRACE=file: one line per reported present, all times on P.clock.
+        FILE* trace = nullptr;
+        struct Sent
+        {
+            uint32_t id = 0;
+            uint64_t waitId = 0, beforeNs = 0, afterNs = 0, targetNs = 0;
+        };
+        Sent sent[64];
+        uint64_t judgedId = 0, judgedNs = 0;   // the last present checked for lateness
         uint64_t catchups = 0;   // presents sent ASAP because the display fell behind
         // The last policy logged, so a change of cap or refresh prints one line.
         PresentPacing::Mode loggedMode = PresentPacing::Mode::Off;
@@ -6162,13 +6186,23 @@ struct Renderer
         uint64_t nextId = 1;   // strictly increasing across swapchains, as the spec needs
         std::mutex m;
         std::condition_variable cv;
-        std::deque<std::pair<VkSwapchainKHR, uint64_t>> queue;
+        struct Item
+        {
+            VkSwapchainKHR swapchain;
+            uint64_t id, postNs;
+        };
+        std::deque<Item> queue;
         bool busy = false;     // the waiter is inside vkWaitForPresentKHR
         bool started = false;
         uint64_t completed = 0, timeouts = 0, dropped = 0;
         // The newest id seen to reach the display: the present pacer's measure of how
         // far the display has fallen behind the presents (Pace_Target).
         std::atomic<uint64_t> lastDoneId{ 0 };
+        std::atomic<uint64_t> lastDoneNs{ 0 };   // when (steady clock); written before the id
+        // Present call to display, summed for CZ_VK_PACE_STATS: the delay pacing adds
+        // shows here, in every arm and on every backend.
+        std::atomic<uint64_t> doneNs[64] = {};   // by id, on Pace::clock (CZ_VK_PACE_TRACE)
+        std::atomic<uint64_t> latencySumNs{ 0 }, latencyMaxNs{ 0 }, latencyCount{ 0 };
     } pw;
     // How many pixel shaders got a route (b) variant module. Zero means RT shadows
     // cannot engage whatever the settings row says, and the tier read says so once.
@@ -8804,6 +8838,13 @@ void Pace_SwapchainCreated(VkSwapchainKHR sc)
     auto& P = R->pace;
     P.swapchainReady = false;
     P.outstanding = 0;
+    // The old swapchain's display times are no grid for this one: with VSync off they are
+    // at no fixed phase at all, and the first chain after VSync came back started on one.
+    P.lastActualNs = 0;
+    P.sched.Reset();
+    P.cadence.Reset();
+    P.lead.ResetWindow();
+    P.judgedId = P.judgedNs = 0;
     if (P.backend == Renderer::Pace::Backend::DisplayTiming)
     {
         P.swapchainReady = true;
@@ -8989,6 +9030,19 @@ static bool Pace_ReadRefresh(bool force = false)
     return ns != 0;
 }
 
+static uint64_t SteadyNs(std::chrono::steady_clock::time_point t)
+{
+    return uint64_t(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count());
+}
+
+// The policy in force: the cap (two vblanks) against the refresh.
+static PresentPacing::Policy Pace_Policy()
+{
+    return PresentPacing::Classify(uint64_t(Vd_VblankPeriodUs()) * 2000, R->pace.refreshNs,
+                                   R->pace.fractional);
+}
+
 // One reported display time (ns on P.clock), from either backend.
 static void Pace_Observe(uint64_t a, uint64_t targetNs)
 {
@@ -9023,8 +9077,10 @@ static void Pace_Observe(uint64_t a, uint64_t targetNs)
             }
         }
     }
-    if (targetNs && a > targetNs + P.refreshNs / 2)
-        ++P.lateTargets;
+    const bool late = targetNs && PresentPacing::LateOnDisplay(a, targetNs, Pace_Policy());
+    P.lateTargets += late;
+    if (targetNs && P.lowLatency)
+        P.lead.NoteShown(late, Pace_Policy());
     // The gap histogram is CZ_VK_PACE_STATS only; the pacing needs just the anchor.
     // On a domain the host cannot read the units are assumed to be nanoseconds; the
     // first gaps are printed once so a wrong assumption shows as gaps that are not
@@ -9061,6 +9117,21 @@ void Pace_Collect()
         uint32_t n = 16;
         if (P.pastTiming(R->device, R->swap.swapchain, &n, t) < 0)
             return;
+        for (uint32_t i = 0; P.trace && i < n; ++i)
+        {
+            const auto& e = P.sent[t[i].presentID % 64];
+            if (e.id != t[i].presentID)
+                continue;
+            fprintf(P.trace, "%u %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu\n", e.id,
+                    (unsigned long long)e.beforeNs, (unsigned long long)e.afterNs,
+                    (unsigned long long)e.targetNs,
+                    (unsigned long long)PresentPacing::ClockToNs(P.clock, t[i].desiredPresentTime),
+                    (unsigned long long)PresentPacing::ClockToNs(P.clock, t[i].actualPresentTime),
+                    (unsigned long long)PresentPacing::ClockNowNs(P.clock),
+                    (unsigned long long)e.waitId,
+                    (unsigned long long)R->pw.doneNs[e.waitId % 64].load(),
+                    (unsigned long long)g_gpuNsOfFrame, (unsigned long long)P.refreshNs);
+        }
         for (uint32_t i = 0; i < n; ++i)
             Pace_Observe(PresentPacing::ClockToNs(P.clock, t[i].actualPresentTime),
                          PresentPacing::ClockToNs(P.clock, t[i].desiredPresentTime));
@@ -9124,6 +9195,7 @@ void Pace_Collect()
         const double k = 100.0 / double(P.presented);
         const PresentPacing::Policy pol = PresentPacing::Classify(
             uint64_t(windowCapUs) * 2000, P.refreshNs, P.fractional);
+        const uint64_t shown = R->pw.latencyCount.load(std::memory_order_relaxed);
         char capText[32];
         if (windowCapUs > 1000)
             snprintf(capText, sizeof capText, "cap %.2f fps", 500000.0 / double(windowCapUs));
@@ -9131,7 +9203,9 @@ void Pace_Collect()
             snprintf(capText, sizeof capText, "cap OFF");
         fprintf(stderr, "[pace] %s on %.3f Hz (%s%s)%s: %llu presents, gap in "
                         "refreshes: 1:%.1f%% 2:%.1f%% 3:%.1f%% 4:%.1f%% 5:%.1f%% 6+:%.1f%% | "
-                        "scheduled %llu, rebased %llu, late %llu, catch-ups %llu\n",
+                        "scheduled %llu, rebased %llu, late %llu, catch-ups %llu, "
+                        "pulled in %llu | present to display %.1f ms mean, %.1f max, "
+                        "lead %.1f ms%s\n",
                 capText, P.refreshNs ? 1e9 / double(P.refreshNs) : 0.0,
                 !P.pacing ? "pacing off"
                 : pol.mode == PresentPacing::Mode::Whole ? "whole"
@@ -9142,7 +9216,17 @@ void Pace_Collect()
                 (unsigned long long)P.presented, P.hist[0] * k, P.hist[1] * k,
                 P.hist[2] * k, P.hist[3] * k, P.hist[4] * k, P.hist[5] * k,
                 (unsigned long long)P.sched.scheduled, (unsigned long long)P.sched.rebases,
-                (unsigned long long)P.lateTargets, (unsigned long long)P.catchups);
+                (unsigned long long)P.lateTargets, (unsigned long long)P.catchups,
+                (unsigned long long)P.lead.pulls,
+                shown ? double(R->pw.latencySumNs.load(std::memory_order_relaxed)) /
+                            double(shown) / 1e6
+                      : 0.0,
+                double(R->pw.latencyMaxNs.load(std::memory_order_relaxed)) / 1e6,
+                double(P.lead.LeadNs(pol)) / 1e6, P.lowLatency ? "" : " (not used)");
+        R->pw.latencySumNs.store(0, std::memory_order_relaxed);
+        R->pw.latencyMaxNs.store(0, std::memory_order_relaxed);
+        R->pw.latencyCount.store(0, std::memory_order_relaxed);
+        P.lead.pulls = 0;
         P.sched.scheduled = P.sched.rebases = 0;
         P.lateTargets = 0;
         P.catchups = 0;
@@ -9214,12 +9298,16 @@ PaceRequest Pace_Target()
         P.loggedRefreshNs = P.refreshNs;
         P.sched.Reset();
         P.cadence.Reset();
+        P.lead = {};
     }
     if (pol.mode == PresentPacing::Mode::Off)
         return req;
+    if (P.lowLatency)
+        P.lead.NoteGpu(g_gpuNsOfFrame);
     if (!P.relative)
     {
-        req.absNs = P.sched.Next(pol, P.lastActualNs, PresentPacing::ClockNowNs(P.clock));
+        req.absNs = P.sched.Next(pol, P.lastActualNs, PresentPacing::ClockNowNs(P.clock),
+                                 P.lowLatency ? &P.lead : nullptr);
         return req;
     }
     // THE RELATIVE FORM'S ONE GUARD. Its targets are durations, so the cadence's average
@@ -9228,16 +9316,55 @@ PaceRequest Pace_Target()
     // a blocked acquire on cz-draw). present_wait says how many presents have not
     // reached the display: past two, this one goes as soon as possible (one short hold)
     // and the cadence continues. Counted as catch-ups in CZ_VK_PACE_STATS.
-    const uint32_t holds = P.cadence.Next(pol);
+    uint32_t holds = P.cadence.Next(pol);
     if (R->pw.on)
     {
-        const uint64_t sent = R->pw.nextId - 1;
-        const uint64_t done = R->pw.lastDoneId.load(std::memory_order_relaxed);
+        const uint64_t sent = R->pw.nextId - 1;   // this present's own id
+        const uint64_t done = R->pw.lastDoneId.load(std::memory_order_acquire);
+        // May already belong to a newer id: then the prediction reads late by one frame
+        // for one present, and Pull asks for a whole window of agreement.
+        const uint64_t doneNs = R->pw.lastDoneNs.load(std::memory_order_relaxed);
+        auto& mine = P.holds[sent % 16];
+        mine = { sent, 1, false };
         if (done && sent > done + 2)
         {
             ++P.catchups;
             return req;
         }
+        if (P.lowLatency && done && doneNs)
+        {
+            // Was the newest shown present late? Only one whose predecessor was checked
+            // too, and that had the slack to be on time: a frame the CPU sent late says
+            // nothing about the margin.
+            const auto& d = P.holds[done % 16];
+            if (done != P.judgedId)
+            {
+                if (done == P.judgedId + 1 && d.id == done && d.expected)
+                    P.lead.NoteShown(doneNs > P.judgedNs + d.holds * P.refreshNs +
+                                                  P.refreshNs / 2,
+                                     pol);
+                P.judgedId = done;
+                P.judgedNs = doneNs;
+            }
+            // When this one will show: the newest display time plus every hold since.
+            uint64_t showNs = doneNs + holds * P.refreshNs;
+            for (uint64_t id = done + 1; id < sent; ++id)
+                showNs += (P.holds[id % 16].id == id ? P.holds[id % 16].holds : 1) *
+                          P.refreshNs;
+            const int64_t slack = int64_t(showNs) -
+                                  int64_t(SteadyNs(std::chrono::steady_clock::now())) -
+                                  int64_t(P.lead.LeadNs(pol));
+            mine.expected = slack >= 0;
+            if (slack < 0 && P.lead.sincePull != UINT32_MAX)
+                P.lead.NotePush();
+            if (P.lead.Pull(slack, pol) && holds >= 2)
+            {
+                --holds;
+                P.lead.sincePull = 0;
+                ++P.lead.pulls;
+            }
+        }
+        mine.holds = holds;
     }
     req.relNs = uint64_t(holds) * P.refreshNs - P.refreshNs / 2;
     ++P.sched.scheduled;
@@ -9892,6 +10019,14 @@ bool CreateDevice()
     // control (the timing requests still go out, with no target, so CZ_VK_PACE_STATS=1
     // reads the same feedback in both arms).
     R->pace.stats = EnvOn("CZ_VK_PACE_STATS");
+    if (const char* t = Env("CZ_VK_PACE_TRACE"))
+        if ((R->pace.trace = fopen(t, "w")))
+            setvbuf(R->pace.trace, nullptr, _IOLBF, 1 << 12),   // whole lines survive a quit
+                fprintf(R->pace.trace, "id before_ns after_ns target_ns desired_ns actual_ns "
+                                   "seen_ns wait_id wait_done_ns gpu_ns refresh_ns\n");
+    // =0 is the control for the short lead (present_pacing.h, LOW LATENCY).
+    if (const char* l = Env("CZ_VK_PACE_LOW_LATENCY"))
+        R->pace.lowLatency = atoi(l) != 0;
     {
         const char* e = Env("CZ_VK_PRESENT_PACING");
         R->pace.pacing = !(e && atoi(e) == 0);
@@ -17589,7 +17724,7 @@ void PresentWait_Thread()
     {
         std::unique_lock<std::mutex> lk(P.m);
         P.cv.wait(lk, [&] { return !P.queue.empty(); });
-        const auto [swapchain, id] = P.queue.front();
+        const auto [swapchain, id, postNs] = P.queue.front();
         P.queue.pop_front();
         P.busy = true;
         lk.unlock();
@@ -17602,7 +17737,15 @@ void PresentWait_Thread()
         if (rc == VK_SUCCESS)
         {
             ++P.completed;
-            P.lastDoneId.store(id, std::memory_order_relaxed);
+            const uint64_t nowNs = SteadyNs(now);
+            P.doneNs[id % 64].store(PresentPacing::ClockNowNs(R->pace.clock));
+            P.lastDoneNs.store(nowNs, std::memory_order_relaxed);
+            P.lastDoneId.store(id, std::memory_order_release);
+            const uint64_t waited = nowNs > postNs ? nowNs - postNs : 0;
+            P.latencySumNs.fetch_add(waited, std::memory_order_relaxed);
+            P.latencyCount.fetch_add(1, std::memory_order_relaxed);
+            if (waited > P.latencyMaxNs.load(std::memory_order_relaxed))
+                P.latencyMaxNs.store(waited, std::memory_order_relaxed);
             if (haveLast)
             {
                 const double ms =
@@ -17640,7 +17783,7 @@ void PresentWait_Post(VkSwapchainKHR swapchain, uint64_t id)
             P.queue.pop_front();
             ++P.dropped;
         }
-        P.queue.emplace_back(swapchain, id);
+        P.queue.push_back({ swapchain, id, SteadyNs(std::chrono::steady_clock::now()) });
     }
     P.cv.notify_all();
 }
@@ -17784,8 +17927,13 @@ bool CreateSwapchain(uint32_t wantW, uint32_t wantH)
     // differently-spelled FIFO; ask for one more than the minimum and let the driver clamp.
     uint32_t images = std::max(caps.minImageCount + 1,
                                mode == VK_PRESENT_MODE_MAILBOX_KHR ? 3u : 2u);
+    // CZ_VK_SWAP_IMAGES=N: measurement arm, how many images can queue for the display.
+    if (const char* n = Env("CZ_VK_SWAP_IMAGES"))
+        images = std::max(caps.minImageCount, uint32_t(atoi(n)));
     if (caps.maxImageCount && images > caps.maxImageCount)
         images = caps.maxImageCount;
+    fprintf(stderr, "[vk] swapchain images: asked %u (surface min %u, max %u)\n", images,
+            caps.minImageCount, caps.maxImageCount);
 
     VkSwapchainKHR old = R->swap.swapchain;
     VkSwapchainCreateInfoKHR sci{ VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR };
@@ -18772,7 +18920,12 @@ void PresentSwapchain()
         pid.pNext = pi.pNext;
         pi.pNext = &pid;
     }
+    const uint64_t beforeNs = PresentPacing::ClockNowNs(R->pace.clock);
     const VkResult rc = vkQueuePresentKHR(R->queue, &pi);
+    if (R->pace.trace)
+        R->pace.sent[pt.presentID % 64] = { pt.presentID, presentId, beforeNs,
+                                            PresentPacing::ClockNowNs(R->pace.clock),
+                                            targetNs };
     if (R->pw.on && (rc == VK_SUCCESS || rc == VK_SUBOPTIMAL_KHR))
         PresentWait_Post(R->swap.swapchain, presentId);
     // The present-CALL interval, the graph's fallback when there is no present_wait.
@@ -33532,7 +33685,8 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
                                    "texPhUs readbackUs recStateUs recVertUs recIdxUs "
                                    "drawOtherUs oKeyUs oPipeUs oFetchUs oShaderUs "
                                    "oBeginUs oTailUs cVsUs cPsUs cShrUs cVsCpUs "
-                                   "cVsPaUs\n");
+                                   "cVsPaUs nowNs mainCpuUs guestDrawCpuUs fileReads "
+                                   "fileKB fileUs\n");
                     // THE PHASE COLUMNS ARE ONLY MEANINGFUL WITH CZ_VK_PROFILE SET —
                     // ProfScope records nothing without it and they will all read 0.
                     // Normally that would disqualify them (a probe costing the same order
@@ -33609,7 +33763,7 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
                     // arithmetic be checkable.
                     fprintf(trace,
                             " %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu "
-                            "%llu %llu %llu %llu %llu %llu %llu %llu %llu\n",
+                            "%llu %llu %llu %llu %llu %llu %llu %llu %llu",
                             d(g_prof.record, prevPhase.record),
                             d(g_prof.streams, prevPhase.streams),
                             d(g_prof.streamGuard, prevPhase.streamGuard),
@@ -33631,6 +33785,30 @@ void DoSwapImpl(uint8_t* base, uint32_t frontBuffer, uint32_t width, uint32_t he
                             d(g_prof.constShared, prevPhase.constShared),
                             d(g_prof.constVsCopy, prevPhase.constVsCopy),
                             d(g_prof.constVsPatch, prevPhase.constVsPatch));
+                    // THE GUEST'S SIDE of a long frame: `residualUs` says only that the title
+                    // had not submitted. Busy (its thread's CPU), reading the disc, or neither
+                    // (waiting). nowNs is the clock CZ_VK_PACE_TRACE uses, to join the two.
+                    static double prevMain = 0, prevDraw = 0;
+                    static uint64_t prevReads = 0, prevBytes = 0, prevReadNs = 0;
+                    auto cpu = [](const char* name, double& prev) {
+                        const double v = GuestThread::CpuSecondsOf(name);
+                        const double us = v >= prev ? (v - prev) * 1e6 : 0;
+                        prev = v;
+                        return us;
+                    };
+                    const uint64_t reads = g_fileReads.load(std::memory_order_relaxed);
+                    const uint64_t bytes = g_fileReadBytes.load(std::memory_order_relaxed);
+                    const uint64_t readNs = g_fileReadNs.load(std::memory_order_relaxed);
+                    const double mainUs = cpu("Main Thread", prevMain);
+                    const double drawUs = cpu("Draw Thread", prevDraw);
+                    fprintf(trace, " %llu %.0f %.0f %llu %llu %llu\n",
+                            (unsigned long long)nowNs, mainUs, drawUs,
+                            (unsigned long long)(reads - prevReads),
+                            (unsigned long long)((bytes - prevBytes) / 1024),
+                            (unsigned long long)((readNs - prevReadNs) / 1000));
+                    prevReads = reads;
+                    prevBytes = bytes;
+                    prevReadNs = readNs;
                 }
                 prevTexForTrace = g_texRealUploads;
                 prevTexBytesForTrace = g_texUploadBytes;

@@ -22,6 +22,7 @@
 
 #include "present_pacing.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -336,6 +337,236 @@ void RelativeCases()
         Check(sum == 500, "HoldCadence: 400 frames of 60 on 75 Hz hold 500 refreshes");
     }
 }
+
+// THE DELAY THE PACING ADDS (2026-12-25), the cost the cadence cases above cannot see: a
+// schedule two frames ahead of the display is perfectly even and feels slow. Each arm is
+// compared with unscheduled FIFO on the same submits, with a 1.5-frame CPU hitch every
+// 1,500 frames (what used to leave a queue behind) and the cap's timer `ppm` off the
+// display's clock. `low` is the LeadControl, false the control (the old limits).
+struct Delay
+{
+    double addedMs = 0;       // mean display time later than FIFO's
+    double uneven = 0;        // share of holds that are not the cadence's (whole ratios)
+    double fifoUneven = 0;
+};
+
+Delay SimulateDelay(double fps, double hz, bool relative, bool low, double ppm,
+                    double jitterMs, double gpuMs)
+{
+    const uint64_t P = uint64_t(std::llround(1e9 / fps));
+    const uint64_t R = uint64_t(std::llround(1e9 / hz));
+    const Policy pol = Classify(P, R, true);
+    const int N = 9000, seeds = 8;
+    double added = 0;
+    uint64_t n = 0, odd = 0, fifoOdd = 0;
+    for (int seed = 0; seed < seeds; ++seed)
+    {
+        std::mt19937_64 rng(seed + 1);
+        std::normal_distribution<double> jit(0, jitterMs * 1e6);
+        Scheduler s;
+        HoldCadence c;
+        LeadControl lead;
+        std::vector<uint64_t> shown, fifo;
+        std::vector<uint32_t> asked;
+        std::vector<uint64_t> targets;
+        size_t judged = 0;
+        const double base = 1e9 + double(R) * seed / seeds;
+        auto grid = [&](uint64_t t) { return (t + R - 1) / R * R; };
+        for (int i = 0; i < N; ++i)
+        {
+            double at = base + i * double(P) * (1 + ppm * 1e-6) + jit(rng);
+            if (i % 1500 == 700)
+                at += 1.5 * double(P);
+            const uint64_t now = uint64_t(at);
+            // Ready some 4.6 ms after its GPU time alone says, as measured on an M4 Pro
+            // (encode, upscale, hand-off). The scheduler is told only the GPU time.
+            const uint64_t ready = now + uint64_t((gpuMs + 4.6) * 1e6);
+            fifo.push_back(std::max(grid(ready), fifo.empty() ? 0 : fifo.back() + R));
+            // What the display has shown by now, which is all the renderer can know.
+            size_t done = shown.size();
+            while (done && shown[done - 1] > now)
+                --done;
+            lead.NoteGpu(uint64_t(gpuMs * 1e6));
+            uint64_t earliest = ready, target = 0;
+            uint32_t holds = 0;
+            if (!relative)
+            {
+                for (; judged < done; ++judged)
+                    if (targets[judged])
+                        lead.NoteShown(LateOnDisplay(shown[judged], targets[judged], pol), pol);
+                target = s.Next(pol, done ? shown[done - 1] : 0, now, low ? &lead : nullptr);
+                earliest = std::max(earliest, target);
+            }
+            else
+            {
+                holds = c.Next(pol);
+                const size_t waiting = shown.size() - done;
+                if (waiting >= 2)
+                    holds = 0;                      // the renderer's catch-up
+                else if (low && done)
+                {
+                    uint64_t show = shown[done - 1] + holds * R;
+                    for (size_t j = done; j < shown.size(); ++j)
+                        show += (asked[j] ? asked[j] : 1) * R;
+                    const int64_t slack = int64_t(show - now) - int64_t(lead.LeadNs(pol));
+                    if (slack < 0 && lead.sincePull != UINT32_MAX)
+                        lead.NotePush();
+                    if (lead.Pull(slack, pol) && holds >= 2)
+                    {
+                        --holds;
+                        lead.sincePull = 0;
+                    }
+                }
+                if (holds && !shown.empty())
+                    earliest = std::max(earliest, shown.back() + holds * R - R / 2);
+            }
+            // The target is ON a refresh: accept it a hair early, as the engine does.
+            uint64_t t = grid(earliest - std::min<uint64_t>(earliest, 1000));
+            if (!shown.empty())
+                t = std::max(t, shown.back() + R);
+            shown.push_back(t);
+            asked.push_back(holds);
+            targets.push_back(target);
+        }
+        for (int i = 100; i < N; ++i)
+        {
+            added += (double(shown[i]) - double(fifo[i])) / 1e6;
+            odd += (shown[i] - shown[i - 1] + R / 2) / R != pol.k;
+            fifoOdd += (fifo[i] - fifo[i - 1] + R / 2) / R != pol.k;
+            ++n;
+        }
+    }
+    return { added / double(n), double(odd) / double(n), double(fifoOdd) / double(n) };
+}
+
+// A PANEL THAT CAN SHOW A FRAME ON HALF A REFRESH (a 120 Hz ProMotion Mac after VSync was
+// switched off and on, 2026-12-25): it shows each frame half a refresh after its target, so
+// the measured grid moves with the targets. A schedule re-aligned to the last display time
+// every frame then chases itself: 3.5, 4 and 5 refreshes a frame from perfectly even submits.
+void HalfStepCases()
+{
+    std::printf("30 fps on a 120 Hz panel with half-refresh steps\n");
+    const uint64_t P = 33'333'333, R = 8'333'333, H = R / 2;
+    const Policy pol = Classify(P, R, true);
+    std::mt19937_64 rng(5);
+    std::normal_distribution<double> jit(0, 0.3e6);
+    Scheduler s;
+    LeadControl lead;
+    std::vector<uint64_t> shown, targets;
+    size_t judged = 0, uneven = 0;
+    uint64_t latesAtStart = 0;   // the unsettled start is allowed to be late
+    const int N = 3000;
+    for (int i = 0; i < N; ++i)
+    {
+        const uint64_t now = uint64_t(1e9 + i * double(P) + jit(rng));
+        size_t done = shown.size();
+        while (done && shown[done - 1] > now)
+            --done;
+        for (; judged < done; ++judged)
+            if (targets[judged])
+                lead.NoteShown(LateOnDisplay(shown[judged], targets[judged], pol), pol);
+        lead.NoteGpu(14'000'000);
+        const uint64_t target = s.Next(pol, done ? shown[done - 1] : 0, now, &lead);
+        const uint64_t at = std::max(target ? target + H : 0, now + 18'600'000);
+        uint64_t t = (at + H / 2) / H * H;              // the nearest half step
+        if (i < 60 && i % 3 == 0)
+            t += H;                                     // the unsettled start
+        if (!shown.empty())
+            t = std::max(t, shown.back() + R);
+        if (i == 300)
+            latesAtStart = lead.lates;
+        if (i > 300)
+            uneven += (t - shown.back() + H / 2) / H != 8;
+        shown.push_back(t);
+        targets.push_back(target);
+    }
+    std::printf("  uneven %zu of %d, rebases %llu, late after the start %llu\n", uneven, N - 301,
+                (unsigned long long)s.rebases,
+                (unsigned long long)(lead.lates - latesAtStart));
+    Check(uneven < size_t(N / 100), "99% of frames held 4 refreshes");
+    Check(lead.lates == latesAtStart, "a constant half refresh is not a late frame");
+}
+
+// A TARGET EXACTLY ON A REFRESH IS A COIN FLIP. The engine shows a frame at the first refresh
+// at or after its target, and the refresh wobbles by microseconds: half the time it falls just
+// before the target and the frame waits for the next one (seen in play, 2026-12-25: 3 and 5
+// refreshes from frames that were ready 15 ms early).
+void EdgeCases()
+{
+    std::printf("30 fps on 120 Hz, the refresh wobbling by 20 us\n");
+    const uint64_t P = 33'333'333, R = 8'333'333;
+    const Policy pol = Classify(P, R, true);
+    std::mt19937_64 rng(9);
+    std::normal_distribution<double> jit(0, 0.1e6), wobble(0, 20e3);
+    Scheduler s;
+    LeadControl lead;
+    std::vector<uint64_t> shown;
+    size_t uneven = 0;
+    const int N = 3000;
+    for (int i = 0; i < N; ++i)
+    {
+        const uint64_t now = uint64_t(1e9 + i * double(P) + jit(rng));
+        size_t done = shown.size();
+        while (done && shown[done - 1] > now)
+            --done;
+        lead.NoteGpu(8'000'000);
+        const uint64_t target = s.Next(pol, done ? shown[done - 1] : 0, now, &lead);
+        const uint64_t at = std::max(target, now + 12'600'000);
+        uint64_t n = at / R;
+        uint64_t t = 0;
+        while ((t = uint64_t(double(n * R) + wobble(rng))) < at)
+            ++n;
+        if (i > 300)
+            uneven += (t - shown.back() + R / 2) / R != 4;
+        shown.push_back(t);
+    }
+    std::printf("  uneven %zu of %d\n", uneven, N - 301);
+    Check(uneven < size_t(N / 100), "99% of frames held 4 refreshes");
+}
+
+void LeadCases()
+{
+    std::printf("LeadControl's margin\n");
+    const Policy pol = Classify(33'333'333, 8'333'333, true);
+    LeadControl one;
+    for (int i = 0; i < 3000; ++i)
+        one.NoteShown(i >= 1000 && i < 1004, pol);
+    Check(one.extraNs == 0, "one hitch (4 late frames in a row) adds no margin");
+    LeadControl all;
+    for (int i = 0; i < 3000; ++i)
+        all.NoteShown(i >= 20, pol);
+    Check(all.extraNs == 0, "a compositor that shows every frame late adds none either");
+    LeadControl often;
+    for (int i = 0; i < 1000; ++i)
+        often.NoteShown(i % 50 == 0, pol);
+    Check(often.extraNs >= 8'333'333, "a frame late every 50 raises it");
+}
+
+void DelayCases()
+{
+    std::printf("Delay added over FIFO (8 ms GPU + 4.6 ms overhead, 1 ms jitter, a hitch every 1,500 frames)\n");
+    for (double hz : { 60.0, 120.0 })
+        for (bool relative : { false, true })
+        {
+            Delay sum[2];
+            for (double ppm : { -300.0, 0.0, 300.0 })
+                for (int low = 0; low < 2; ++low)
+                {
+                    const Delay d = SimulateDelay(30, hz, relative, low, ppm, 1.0, 8.0);
+                    std::printf("  30 on %3.0f %s %s drift %+4.0f ppm: +%5.1f ms, uneven "
+                                "%.2f%% (FIFO %.2f%%)\n",
+                                hz, relative ? "relative" : "absolute",
+                                low ? "low latency" : "control    ", ppm, d.addedMs,
+                                d.uneven * 100, d.fifoUneven * 100);
+                    sum[low].addedMs += d.addedMs / 3;
+                    sum[low].uneven = std::max(sum[low].uneven, d.uneven);
+                    sum[low].fifoUneven += d.fifoUneven / 3;
+                }
+            Check(sum[1].addedMs < sum[0].addedMs / 2,
+                  "low latency adds less than half the control's delay");
+            Check(sum[1].uneven < 0.01, "and still holds 99% of frames evenly");
+        }
+}
 } // namespace
 
 int main()
@@ -343,6 +574,10 @@ int main()
     ClassifyCases();
     CadenceCases();
     RelativeCases();
+    LeadCases();
+    HalfStepCases();
+    EdgeCases();
+    DelayCases();
     std::printf(g_failures ? "\n%d FAILED\n" : "\nall predictions held\n", g_failures);
     return g_failures ? 1 : 0;
 }
