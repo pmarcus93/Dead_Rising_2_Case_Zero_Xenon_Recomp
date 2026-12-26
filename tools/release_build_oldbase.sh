@@ -118,8 +118,12 @@ RUN=("${CZ_RUN[@]}" --rm -i
      -e CZ_PKG_README="${CZ_PKG_README:-}"
      -e CZ_PKG_OUT="${CZ_PKG_OUT:-}"
      -e CZ_PKG_EXTRA_DEFAULTS="${CZ_PKG_EXTRA_DEFAULTS:-}"
-     -e CZ_OLDBASE_INSIDE=1
-     -w "$ROOT" "$IMAGE")
+     -e CZ_OLDBASE_INSIDE=1)
+# In a git worktree the history is outside $ROOT, and without it `git describe` fails in
+# the container and the game's log names no commit. Read-only; a normal checkout adds nothing.
+GITDIR=$(cd "$ROOT" && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .)" && pwd)
+case $GITDIR/ in "$ROOT"/*) ;; *) RUN+=(-v "$GITDIR:$GITDIR:ro,z") ;; esac
+RUN+=(-w "$ROOT" "$IMAGE")
 
 if [ "${1:-}" = "--shell" ]; then
     exec "${RUN[@]/-i/-it}" bash
