@@ -2,6 +2,7 @@
 #include "../cpu/fence_wait.h"
 #include "../cpu/ab_arm.h"
 
+#include "guard_fold.h"
 #include "pm4.h"
 #include "pump_split.h"   // part 117: the draw context under the two-core pump
 #include "present_pacing.h"
@@ -1539,10 +1540,30 @@ inline bool GuardFoldNta()
     return nta;
 }
 
+#if defined(CZ_GUARD_FOLD_AES)
+// CZ_VK_NO_GUARD_AES=1 is the same-binary control arm: the portable fold below.
+inline bool GuardFoldAesOn()
+{
+    static const bool on = [] {
+        const char* e = getenv("CZ_VK_NO_GUARD_AES");
+        const bool off = (e && *e && *e != '0') || GuardFoldSerial() || GuardFoldNta();
+        fprintf(stderr, "[vk] content guard hash: %s\n",
+                off ? "portable" : "AES instructions (CZ_VK_NO_GUARD_AES=1 is the control)");
+        return !off;
+    }();
+    return on;
+}
+#endif
+
 inline uint64_t GuardFold(uint64_t h, const uint8_t* p, size_t n)
 {
     constexpr uint64_t P = 1099511628211ull;
     size_t i = 0;
+#if defined(CZ_GUARD_FOLD_AES)
+    if (n >= kGuardAesMin && GuardFoldAesOn())
+        h = GuardFoldAes(h, p, n, i);   // the tail, under 128 bytes, is folded at the end
+    else
+#endif
     if (!GuardFoldSerial())
     {
         uint64_t h0 = h, h1 = h ^ 0x9E3779B97F4A7C15ull, h2 = h ^ 0xC2B2AE3D27D4EB4Full,
