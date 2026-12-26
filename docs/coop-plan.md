@@ -322,7 +322,9 @@ then *"push this to master and we'll do the release build"*.
 No online functionality is planned in this project, so the row described next is gone:
 `path_fe.txt` has no TitleScreen -> JoinGame edge, as shipped. Generator 9 then took off
 `LEADERBOARDS`, which is the title's own row and needs the same online service, and
-`ACHIEVEMENTS`, which asks for the console's own screen (`tools/patch_title_menu.py`). The co-op and leaderboard code, and the other co-op data
+`ACHIEVEMENTS`, which asks for the console's own screen (`tools/patch_title_menu.py`). Generator 10 took the
+same two rows off the pause menu (`tools/patch_pause_menu.py`, `igpause_master.txt` in
+`ingame.big`). The co-op and leaderboard code, and the other co-op data
 edits, are untouched. If a later generator stops writing one of the overlay's files, it has
 to DELETE the old one: the VFS serves whatever is in `assets/game_patched`.
 
