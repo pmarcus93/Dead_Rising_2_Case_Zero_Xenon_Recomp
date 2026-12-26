@@ -128,9 +128,9 @@ and `dist-steamdeck/`. Nothing is uploaded.
 **On a Mac:**
 
 - Docker Desktop must run x86-64 containers through Rosetta (its settings, under General).
-- Docker's virtual machine has all the cores but little memory, and a build with one compiler
-  per core runs out. `tools/release/container.sh` allows one core for each 1.25 GB: six for the
-  default 8 GB. `CZ_CONTAINER_CPUS=N` overrides it.
+- The containers use three cores, because a build at full load makes the Mac hot, or fewer when
+  Docker has less than 1.25 GB of memory for each. `CZ_CONTAINER_CPUS=N` overrides it: six
+  cores worked with 8 GB, and more may run out.
 - Docker there cannot start an AppImage. The format puts three marker bytes at offset 8, and
   the rule that hands x86-64 programs to Rosetta expects zeros. When the engine refuses those
   bytes on a program known to work, the checks use a copy with only those bytes zeroed, and

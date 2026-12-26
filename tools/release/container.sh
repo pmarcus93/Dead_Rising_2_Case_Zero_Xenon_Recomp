@@ -8,15 +8,15 @@
 # has to be told three things podman on that machine never needed:
 #   the platform   without it an image is pulled or built for arm64, and the result is an
 #                  arm64 "release"
-#   the cores      Docker's virtual machine has all of the Mac's cores and a fraction of its
-#                  memory, and a build with one compiler per core is killed for memory.
-#                  `nproc` in the container follows the limit, so every build step obeys it.
+#   the cores      three, because a build on more makes the Mac hot, or fewer if Docker's
+#                  memory is small: a build with one compiler per core runs out of it.
+#                  `nproc` in the container follows the limit, and every -j is `nproc`.
 #   the names      `podman image exists` has no Docker spelling
 # With podman nothing is added: the commands are the ones the scripts always ran.
 #
 #   CZ_CONTAINER=podman|docker   choose the engine (default: podman if installed, else docker)
-#   CZ_CONTAINER_CPUS=N          cores a Docker container may use (default: one for each
-#                                1.25 GB of Docker's memory, measured on this build)
+#   CZ_CONTAINER_CPUS=N          cores a Docker container may use (default: 3, or one for
+#                                each 1.25 GB of Docker's memory if that is fewer)
 #
 # Written for bash 3.2, which is what macOS has.
 
@@ -51,7 +51,9 @@ cz_container_init() {
     mem=${info##* }
     case $ncpu$mem in ''|*[!0-9]*) ncpu=0 ;; esac
     [ "$ncpu" -gt 0 ] || cz_die "docker is installed but its daemon does not answer: start Docker Desktop"
-    cpus=${CZ_CONTAINER_CPUS:-$((mem / 1342177280))}
+    cpus=$((mem / 1342177280))
+    [ "$cpus" -le 3 ] || cpus=3
+    cpus=${CZ_CONTAINER_CPUS:-$cpus}
     case $cpus in *[!0-9]*) cz_die "CZ_CONTAINER_CPUS is '$cpus'; it must be a number" ;; esac
     [ "$cpus" -ge 1 ] || cpus=1
     [ "$cpus" -le "$ncpu" ] || cpus=$ncpu
