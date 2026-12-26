@@ -405,6 +405,7 @@ add_executable(cz_runtime
     cpu/thread_counters.cpp          # CZ_THREAD_COUNTERS: instructions, clock and core type per thread
     cpu/fence_wait.cpp               # part 107: the Draw Thread fence wait, parked on a futex
     cpu/trial_flag.cpp               # co-op part 6: enable_trial_experience follows the licence
+    cpu/storage_device_button.cpp    # the console's storage device prompts stay hidden
     cpu/prop_attach_guard.cpp        # co-op part 6: a destroyed prop leaves its attachment slot
     cpu/leaderboard_flush.cpp        # player issue #4: the PP board flush timer, 360 s -> 2 s, plus its trace
     cpu/havok_threads.cpp            # part 118: the Havok worker count (CZ_HAVOK_WORKERS)
