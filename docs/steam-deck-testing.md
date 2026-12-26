@@ -1,7 +1,8 @@
 # Testing on the Steam Deck — what to try, and what to send back
 
-> **v1.2.0 has no Linux or Steam Deck download.** Nothing since v1.1.3 has been built or run on
-> either. This page is ready for when there is one to test, and applies to v1.1.3 until then.
+> **Linux and Steam Deck downloads are back since v1.3.0** (v1.2.0 had none). They pass the
+> automated gates, which have no graphics card, and no play session on a Deck is recorded yet.
+> This page is what to try.
 
 Nobody on this project owns a Steam Deck. v1.0.1 did not run there on either build, and
 all we know for certain is why the Linux one did not (its glibc floor was 2.43; SteamOS
