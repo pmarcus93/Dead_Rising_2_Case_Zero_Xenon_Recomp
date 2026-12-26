@@ -620,6 +620,11 @@ CZ_PM4_CONST_WATCH_FRAME=N  hold that report until frame N, because the era that
                    matters is never the boot (gotcha 139)
 CZ_PM4_CONST_WATCH_ZEROS=1  restrict it to zero writes — what this instrument did
                    when it only had one job ("who zeroes this register mid-frame")
+CZ_STORAGE_DEVICE_BUTTON=1  show the title's "select storage device" prompts again (file
+                   selection, and Help & Options from the main and the pause menu, all on Y). Hidden by default: there is one place
+                   for saves, so Y only checked the saves again and looked broken. The log
+                   says `[storage] ... is hidden` the first time each screen opens
+                   (cpu/storage_device_button.cpp)
 CZ_SAVE_DIR=path   where saves live (default: a SIBLING of the package directory,
                    assets/save/ — never inside assets/game/, which is extractor
                    output). An EMPTY save root is part of the A1 gate's configuration

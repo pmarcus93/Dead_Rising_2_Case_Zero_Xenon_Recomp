@@ -62,6 +62,7 @@
 #include "../gpu/vd.h"
 #include "../gpu/vk_renderer.h"
 #include "pc_options.h"
+#include "storage_device_button.h"
 #include "ppc_recomp_shared.h"
 #include "caller_lr.h"
 
@@ -853,8 +854,9 @@ void PcOptions_Pump(PPCContext& ctx, uint8_t* base, uint32_t buttons)
 
 
 // The options hub's enter — the function whose body hides the OptionsPC row
-// (0x824D6708). Hooked READ-ONLY to learn the widget-root class vtable from a
+// (0x824D6708). Hooked to learn the widget-root class vtable from a
 // known-good instance: r3 is the hub's state object, *(r3+4) its widget root.
+// It also hides the storage device prompt once the title has set the screen up.
 PPC_FUNC(sub_824D6600)
 {
     if (!Disabled())
@@ -867,5 +869,7 @@ PPC_FUNC(sub_824D6600)
                 g_rootVtbl.store(vt, std::memory_order_release);
         }
     }
+    const uint32_t screen = ctx.r3.u32;
     __imp__sub_824D6600(ctx, base);
+    StorageDeviceButton_HideInOptions(ctx, base, screen);
 }
