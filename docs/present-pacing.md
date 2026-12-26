@@ -365,8 +365,15 @@ What was left were pairs of a frame 4 or 8 ms late and the next catching up, fro
 ready in time: the target was exactly ON a refresh, and one that came microseconds early was
 missed (`EdgeCases`: 1,249 of 2,699 uneven, 0 when aimed R/8 earlier). In play, uneven frames
 among those the game submitted on time, per build, one session each and not the same scenes:
-14.6%, then 2.4%, then 1.9% (rows without a real display time dropped). The gaps over 50 ms that remain are nearly all frames the title
-itself submitted late.
+14.6%, then 2.4%, then 1.9% (rows without a real display time dropped). The gaps over 50 ms that remain
+were first blamed on the title submitting late. That was wrong: joined with `CZ_VK_FRAME_TRACE`
+(one session, 172 s), all 18 long gaps in menus and loading were swaps with nothing drawn since the
+last one, which the renderer does not present ("swap: nothing recorded"); the title still swapped
+every 33 ms. Why it draws nothing there, and whether the console does the same, is not
+established. In the 3D scenes one long gap was a late submit and 11 were frames ready in time but
+shown one or two refreshes late, cause unknown. The small steps left in the crowd are half a
+refresh late, from frames ready less than about 3 ms before their target. Accepted: `LateOnDisplay`
+does not count them, and a longer lead would cost up to a refresh of delay.
 
 **RETRACTED: "the swapchain fills and frames are shown 100 ms late".** An earlier version of this
 section said so, from delays of exactly images x frame time (100 ms with three images at 30 fps, 67
