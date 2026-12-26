@@ -12,13 +12,14 @@ sends that part to GitHub. This part is the internal record, filled in as each f
 
 ---
 
-**Case Zero Recomp Forward** v1.4.0 brings less input delay at low frame caps, more ways to show the performance panel and tidier menus.
+**Case Zero Recomp Forward** v1.4.0 brings less input delay at low frame caps, more ways to show the performance panel, tidier menus and a sound fix for PlayStation controllers on Windows.
 
 ## What is new since v1.3.0
 
 - **Less input delay:** when the frame cap is below your screen's refresh rate, a finished frame no longer waits longer than it needs to. It matters most at 30 fps: on a Mac, at the title screen in fullscreen, that wait went from 44 to 21 ms.
 - **The performance panel your way:** put it in any corner, show the readings under the graph or beside it, and let the game show through its background. The new rows are in the Game tab.
 - **Tidier menus:** Leaderboards and Achievements are gone from the pause menu, and so are the prompts to change the storage device. None of them did anything useful here.
+- **Sound with a DualSense on Windows:** connecting a DualSense or DualShock 4 with a USB cable no longer silences the game. It keeps playing through your computer's own output.
 
 See the [changelog](https://github.com/pmarcus93/Dead_Rising_2_Case_Zero_Xenon_Recomp/blob/v1.4.0/CHANGELOG.md) for the full list.
 
