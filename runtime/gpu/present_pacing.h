@@ -36,6 +36,14 @@
 // two limits, so it does not flip straight back. A target is never earlier than one
 // refresh after the previous target: presents are shown in order, and an earlier target
 // would only ask for a refresh the previous frame already holds.
+//
+// LOW LATENCY (2026-12-25, LeadControl below; CZ_VK_PACE_LOW_LATENCY=0 is the control).
+// The limits above are shares of the FRAME, so the wait they add grows as the cap drops:
+// up to two frames ahead is 67 ms at 30 fps, for a frame the GPU finished in 8. The
+// relative form was worse: every frame is held k refreshes and frames arrive once per k,
+// so a queue formed by one hitch never drained. With a LeadControl the limits come from
+// what the frame NEEDS (its GPU time plus a margin learnt from late frames), and a frame
+// that keeps arriving more than a refresh early moves the whole chain one refresh earlier.
 
 #include <cstdint>
 
@@ -62,6 +70,39 @@ struct Policy
 // not a whole number of refreshes stands down, as the pre-2026-12-21 macOS code did.
 Policy Classify(uint64_t frameNs, uint64_t refreshNs, bool allowFractional);
 
+// How far ahead of the submit a frame must be scheduled, and when the schedule sits
+// needlessly far ahead. Shared by the absolute and the relative form.
+struct LeadControl
+{
+    uint64_t gpuPeakNs = 0;     // recent peak GPU time, decaying by 1/64 a frame
+    uint64_t extraNs = 0;       // learnt margin: up on a late frame, slowly down after
+    uint32_t onTime = 0;        // on-time frames since extraNs last moved
+    uint32_t lateRun = 0;       // consecutive late frames
+    uint32_t sinceLate = 300;   // frames since the last separate late one
+    bool lastLate = false;
+    int64_t minSlackNs = INT64_MAX;  // least slack seen in the current window
+    uint32_t seen = 0, window = 30;  // frames in the window, and its length
+    uint32_t sincePull = UINT32_MAX; // frames since the last pull
+    uint64_t pulls = 0, lates = 0;
+
+    void NoteGpu(uint64_t ns);
+    // One scheduled frame reached the display: was it over half a refresh late?
+    void NoteShown(bool late, const Policy& p);
+    // Submit to "safe to show": GPU time, a fixed allowance and the learnt margin.
+    uint64_t LeadNs(const Policy& p) const;
+    // slackNs = (when the frame would be shown) - now - LeadNs. True: every frame of a
+    // whole window had more than a refresh to spare, so show this one a refresh sooner.
+    // One shortened hold then removes a refresh of delay from every later frame.
+    bool Pull(int64_t slackNs, const Policy& p);
+    // The schedule had to move later. Soon after a pull it means the pull was wrong, so
+    // the next one must wait for a longer window.
+    void NotePush();
+    void ResetWindow() { minSlackNs = INT64_MAX; seen = 0; }
+};
+
+// Was a frame shown late against its absolute target?
+bool LateOnDisplay(uint64_t shownNs, uint64_t targetNs, const Policy& p);
+
 struct Scheduler
 {
     uint64_t lastTargetNs = 0;  // the last target handed out (0: none yet / rebuilt)
@@ -75,7 +116,9 @@ struct Scheduler
     }
     // The target for the frame being presented now, or 0 (OFF, or no anchor yet).
     // anchorNs: a measured display time on the refresh grid (any past present).
-    uint64_t Next(const Policy& p, uint64_t anchorNs, uint64_t nowNs);
+    // lead: the low-latency limits (null: the frame-share limits, the control).
+    uint64_t Next(const Policy& p, uint64_t anchorNs, uint64_t nowNs,
+                  LeadControl* lead = nullptr);
 };
 
 // THE RELATIVE FORM, for an engine that takes a target as "this long after the previous
@@ -95,6 +138,7 @@ struct HoldCadence
     // Refreshes the frame being presented now should stay on screen (0 when OFF).
     uint32_t Next(const Policy& p);
 };
+
 
 // THE CLOCKS a presentation engine may report on. A target time is only meaningful on
 // the engine's own clock, so the renderer names one (from the swapchain's time domains,
