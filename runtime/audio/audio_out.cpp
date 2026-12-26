@@ -9,6 +9,13 @@
 #ifdef CZ_HAVE_SDL
 #include <SDL.h>
 #endif
+#if defined(_WIN32) && defined(CZ_HAVE_SDL)
+#include <chrono>
+#include <string>
+#include <thread>
+
+#include "audio_route_win.h"
+#endif
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #if TARGET_OS_IPHONE
@@ -27,6 +34,7 @@ constexpr int kSamples = 256;
 
 #ifdef CZ_HAVE_SDL
 SDL_AudioDeviceID g_dev = 0;
+std::mutex g_devLock;   // g_dev is replaced while playing when the output changes (Windows)
 #endif
 bool g_inited = false;
 bool g_disabled = false;
@@ -39,6 +47,81 @@ inline float SwapF(uint32_t beBits)
     memcpy(&f, &le, sizeof f);
     return f;
 }
+
+#ifdef CZ_HAVE_SDL
+// `name` null is the system's default output, which SDL follows when it changes.
+SDL_AudioDeviceID OpenOutput(const char* name)
+{
+    SDL_AudioSpec want{}, have{};
+    want.freq = kHz;
+    want.format = AUDIO_F32SYS;
+    want.channels = 2;   // downmix 5.1 -> stereo: the widest host compatibility
+    want.samples = 2048; // ~43 ms device buffer, to absorb scheduling jitter
+    want.callback = nullptr; // queue-based, so the guest's pump stays in charge
+    const SDL_AudioDeviceID dev = SDL_OpenAudioDevice(name, 0, &want, &have, 0);
+    if (!dev)
+    {
+        fprintf(stderr, "[audio] SDL_OpenAudioDevice(%s) failed: %s\n",
+                name ? name : "default", SDL_GetError());
+        return 0;
+    }
+    SDL_PauseAudioDevice(dev, 0);
+    fprintf(stderr,
+            "[audio] output open: %d Hz stereo (device freq=%d ch=%d samples=%d) "
+            "driver='%s' output='%s'\n",
+            kHz, have.freq, have.channels, have.samples,
+            SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "(null)",
+            name ? name : "default");
+    return dev;
+}
+
+#ifdef _WIN32
+// Opens what AudioRoute_Pick asked for. SDL opens the DEFAULT output for a name it does not
+// know, which here would be the pad again under another name in the log, so check first.
+SDL_AudioDeviceID OpenRoute(const std::string& name)
+{
+    if (name.empty())
+        return OpenOutput(nullptr);
+    for (int i = 0, n = SDL_GetNumAudioDevices(0); i < n; i++)
+    {
+        const char* known = SDL_GetAudioDeviceName(i, 0);
+        if (known && name == known)
+        {
+            fprintf(stderr, "[audio] the default output is a controller; using '%s' "
+                            "(CZ_PAD_SPEAKER=1 lets the controller have it)\n", name.c_str());
+            return OpenOutput(name.c_str());
+        }
+    }
+    fprintf(stderr, "[audio] the default output is a controller, and SDL does not list '%s'\n",
+            name.c_str());
+    return 0;
+}
+
+// A pad can come and go during play. One look a second, on a thread of its own because
+// opening a device can take longer than the guest's audio thread can wait.
+void WatchRoute(std::string current)
+{
+    for (;;)
+    {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        std::string want = AudioRoute_Pick();
+        if (want == current)
+            continue;
+        current = want;   // also after a failure: one attempt and one log line per change
+        const SDL_AudioDeviceID dev = OpenRoute(want);
+        if (!dev)
+            continue;     // the old output stays
+        SDL_AudioDeviceID old;
+        {
+            std::lock_guard<std::mutex> lock(g_devLock);
+            old = g_dev;
+            g_dev = dev;
+        }
+        SDL_CloseAudioDevice(old);
+    }
+}
+#endif
+#endif
 
 // CZ_NO_AUDIO_OUT=1 keeps the whole pipeline — pump, decode, mix — and opens no
 // device. It is the same-binary control arm for every claim of the form "you can
@@ -65,25 +148,22 @@ void EnsureDevice()
             fprintf(stderr, "[audio] SDL_InitSubSystem(AUDIO) failed: %s\n", SDL_GetError());
             return;
         }
-        SDL_AudioSpec want{}, have{};
-        want.freq = kHz;
-        want.format = AUDIO_F32SYS;
-        want.channels = 2;   // downmix 5.1 -> stereo: the widest host compatibility
-        want.samples = 2048; // ~43 ms device buffer, to absorb scheduling jitter
-        want.callback = nullptr; // queue-based, so the guest's pump stays in charge
-        g_dev = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+#ifdef _WIN32
+        const std::string route = AudioRoute_Pick();
+        g_dev = OpenRoute(route);
+        if (!g_dev && !route.empty())
+            g_dev = OpenOutput(nullptr);
+#else
+        g_dev = OpenOutput(nullptr);
+#endif
         if (!g_dev)
         {
             g_disabled = true;
-            fprintf(stderr, "[audio] SDL_OpenAudioDevice failed: %s\n", SDL_GetError());
             return;
         }
-        SDL_PauseAudioDevice(g_dev, 0);
-        fprintf(stderr,
-                "[audio] output open: %d Hz stereo (device freq=%d ch=%d samples=%d) "
-                "driver='%s'\n",
-                kHz, have.freq, have.channels, have.samples,
-                SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "(null)");
+#ifdef _WIN32
+        std::thread(WatchRoute, route).detach();
+#endif
 #if defined(__APPLE__) && TARGET_OS_IPHONE
         AudioRoute_Watch([] {
             return int(SDL_GetQueuedAudioSize(g_dev) / (2 * sizeof(float)));
@@ -109,6 +189,7 @@ int Audio_Out_QueuedFrames()
 {
 #ifdef CZ_HAVE_SDL
     EnsureDevice();
+    std::lock_guard<std::mutex> lock(g_devLock);
     if (g_disabled || !g_dev)
         return -1;
     return int(SDL_GetQueuedAudioSize(g_dev) / (2 * sizeof(float)));
@@ -123,6 +204,7 @@ void Audio_Out_SubmitFrame(const void* hostSamples)
     if (!hostSamples)
         return;
     EnsureDevice();
+    std::lock_guard<std::mutex> lock(g_devLock);
     if (g_disabled || !g_dev)
         return;
 

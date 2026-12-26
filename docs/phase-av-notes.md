@@ -524,3 +524,25 @@ off the cap. That is the honest bound, and it is the one the question needed.
 decoder** — see the `timeout` commit. The first attempt at this block ran arm `a` for ten
 minutes against a 420 s recipe, because a headless run with sound was ignoring `timeout`.
 Every number above is from the fixed binary.
+
+---
+
+# A controller that is also a sound card (Windows, 2026-12-26)
+
+A DualSense on a USB cable registers a render endpoint, and Windows can make it the default
+output the moment it is connected. SDL's `SDL_OpenAudioDevice(nullptr, ...)` follows the default,
+so the game's sound moved to the pad during play and the player heard nothing. The log could not
+show it: the output had opened normally, before the pad was connected.
+
+`audio/audio_route_win.cpp` looks at the default output once a second. While it is a PlayStation
+pad, the game opens another output by name: the default from before the pad, or else speakers and
+headphones ahead of a monitor's HDMI sound. Any other default is followed as before, and the
+Windows setting is never changed. `CZ_PAD_SPEAKER=1` is the control arm. The iPad has the same
+problem with a different cure (`ipad.md`), because an app cannot choose its output there.
+
+Two traps for another port:
+
+- **SDL2 opens the default output for a name it does not know**, without an error. Check the name
+  against `SDL_GetAudioDeviceName` first, or the "fixed" output is the pad again.
+- **An output opened by name does not follow the Windows default.** Return to `nullptr` as soon as
+  the default is no longer the pad, or the player's own changes are ignored.

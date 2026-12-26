@@ -18,6 +18,12 @@ For Windows, macOS, Linux and the Steam Deck.
   A finished frame no longer waits longer than it needs to. On the Mac at the title screen,
   fullscreen with a 30 fps cap, that wait went from 44 to 21 ms.
 
+### Sound
+
+- Windows: connecting a DualSense or DualShock 4 with a USB cable no longer silences the game.
+  Windows treats the controller as a speaker and can send all sound to it. The game now keeps
+  playing through your computer's own output, and your Windows sound settings are not changed.
+
 ### Performance panel
 
 - Three new rows in the settings menu's Game tab. **Panel position** puts the panel in any
