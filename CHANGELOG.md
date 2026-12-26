@@ -8,6 +8,14 @@ Frame times were measured on two machines: a Mac with an M4 Pro, and a Windows
 laptop (i5-13420H, RTX 4050). Each figure comes from the test of that one change, at the
 game's busiest street crowd. They do not add up, and your machine will differ.
 
+## [Unreleased]
+
+### Sound
+
+- Windows: connecting a DualSense or DualShock 4 with a USB cable no longer silences the game.
+  Windows treats the controller as a speaker and can send all sound to it. The game now keeps
+  playing through your computer's own output, and your Windows sound settings are not changed.
+
 ## [1.4.0] - 2026-12-26
 
 For Windows, macOS, Linux and the Steam Deck.

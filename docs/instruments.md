@@ -455,8 +455,10 @@ CZ_NO_AUDIO_OUT=1  keep the whole pipeline — pump, decode, mix — and open no
                    Separates "the guest produced audio" from "we played it", and it is
                    what a headless gate run wants: a machine with no sound card must not
                    be a different code path from a desktop with one
-CZ_PAD_SPEAKER=1   iPad only: let a PlayStation pad on a USB cable take the game's sound, as
-                   iPadOS wants to. The control arm for `audio/audio_route_ios.mm`
+CZ_PAD_SPEAKER=1   iPad and Windows: let a PlayStation pad on a USB cable take the game's sound,
+                   as the system wants to. The control arm for `audio/audio_route_ios.mm` and
+                   `audio/audio_route_win.cpp`, and on Windows the way to play through
+                   headphones plugged into the pad
 CZ_CINE_TIME=<file>  **the cinematic's own CLOCK, one line per frame the guest asks
                    for it.** sub_82475718 returns the time the scene is played at, and
                    sub_82478FC8 stores it straight into [cine+0x1698]; that function is a

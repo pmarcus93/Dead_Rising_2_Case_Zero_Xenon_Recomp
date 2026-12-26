@@ -735,7 +735,9 @@ if(WIN32)
     # synchronization — WaitOnAddress / WakeByAddressSingle (cpu/fence_wait.cpp, the
     #            Draw Thread's parked fence wait). Also reachable through onecore, but
     #            named here so a future link-line edit cannot drop it silently.
-    # ole32    — COM, for the open-file window (host/file_picker.cpp).
+    # ole32    — COM, for the open-file window (host/file_picker.cpp) and the sound outputs
+    #            (audio/audio_route_win.cpp).
+    target_sources(cz_runtime PRIVATE audio/audio_route_win.cpp)
     target_link_libraries(cz_runtime PRIVATE onecore dbghelp synchronization ole32)
 
     # The compiler-rt builtins. The recompiled image does 128-bit arithmetic (the guest's
